@@ -2,15 +2,37 @@
 
 ---
 
-## ۰. وضعیت انتشار در GitHub (baseline برای بازبینی فنی)
+## ۰. وضعیت انتشار و نسخهٔ یکپارچه
 
-سورس پایه ابتدا از بستهٔ `Local-Office-AI_UI_UX_Refined.zip` وارد شاخهٔ `main` شد
-(مبنای ممیزی: `6df625659c97c0b7da1f78f33fa5fc37864a7580`). گزارش Phase 0 و آماده‌سازی
-مرحله بعد در شاخهٔ `fix/multisource-extraction-integrity` نگهداری می‌شود. Prompt 01A
-در PR #4، Prompt 01B در PR #5، Prompt 02A در PR #6، Prompt 02B در PR #7 و Prompt 03B
-در PR #9 در `main` ادغام شدند؛ Prompt 03A روی PR #8 باز است و Prompt 04A روی شاخهٔ
-`feature/prompt-04a-output-format-docx-template` پیاده‌سازی شده است. `main` نباید
-مستقیماً تغییر کند. این مخزن خصوصی است و فایل‌های اداری واقعی در آن قرار نمی‌گیرند.
+`main` در commit `9784d31d3f2256964a268828cfd29181d59cb14f` قرار دارد و **همهٔ**
+مراحل 01A تا 05B در آن ادغام شده‌اند. هیچ مرحله‌ای باز نیست و هیچ مرحله‌ای از ابتدا
+پیاده‌سازی نمی‌شود.
+
+| مرحله | موضوع | PR | commit ادغام |
+| :--- | :--- | :---: | :--- |
+| 01A | مدل استخراج و فراداده | #4 | `f572c47c6359` |
+| 01B | استخراج چند بلوک و تشخیص جمع‌ها | #5 | `113cc1f6b4a8` |
+| 02A | طبقه‌بندی معنایی و کیفیت داده | #6 | `d173465bf14d` |
+| 02B | تطبیق آماری و صحت محاسبات | #7 | `891b6626bbc0` |
+| 03A | تطبیق معنایی منابع و هم‌ترازی دوره‌ها | #8 | `0b075a86a922` |
+| 03B | تشخیص تکرار و تجمیع امن | #9 | `18fb3d4a228c` |
+| 04A | مسیریابی قالب خروجی و قالب Word | #10 | `4741a9842fbc` |
+| 04B | تولید DOCX و نمایش فارسی RTL | #11 | `8f77c25e0405` |
+| 05A | دروازهٔ کیفیت و ردیابی منشأ داده | #12 | `96f1e1a32e61` |
+| 05B | پذیرش سرتاسری و جلوگیری از موفقیت کاذب | #13 | `9784d31d3f22` |
+
+مرحلهٔ فعلی، **تثبیت انتشار** است: ممیزی یکپارچگی، اصلاح مستندات ناسازگار، ایمن‌سازی
+استقرار و ساخت بستهٔ واحد انتقال. کد تحلیل، محاسبات و رابط تغییر نکرده است.
+
+- شاخهٔ این مرحله: `chore/release-stabilization-and-package`.
+- `main` مستقیماً تغییر نمی‌کند؛ تغییرات از طریق PR بررسی می‌شود.
+- راهنمای شروع: [`docs/NEXT_AGENT_START_HERE.md`](docs/NEXT_AGENT_START_HERE.md).
+- شواهد واقعی آزمون: [`docs/quality_evidence.md`](docs/quality_evidence.md).
+- گزارش ممیزی این مرحله: [`docs/RELEASE_STABILIZATION_AUDIT.md`](docs/RELEASE_STABILIZATION_AUDIT.md).
+
+مخزن در GitHub با دسترسی **عمومی** ثبت شده است (برخلاف چند سند تاریخی که آن را خصوصی
+نامیده‌اند). با این حال هیچ فایل اداری واقعی، دادهٔ کاربر یا کلید/توکن در آن نیست و
+بستهٔ انتقال هم با همان سیاست ساخته می‌شود.
 
 ### منبع و دامنه
 
@@ -27,22 +49,26 @@
 run_engine.py                 نقطهٔ ورود موتور (CLI)
 run_ui.py                     نقطهٔ ورود رابط مدرن PySide6
 Run_Local_Office_AI*.bat      لانچرهای ویندوز (CLI، GUI قدیم، مدرن، تست)
-Deploy_Update.bat / DEPLOY.md  مانیفست استقرار فقط‌کد
+Deploy_Update.bat / DEPLOY.md  مانیفست استقرار فقط‌کد (پشتیبان، بررسی، بازگردانی)
+Build_Release.bat             ساخت بستهٔ انتقال با scripts/build_release.py
 src/local_office_ai/
   core/          تنظیمات، لاگ، استثناها، مدل‌های داده
   excel/         خواندن، تشخیص ساختار، نرمال‌سازی، آمار، گزارش‌نویسی
   ai/            کلاینت Ollama، ساخت Context، Prompt، اعتبارسنجی پاسخ، Image Studio
   ingestion/     خواندن چندفرمتی (Word/PowerPoint/PDF/TXT/تصویر)
   monitoring/    نمونه‌گیری psutil و شمارنده‌های GPU
+  quality/       دروازهٔ کیفیت، ردیابی منبع و پذیرش سرتاسری
+  reporting/     مسیریابی قالب خروجی، ReportContent و نویسندهٔ DOCX/RTL
   app/           مراحل Workflow و Coordinator
   ui/            CLI، wizard قدیم Tkinter، event bridge
   ui/desktop/    رابط اصلی مدرن (صفحات، تم RTL، فونت، Worker، پنل سخت‌افزار، ویجت شناور)
-tests/                        مجموعهٔ pytest (تعداد آیتم‌ها وابسته به محیط؛ در CI فعلی پس از افزودن ۴ تست آماده‌سازی ۲۲۰ آیتم جمع‌آوری شد)
+tests/                        مجموعهٔ pytest (شمارش واقعی فقط از خروجی pytest خوانده می‌شود)
+scripts/                      build_release.py برای ساخت بستهٔ انتقال
 config/                       تنظیمات پیش‌فرض (settings.json، synonyms.json، ui_settings.json)
 docs/                         گزارش‌ها و راهنماهای فنی همین نسخه
 legacy/                       اسکریپت V4.2 دست‌نخورده و لانچر آن
 data/{input,output,processed,temp}  پوشه‌های داده (خالی، فقط .gitkeep)
-logs/                         محل لاگ در زمان اجرا (در مخزن خالی است)
+logs/، reports/، reference/، backups/  فقط در محل نصب کاربر ساخته می‌شوند و در مخزن نیستند
 ```
 
 ### چه چیزی در بسته هست و چه چیزی نیست
@@ -63,39 +89,48 @@ logs/                         محل لاگ در زمان اجرا (در مخز�
 
 هیچ فایل گمشده‌ای بازسازی یا حدس زده نشده است.
 
-### نتیجهٔ تاریخی آزمون بستهٔ اولیه
+### وضعیت واقعی آزمون (شواهد)
 
-> این نتیجه مربوط به آزمون بستهٔ اولیه، پیش از چهار تست آماده‌سازی فعلی است؛ برای وضعیت تازه
-> باید `docs/quality_evidence.md` و آخرین اجرای GitHub Actions خوانده شود.
+عدد تست فقط از خروجی واقعی همان اجرا نقل می‌شود؛ هیچ عدد ثابتی در سند نگه داشته
+نمی‌شود. gate عمومی:
 
-اجرا روی Linux، Python 3.13.15، PySide6 6.12.0، openpyxl 3.1.5، psutil 7.2.2،
-pytest 9.2.0 با `QT_QPA_PLATFORM=offscreen`:
-
+```bash
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 ```
-python -m pytest tests -o addopts="" -q -m "not requires_sample"
-→ 324 passed, 2 skipped, 36 deselected in 36.91s
+
+آخرین اجرای ثبت‌شده در sandbox Linux با **CPython 3.14.7** (همان نسخهٔ CI ویندوز) و
+`QT_QPA_PLATFORM=offscreen`:
+
+```text
+402 passed, 2 skipped, 36 deselected (exit 0)
 ```
 
 - ۳۶ تست `requires_sample` به فایل خصوصی
-  `data/input/Book2_AI_V4_2_Monitored.xlsx` وابسته‌اند. این فایل در مخزن قرار نمی‌گیرد؛
-  CI از نشان `-m "not requires_sample"` استفاده می‌کند تا این تست‌ها را اجرا نکند.
-- ۲ مورد skip مربوط به نبود `libEGL.so.1` برای `PySide6` در این محیط sandbox است
-  (`test_floating_monitor.py` و `test_modern_ui.py`) و به‌عنوان موفق شمرده نمی‌شود.
-- `tests/test_modern_ui.py` و `tests/test_floating_monitor.py` در این sandbox به‌دلیل
-  نبود `libEGL.so.1` اجرا نشدند؛ این دو تست روی محیط Windows باید جداگانه تأیید شوند.
-- تست‌های ویندوزی (پنل شناور always-on-top، System Tray، GPU از `nvidia-smi`/LibreHardwareMonitor)
-  روی Linux قابل تأیید نیستند و در گزارش‌های `docs/` هم به‌عنوان تأییدنشده ثبت شده‌اند.
+  `data/input/Book2_AI_V4_2_Monitored.xlsx` وابسته‌اند. این فایل در مخزن و در بستهٔ
+  انتقال نیست؛ gate عمومی آن‌ها را `deselect` می‌کند و **موفقیت شمرده نمی‌شوند**.
+- ۲ مورد skip در sandbox به نبود `libEGL.so.1` برای `PySide6` مربوط است
+  (`test_floating_monitor.py` و `test_modern_ui.py`). این دو روی Windows باید جداگانه
+  تأیید شوند و در این سند موفق شمرده نمی‌شوند.
+- عددهای قدیمی (۱۹۱/۲۰۷/۳۲۴/۳۷۸) مربوط به بسته‌ها و revisionهای قبلی‌اند و وضعیت
+  امروز نیستند. تفکیک `[SBX]`، `[GHA-WIN]` و `[WIN-TARGET]` در
+  `docs/quality_evidence.md` آمده است.
+- `Run_Tests.bat` به‌صورت پیش‌فرض همین gate عمومی را اجرا می‌کند؛ اجرای کامل فقط با
+  `Run_Tests.bat --all` و وجود همان فایل خصوصی مجاز است.
 
-### شروع کار برای AI بعدی — Prompt 04A
+### شروع کار برای عامل یا مجری بعدی
 
-Phase 0 قبلاً انجام و مستند شده است. برای شروع، `docs/NEXT_AGENT_START_HERE.md`
-را دنبال کنید. شاخهٔ جاری `feature/prompt-04a-output-format-docx-template` است و
-Prompt 01A، 01B، 02A، 02B و 03B در `main` ادغام شده‌اند؛ Prompt 03A روی PR #8 باز است.
+Phase 0 قبلاً انجام و مستند شده است. برای شروع،
+[`docs/NEXT_AGENT_START_HERE.md`](docs/NEXT_AGENT_START_HERE.md) را دنبال کنید. همهٔ
+مراحل 01A تا 05B ادغام شده‌اند و مرحلهٔ بعدی نباید آن‌ها را تکرار کند. عامل بعدی فقط
+branch/HEAD/working tree و وضعیت PRها را تأیید می‌کند؛ نیازی به اجرای مجدد ممیزی
+Phase 0 یا درخواست دوبارهٔ handover/audit نیست. هر مرحلهٔ جدید فقط پس از پذیرش مالک
+آغاز می‌شود و روی شاخهٔ اختصاصی خود انجام می‌گیرد.
 
-عامل بعدی باید مستندات موجود را بخواند و فقط branch/HEAD/working tree را تأیید کند؛
-نیازی به اجرای مجدد ممیزی Phase 0 یا درخواست دوبارهٔ handover/audit ندارد. Prompt 04A
-روی شاخهٔ اختصاصی خود پیاده‌سازی شده و مرحلهٔ بعدی فقط پس از پذیرش آن توسط مالک پروژه
-آغاز می‌شود.
+برای ساخت مجدد بستهٔ انتقال:
+
+```bat
+Build_Release.bat
+```
 
 برای اجرای gate عمومی تست‌ها (بدون فایل مرجع محرمانه):
 
@@ -272,8 +307,10 @@ Run_Tests.bat
 `data/processed/<نام فایل>_AI_Intelligence.json` ذخیره می‌شود و شامل مقادیر خام هر سلول
 (`raw_cells`) است. لاگ: `logs/local_office_ai.log` (چرخشی، UTF-8).
 
-نمونهٔ اجرای نهایی و تأییدشدهٔ همین بسته در `reports/final_run/` نگه داشته شده است
-(`Book2_Final_Validation_Report.xlsx` و JSON متناظر).
+`reports/` یک پوشهٔ محلی در محل نصب است و در مخزن یا بستهٔ انتقال نیست؛ بنابراین هیچ
+خروجی نمونهٔ از پیش ساخته‌شده‌ای به‌عنوان شاهد در بسته ارائه نمی‌شود. خروجی هر اجرا با
+همان فایل خودتان ساخته می‌شود و شماره‌های واقعی همان اجرا در برگه‌های گزارش قابل
+ردیابی‌اند.
 
 ### خروجی تمیز (پیش‌فرض)
 
@@ -502,24 +539,29 @@ src/local_office_ai/
 ## ۹. تست
 
 ```bash
-python -m pytest tests -o addopts="" -q
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 ```
 
-آخرین اجرای کامل گزارش‌شده در بستهٔ قبلی **191 passed** بود (187 تست موتور + 4 تست
-پذیرش رابط مدرن). در این بسته ۱۶ تست جدید اضافه شد و مجموعه به **۲۰۷ تست** رسید؛
-طبق درخواست، همهٔ تست‌های قبلی موتور دوباره اجرا نشدند و فقط تست‌های جدید و فایل‌های تغییریافته
-اجرا شدند: `test_deploy_manifest` (۵)، `test_floating_monitor` (۸)، دو تست در
-`test_modern_ui` (ویجت و انتقال واقعی Ollama) و یک تست کیفیت پاسخ در `test_output_quality`.
-`tests/test_output_quality.py` قرارداد خروجی، جدول ماهانه، دورهٔ ناقص، تحلیل پوشه و
-اجرای مدل در پروفایل تمیز را پوشش می‌دهد؛ `tests/test_gui_bridge.py` انتقال درخواست
-فارسی به workflow را بررسی می‌کند؛ `tests/test_modern_ui.py` پنجرهٔ واقعی، Worker،
-خروجی Excel، فونت/تم، گفت‌وگو، پنل سخت‌افزار و ویجت شناور را بدون Mock آزمون می‌کند.
+این دستور همان gate عمومی است. عدد موفق/deselected فقط از خروجی همان اجرا خوانده
+می‌شود و در این سند عدد ثابت نگه داشته نمی‌شود؛ آخرین اجرای ثبت‌شده در بخش ۰ آمده است.
+
+- `requires_sample`: تست‌های وابسته به Workbook خصوصی (`Book2_AI_V4_2_Monitored.xlsx`).
+  این فایل در مخزن نیست، پس gate عمومی آن‌ها را `deselect` می‌کند. `deselected` موفقیت
+  نیست و هیچ تستی برای سبز شدن گزارش، skip یا xfail نمی‌شود.
+- اجرای کامل مجموعه فقط با `Run_Tests.bat --all` و وجود همان فایل مجاز است.
+- `tests/test_release_package.py` ساخت بستهٔ انتقال، مانیفست، SHA-256، استخراج مجدد و
+  نبود فایل خصوصی را بررسی می‌کند؛ `tests/test_deploy_manifest.py` سیاست استقرار
+  (آماده‌سازی، پشتیبان، بازگردانی، گزارش، فهرست فایل‌های اضافی) را می‌سنجد.
 
 پوشش: نرمال‌سازی (شامل واحد مقیاس)، مترادف مؤسسات، خواندن/بازرسی، ساختار و جدول،
 تشخیص معنایی ترکیبی، محاسبات، **آمار توصیفی/فراوانی/گروه/متقاطع/روند/همبستگی/پرت/کیفیت**،
 تطبیق اختیاری وام، ناهنجاری، لایهٔ AI (با سرور HTTP واقعی برای Ollama و ComfyUI) و سیاست
 مقایسهٔ دقیق Decimal، پایش، نویسندهٔ گزارش، جریان کامل نمونهٔ V4.2، فایل‌های عمومی، CLI،
-پل Thread/GUI، چیدمان بسته، و موارد مرزی.
+پل Thread/GUI، چیدمان بسته، استقرار، بستهٔ انتقال و موارد مرزی. مراحل 01A تا 05B هر
+یک تست متمرکز خود را دارند (`test_extraction_model`, `test_multiblock_extraction`,
+`test_semantic_quality`, `test_statistical_reconciliation`, `test_semantic_matching`,
+`test_duplicate_control`, `test_report_output_formats`, `test_docx_report_writer`,
+`test_quality_gate`, `test_end_to_end_acceptance`).
 
 تست‌ها هیچ Mock ای برای منطق داخلی ندارند؛ فقط دو سرویس بیرونی (Ollama/ComfyUI) با سرور
 HTTP محلی و واقعی شبیه‌سازی شده‌اند.
@@ -609,10 +651,12 @@ HTTP محلی و واقعی شبیه‌سازی شده‌اند.
 
 - `legacy/Ollama_Excel_Assistant_V4_2.py` و `legacy/Run_Ollama_Excel_Assistant_V4_2.bat`
   دست‌نخورده نگه داشته شده‌اند، اما لانچر اصلی نیستند و از `py` سراسری استفاده می‌کنند.
-- `data/input/Book2_AI_V4_2_Monitored.xlsx` نمونهٔ نمایشی ماژول اختیاری وام است.
-- `data/input/General_Office_Demo.xlsx` نمونهٔ دادهٔ اداری/کارکنان برای مسیر عمومی است.
-- `reference/v5_sample_report/` گزارش اجرایی نمونهٔ V5 را فقط به‌عنوان مرجع طراحی نگه
-  می‌دارد و در زمان اجرا خوانده نمی‌شود.
+- `data/input/Book2_AI_V4_2_Monitored.xlsx` نمونهٔ نمایشی ماژول اختیاری وام است و
+  **در مخزن و بستهٔ انتقال نیست**؛ فقط روی محل نصب مالک وجود دارد.
+- `data/input/General_Office_Demo.xlsx` هم در بسته نیست و فقط در مستندات تاریخی به آن
+  اشاره شده است.
+- `reference/v5_sample_report/` مرجع طراحی است، در بسته نیست و در زمان اجرا خوانده
+  نمی‌شود.
 
 ---
 

@@ -33,9 +33,9 @@ token.json
 *.sqlite3
 *.mdb
 *.accdb
-data/output/*.xlsx
-data/output/*.json
-data/output/images/
+# every delivered artefact (xlsx, docx, md, csv, images) stays out of git
+data/output/*
+!data/output/.gitkeep
 data/processed/*.json
 !data/processed/.gitkeep
 data/temp/*
@@ -61,6 +61,11 @@ test-results/
 *.egg-info/
 .eggs/
 wheels/
+
+# ---- Deployment backups and release archives ----
+backups/
+Local-Office-AI_Integrated_Release_*.zip
+*.zip.sha256
 
 # ---- Editor / OS noise ----
 .idea/

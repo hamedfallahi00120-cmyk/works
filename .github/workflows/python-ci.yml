@@ -11,6 +11,7 @@ on:
       - ".github/workflows/**"
       - "src/**"
       - "tests/**"
+      - "scripts/**"
       - "requirements*.txt"
       - "pytest.ini"
       - "run_engine.py"
@@ -19,6 +20,8 @@ on:
       - "legacy/**"
       - "DEPLOY.md"
       - "Deploy_Update.bat"
+      - "Build_Release.bat"
+      - "Run_Tests.bat"
 
 permissions:
   contents: read

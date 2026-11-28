@@ -1,113 +1,164 @@
-# Next Agent Start Here — Prompt 05B
+# Next Agent / Maintainer Start Here — Integrated Release
 
-## Repository and starting point
+This file is the entry point for the next agent or maintainer. It describes the accepted
+state of the integrated release, not a stage that is still in progress.
 
-- Repository: `hamedfallahi00120-cmyk/works` (private).
-- Accepted Phase-0 base on `main`: `6df625659c97c0b7da1f78f33fa5fc37864a7580`.
-- Prompt 01A was merged to `main` as PR #4; Prompt 01B as PR #5 (`113cc1f`);
-  Prompt 02A as PR #6 (`d173465`); Prompt 02B as PR #7 (`891b662`); Prompt 03B as
-  PR #9 (`18fb3d4`); Prompt 04A as PR #10 (`4741a98`).
-- Prompt 03A is implemented on `feature/prompt-03a-semantic-source-matching`; PR #8
-  is open and not merged to `main`.
-- Prompt 04B was merged to `main` as PR #11 (`8f77c25`).
-- Prompt 05A was merged to `main` as PR #12 (`96f1e1a`).
-- Prompt 05B is implemented on `feature/prompt-05b-end-to-end-acceptance` (from
-  `96f1e1a`). It is committed locally; no push or merge is claimed. The real acceptance
-  files were unavailable, so real-file acceptance is unverified:
-  `docs/PROMPT_05B_ACCEPTANCE.md`.
-- The three original administrative source files and the private sample workbook are
-  intentionally not stored in GitHub.
+## 1. Verified repository state
 
-The Phase-0 read-only audit has already been completed. Its report is
-`PHASE0_BASELINE_AUDIT.md`. Do not repeat Phase 0 or restart the repository audit.
+| Item | Value |
+| :--- | :--- |
+| Repository | `hamedfallahi00120-cmyk/works` (visibility: public) |
+| Default branch | `main` |
+| Accepted `main` commit | `9784d31d3f2256964a268828cfd29181d59cb14f` (merge of PR #13) |
+| Phase-0 audit base | `6df625659c97c0b7da1f78f33fa5fc37864a7580` |
+| Release-stabilization branch | `chore/release-stabilization-and-package` |
+| Windows install path | `F:\Local-Office-AI` |
+| Windows interpreter | `F:\Local-Office-AI\venv\Scripts\python.exe` (CPython 3.14.7) |
 
-## Exact status at handoff
+All ten stages are merged and present in `main`. Verify this yourself before working:
 
-Prompt 01A — Data Model, Workbook Structure, and Metadata Extraction — is implemented
-and merged. Prompt 01B, Prompt 02A, Prompt 02B, Prompt 03B, Prompt 04A and Prompt 04B
-are merged. Prompt 03A remains on its branch and PR #8.
-
-**Prompt 05A — Quality Gate Architecture and Data Provenance — was merged as PR #12.**
-It adds:
-
-- `quality/models.py` — one `PASS` / `WARNING` / `FAIL` model over the thirteen required
-  stages, `GateFinding`, `GateStageResult`, `QualityGateReport`, and the machine-readable
-  `ProvenanceRecord` / `ProvenanceSource` / `ProvenanceLedger` evidence.
-- `quality/gate.py` — `QualityGate.evaluate` and `QualityGate.evaluate_folder` reuse the
-  existing extraction, semantics, data-quality, reconciliation, duplicate-control,
-  period, matching and DOCX-validation components. There is no second validator.
-- `quality/provenance.py` — every important figure keeps filename, sheet, block,
-  cell/range, original and normalized labels/values, period, unit, operation, formula,
-  source cells with raw values and formulas, related records and validation status.
-  Derived values without a source cell/range are a blocking failure.
-- `app/workflow.py`, `app/folder_workflow.py`, `core/models.py` — provenance is built
-  before the writer, stages 1–11 are evaluated before generation, stages 12–13 after it,
-  and `AnalysisResult`, `RunResult` and `FolderResult` serialize the gate.
-- `RunResult.status` is `failed` for a blocking gate failure, `completed` only for a clean
-  `PASS` with unchanged input, and `completed_with_warnings` for a warning or non-blocking
-  failure. A warning is never presented as complete success.
-- The desktop result/folder pages, banners and composer hints render a failed run as
-  «ناموفق — گزارش معتبر نیست», never as a warning or a completed report.
-- `excel/report_writer.py` — the audit profile writes «دروازه کیفیت» and
-  «ردیابی منبع (شواهد)»; the clean profile only shows the compact gate summary in
-  «اعتبارسنجی داده». `ReportContent` carries the gate and provenance summary for Word.
-
-Recorded sandbox evidence (Linux, CPython 3.13.15, pytest 9.2.0):
-
-**Prompt 05B — End-to-End Acceptance Testing and False-Success Prevention — is
-implemented on `feature/prompt-05b-end-to-end-acceptance`.** It adds row-oriented
-indicator/period comparison grouped per source file, cross-source row-indicator matching,
-accident/casualty separation with ambiguous severity labels, folder DOCX delivery, the
-`AcceptanceRunner` with a fifteen-section evidence audit, exact-label checkpoint checks,
-and explicit `partial`/`failed`/`unverified` outcomes. The real input files were absent from this sandbox; no real-file
-acceptance is claimed. See `docs/PROMPT_05B_ACCEPTANCE.md`.
-
-```text
-python -m pytest tests/test_quality_gate.py -o addopts="" -q
--> 9 passed in 2.06s
-
-python -m pytest tests/test_end_to_end_acceptance.py -o addopts="" -q
--> 24 passed in 6.02s
-
-python -m pytest tests -o addopts="" -q -m "not requires_sample"
--> 378 passed, 6 skipped, 36 deselected in 54.64s
+```bash
+git fetch origin && git log --oneline -1 origin/main
+git rev-parse --is-shallow-repository
 ```
 
-The 36 deselected tests are `requires_sample`; their private workbook is absent and they
-are not counted as passing. The 6 skips are optional GUI/monitoring tests whose system
-libraries are unavailable in this sandbox.
+Then confirm the pull requests are still merged (`merged: true` for #4–#13) through the
+GitHub API. The recorded merge commits are:
 
-## Start procedure
+| Stage | Topic | PR | Merge commit |
+| :--- | :--- | :---: | :--- |
+| 01A | Extraction model, workbook structure, metadata | #4 | `f572c47c6359bf352e6e5e80e56caaad26ec7ec6` |
+| 01B | Multi-block extraction, block boundaries, totals | #5 | `113cc1f6b4a80d95ea2afa134df63414246d1359` |
+| 02A | Semantic classification and data-quality validation | #6 | `d173465bf14d3becc84d3a32532eeb1120b1b774` |
+| 02B | Statistical reconciliation and calculation integrity | #7 | `891b6626bbc0474ec48c536245957c04175c5d50` |
+| 03A | Semantic source matching and period alignment | #8 | `0b075a86a9226d8d15960281a81b45cbea2faf15` |
+| 03B | Duplicate detection, derived sheets, safe aggregation | #9 | `18fb3d4a228c91e36c2d13cea09d4a84239fd1ef` |
+| 04A | Output-format routing and Word template architecture | #10 | `4741a9842fbc84ad4c30023a787dfce7e4036e53` |
+| 04B | DOCX report writer and Persian RTL rendering | #11 | `8f77c25e0405b0367daad85ba0e3f82f1d4ce4a6` |
+| 05A | Quality gate and data provenance | #12 | `96f1e1a32e61ee846a1dcc305a8cc24dd499ac62` |
+| 05B | End-to-end acceptance and false-success prevention | #13 | `9784d31d3f2256964a268828cfd29181d59cb14f` |
 
-1. Fetch the private repository and switch to
-   `feature/prompt-05b-end-to-end-acceptance` (or the branch containing the latest
-   accepted prompt, if the owner merged it).
-2. Verify the current branch, HEAD SHA and clean working tree. Record the exact output.
-3. Read, in this order:
-   - `MASTER_PROJECT_HANDOVER_PUBLIC.txt`
-   - `PHASE0_BASELINE_AUDIT.md`
-   - `AGENTS.md`
-   - `docs/quality_evidence.md`
-   - this file
-4. Use the Phase-0 audit as the accepted baseline. Do not demand that the owner resend
-   these files, repeat the audit, or perform another exploratory phase.
-5. Prompts 01A, 01B, 02A, 02B, 03A, 03B, 04A, 04B, 05A and 05B are implemented. Do not
-   repeat them. Wait for the owner to accept Prompt 05B before starting the next stage.
-6. Keep Python as the only arithmetic authority, Qwen for narrative only, and every
-   report number traceable to validated `ReportContent`.
-7. Windows Word rendering and the real administrative files remain owner-side checks on
-   `F:\Local-Office-AI`. Do not recreate that environment or fabricate those files.
-   Prompt 05B's real-file acceptance is **unverified** until the owner runs
-   `docs/PROMPT_05B_ACCEPTANCE.md` on the Windows target.
+The release-stabilization stage adds documentation corrections, a safer deployment
+script, the release builder and its tests. It changes no analysis, calculation, report
+or UI behaviour.
 
-## Non-negotiable rules for the next stage
+## 2. Architecture in one screen
 
-- One dedicated branch per stage, focused tests, actual evidence, no direct work on
-  `main`, no merge/push without owner instruction.
-- A `.docx` output must always be a real Word package; never write Excel or plain text
-  under that suffix.
-- Applying right alignment alone is not RTL. Keep `w:bidi`, `w:rtl`, `w:cs`, `w:szCs`
-  and `w:bidiVisual`; `tests/test_docx_report_writer.py` guards them.
-- A template is presentation only. Its historical figures are removed by default and
-  never become report data; `--keep-template-figures` is the only exception.
-- Reopen and validate every generated DOCX. Unsupported numbers block delivery.
+```text
+input documents
+  -> multi-format ingestion            src/local_office_ai/ingestion/
+  -> workbook reading                  excel/reader.py, excel/workbook_inspector.py
+  -> sheet/block extraction            excel/table_detector.py, excel/extraction_model.py
+  -> structure and period evidence     excel/structure_intelligence.py, excel/period_detection.py
+  -> semantic classification           excel/semantic_classification.py, semantic_vocabulary.py
+  -> data quality                      excel/data_quality.py
+  -> period normalization / alignment  excel/period_alignment.py, excel/period_integration.py
+  -> statistics                        excel/statistical_analysis.py, indicator_periods.py
+  -> reconciliation                    excel/statistical_reconciliation.py
+  -> source matching                   excel/semantic_matching.py
+  -> duplicate / derived control       excel/duplicate_control.py
+  -> safe aggregation decisions        excel/duplicate_control.py
+  -> provenance ledger                 quality/provenance.py
+  -> quality gate (stages 1-11)        quality/gate.py
+  -> report specification              reporting/formats.py, reporting/specification.py
+  -> XLSX / DOCX writers               excel/report_writer.py, reporting/docx_report_writer.py
+  -> output validation (stages 12-13)  quality/gate.py, reporting/docx_validation.py
+  -> end-to-end acceptance             quality/acceptance.py
+```
+
+The exact call order is in `app/workflow.py::_analyze` and `::run`, and
+`app/folder_workflow.py::run`. Two deliberate facts:
+
+- `StructuralExtractionModel` is a projection built after structure intelligence and
+  matching, because it reuses their evidence; it does not re-detect.
+- Statistical reconciliation runs after the period matrix, and semantic matching runs
+  after sheet-level period evidence is finalized. Both are already-tested behaviours;
+  do not "reorder for the diagram".
+
+Single authorities (do not add a second implementation):
+
+| Concern | Authority |
+| :--- | :--- |
+| Arithmetic | `Decimal` in `excel/calculations.py` and the statistical engines |
+| Row roles | `excel/row_classification.py` |
+| Identifier/temporal evidence | `excel/semantic_vocabulary.py` |
+| Period parsing | `excel/period_alignment.py` |
+| Source matching | `excel/semantic_matching.py` |
+| Duplicate/aggregation safety | `excel/duplicate_control.py` |
+| Provenance | `quality/provenance.py::build_provenance_ledger` |
+| Quality stages | `quality/gate.py::QualityGate` |
+| Request answers | `excel/data_qa.py::answer_request` |
+| Report numbers | `reporting/specification.py::ReportContent` |
+| Acceptance verdict | `quality/acceptance.py::AcceptanceRunner` |
+
+## 3. Standard test command
+
+```bash
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+```
+
+On Windows with the project venv:
+
+```bat
+venv\Scripts\python.exe -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+Run_Tests.bat
+```
+
+- The CI interpreter is CPython **3.14.7** (`windows-latest`), see
+  `.github/workflows/python-ci.yml`.
+- 36 tests need the owner's private workbook and are marked `requires_sample`. They are
+  deselected, not passed. `Run_Tests.bat --all` runs the full suite only when
+  `data/input/Book2_AI_V4_2_Monitored.xlsx` really exists.
+- Always quote the number from the run you actually executed. Do not reuse an older
+  count.
+
+## 4. Build and deploy
+
+```bat
+Build_Release.bat
+Deploy_Update.bat F:\Local-Office-AI
+Deploy_Update.bat F:\Local-Office-AI --test
+```
+
+`Build_Release.bat` writes `dist\Local-Office-AI_Integrated_Release_<commit>.zip` plus a
+`.sha256` sidecar. The archive carries `RELEASE_MANIFEST.json`, `RELEASE_NOTES.md` and
+`RELEASE_FILES.sha256`, uses a fixed member order and is re-opened, tested and extracted
+before it is reported as built. `DEPLOY.md` is the single deployment policy:
+stage -> backup -> copy -> verify -> report, with rollback on failure and no deletion.
+
+## 5. Real limitations you must not paper over
+
+1. The owner's real administrative workbooks and the old Word reference are not in the
+   repository. Real-file acceptance is **NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE
+   REQUIRED** (`docs/PROMPT_05B_ACCEPTANCE.md`).
+2. The private reference workbook is not shipped; the 36 `requires_sample` tests never
+   run in the public gate.
+3. PDF output is recognised but not generated. Folder reports support XLSX and DOCX.
+4. Windows-only surfaces (GPU counters, LibreHardwareMonitor, Tk window, PySide6
+   rendering) are only exercised through their "unavailable" branches on Linux.
+5. A recent run on Windows is available only as CI evidence for the source that was
+   pushed; it is not evidence about the owner's installed environment.
+6. Near-duplicate detection is fingerprint-based: an edited duplicate is `REVIEW`, not
+   proof, and `comparable=True` never authorises aggregation by itself.
+
+## 6. What not to do again
+
+- Do not re-implement, re-audit or re-merge stages 01A–05B. They are merged.
+- Do not repeat Phase 0 (`PHASE0_BASELINE_AUDIT.md` is the accepted baseline).
+- Do not work on `main` directly, do not force-push and do not rewrite history.
+- Do not create a new venv, install/upgrade Python, install packages automatically, or
+  recreate the owner's Windows environment.
+- Do not commit real input files, private reference material, logs, reports or secrets.
+- Do not make a test pass by adding a fake skip/xfail, and do not report a deselected
+  test as a success.
+- Do not delete `Local-Office-AI_UI_UX_Refined.zip` from the repository without the
+  owner's explicit permission; it is excluded from the release package, not from git.
+
+## 7. Read next
+
+- `AGENTS.md` — repository rules and module map.
+- `docs/quality_evidence.md` — evidence ledger, separated by `[SBX]`, `[GHA-WIN]` and
+  `[WIN-TARGET]`.
+- `docs/RELEASE_STABILIZATION_AUDIT.md` — the integration audit of this release.
+- `MASTER_PROJECT_HANDOVER_PUBLIC.txt`, `PHASE0_BASELINE_AUDIT.md` — accepted baseline.
+- `DEPLOY.md` — deployment policy and rollback.

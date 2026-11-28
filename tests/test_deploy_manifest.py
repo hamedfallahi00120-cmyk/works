@@ -61,3 +61,64 @@ def test_manual_manifest_in_deploy_doc_is_complete():
         assert name in block, f"DEPLOY.md manual list is missing {name}"
     for token in ("data\\input", "data\\output", "reports\\", "reference\\"):
         assert token not in block, f"DEPLOY.md manual list must not copy {token}"
+
+
+# --------------------------------------------------------------------------- #
+# Deployment safety: backup, staging, rollback, report, extras
+# --------------------------------------------------------------------------- #
+def test_bat_stages_before_it_touches_the_target():
+    text = _bat_text()
+    staged = text.index("staging the new files")
+    backed_up = text.index("backing up the current target")
+    applied = text.index("applying the update")
+    assert staged < backed_up < applied, "stage -> backup -> apply is the required order"
+    assert "%TEMP%\\loa_deploy_stage_" in text
+
+
+def test_bat_backs_up_and_can_restore():
+    text = _bat_text()
+    assert 'set "BACKUP=%DST%\\backups\\deploy_%STAMP%"' in text
+    assert "mkdir \"%BACKUP%\"" in text
+    assert ":rollback" in text
+    assert "goto :rollback" in text
+    # a failed run must not report success
+    assert "exit /b 8" in text
+
+
+def test_bat_detects_copy_errors_and_verifies_copied_bytes():
+    text = _bat_text()
+    assert "copy failed for" in text
+    assert "content mismatch after copy" in text
+    assert "fc /b" in text
+
+
+def test_bat_writes_a_deployment_report_and_lists_extras():
+    text = _bat_text()
+    assert "logs\\deploy_%STAMP%.log" in text
+    assert "extra on target:" in text
+    # every extra entry must also be written into the report by name, not just counted
+    assert "extra target entries that this version does not ship" in text
+    assert '>> "%REPORT%" echo   - %%E' in text
+    assert "extra count: %EXTRA%" in text
+    assert ">> \"%REPORT%\" echo   - none" in text
+    # listing extras must not be a removal step
+    lowered = text.lower()
+    for forbidden in ("del ", "rmdir", "rd /s", "robocopy", "/mir"):
+        assert forbidden not in lowered, f"deployment must not use {forbidden!r}"
+
+
+def test_bat_ships_requirements_dev_for_the_test_gate():
+    manifest = _bat_manifest(_bat_text())
+    assert "requirements-dev.txt" in manifest
+    text = _bat_text()
+    assert 'pytest tests -o addopts="" -q -ra -m "not requires_sample"' in text, (
+        "the deployment self-test must run the public gate"
+    )
+    assert "--all-tests" in text
+
+
+def test_bat_handles_a_missing_or_corrupt_package_before_copying():
+    text = _bat_text()
+    assert "the source package is incomplete" in text
+    assert "staging failed; the target was not touched" in text
+    assert "nothing was copied" in text.lower() or "nothing was replaced" in text.lower()

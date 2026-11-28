@@ -15,15 +15,16 @@ restart the project from scratch.** The sanitized project handover is
 `docs/quality_evidence.md`; the concise start instructions are
 `docs/NEXT_AGENT_START_HERE.md`.
 
-The repository is private. The preparation baseline is on
-`fix/multisource-extraction-integrity`. Prompt 01A was merged to `main` as PR #4
-(`f572c47`). Prompt 01B was merged as PR #5 (`113cc1f`), Prompt 02A as PR #6
-(`d173465`) and Prompt 02B as PR #7 (`891b662`). The dedicated Prompt 03A branch is
-`feature/prompt-03a-semantic-source-matching`. Never work directly on `main`.
+GitHub reports the repository as **public** (some older documents call it private).
+The preparation baseline was on `fix/multisource-extraction-integrity`. `main` is at
+`9784d31d3f2256964a268828cfd29181d59cb14f` and contains **all** stages 01A to 05B:
+PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`, #9 `18fb3d4`,
+#10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`. The latest stage is release
+stabilization on `chore/release-stabilization-and-package`. Never work directly on `main`.
 
-The preparation baseline is **Phase-1a preparation only**: isolated sandbox evidence,
-four focused tests (T2/T3/T4/T9), the quality ledger, the Phase 0 audit, and the
-sanitized handover. Prompt 01A is built on top of that baseline and is now merged.
+The Phase-1a preparation baseline (isolated sandbox evidence, four focused tests
+T2/T3/T4/T9, the quality ledger, the Phase 0 audit and the sanitized handover) is
+historical; every prompt stage is built on top of it and is merged.
 
 Prompt 01A is implemented and merged:
 - T2 (G3/R3) is fixed: totals keywords match on word boundaries, so `کلانتری ۱۲`,
@@ -37,16 +38,13 @@ Prompt 01A is implemented and merged:
 T2 and T3 no longer carry xfail markers; they must keep passing normally. Do not
 reintroduce substring totals matching or let temporal keys back into numeric measures.
 
-Prompt 01B was merged to `main` as PR #5 (`113cc1f`). Prompt 02A was merged to `main`
-as PR #6 (`d173465`). Prompt 02B was merged to `main` as PR #7 (`891b662`). Prompt 03A
-is implemented on `feature/prompt-03a-semantic-source-matching`; the branch is pushed to
-origin and PR #8 is open, but it is not merged to `main`. Prompt 03B was merged to
-`main` as PR #9 (`18fb3d4`), Prompt 04A was merged as PR #10 (`4741a98`), and
-Prompt 04B was merged as PR #11 (`8f77c25`). Prompt 05A was merged as PR #12
-(`96f1e1a`). **Prompt 05B is implemented on the local branch
-`feature/prompt-05b-end-to-end-acceptance` (from `96f1e1a`); it is committed locally and
-not pushed or merged.** The real acceptance files were not available in this sandbox, so
-no real-file acceptance is claimed; see `docs/PROMPT_05B_ACCEPTANCE.md`.
+Every stage 01A to 05B is merged to `main`; the sections below describe each stage's
+behaviour. Prompt 03A is merged as PR #8 (it was once open) and Prompt 05B is merged as
+PR #13 (it was once a local branch). The real acceptance files were never available in
+the sandbox, so no real-file acceptance is claimed; see
+`docs/PROMPT_05B_ACCEPTANCE.md`. Release stabilization adds documentation corrections,
+`Deploy_Update.bat` hardening, `scripts/build_release.py`, `Build_Release.bat` and their
+tests; it changes no analysis, calculation, report or UI behaviour.
 See the sections below.
 
 ### Prompt 01A extraction model
@@ -587,7 +585,7 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
-   prompt (see `docs/quality_evidence.md` for the verified state).
+   work (see `docs/quality_evidence.md` for the verified state).
 2. Verify the checked-out branch, HEAD SHA and clean working tree. Do not switch to
    `main` for implementation.
 3. Read `docs/NEXT_AGENT_START_HERE.md`, `MASTER_PROJECT_HANDOVER_PUBLIC.txt`,
@@ -604,8 +602,10 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    (**DOCX Report Writer and Persian RTL Rendering**), Prompt 05A
    (**Quality Gate Architecture and Data Provenance**) and Prompt 05B
    (**End-to-End Acceptance Testing and False-Success Prevention**) are implemented.
-   Do not repeat them or substitute audit Phase 1a for them. The next engineering action
-   starts only after the owner accepts the latest prompt.
+   Do not repeat them or substitute audit Phase 1a for them. The release-stabilization
+   stage added documentation corrections, deployment hardening and the release package;
+   it did not re-implement anything. The next engineering action starts only after the
+   owner accepts the current state.
 6. Follow the supplied shared execution contract: one dedicated branch per stage,
    focused tests, actual evidence, no merge/push to `main`, no rewrite of project
    architecture, Python as the numeric source of truth, and Qwen for narrative only.
@@ -615,6 +615,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 8. Keep the Windows target `F:\Local-Office-AI\venv`, system Python, `F:\work`,
    `legacy/` and all original input documents untouched. Never recreate or upgrade
    the owner's Windows environment.
+9. Deployment and packaging are part of the contract: `Deploy_Update.bat` must stage,
+   back up, copy, verify, report and be able to roll back without ever removing a target
+   file; `scripts/build_release.py` (via `Build_Release.bat`) must keep the package
+   deterministic, exclude user data/venv/tools/reference/old archives, record SHA-256 and
+   verify the archive by extracting it. `tests/test_deploy_manifest.py`,
+   `tests/test_packaging.py` and `tests/test_release_package.py` enforce this.
 
 Any reported test count must come from the actual command run in the current environment.
 The 36 tests marked `requires_sample` depend on a non-public workbook and are excluded
@@ -663,16 +669,27 @@ from the CI gate with `-m "not requires_sample"`; they are not counted as succes
 - `legacy/` — untouched V4.2 script and its global-`py` launcher. Never make these primary.
 - `data/input/` — sample workbook (NOT present in this repository; tests needing it fail).
   `reference/v5_sample_report/` — design reference only (also not present).
-- `Deploy_Update.bat` / `DEPLOY.md` — code-only deployment manifest. It must copy
-  `run_ui.py` and `Run_Local_Office_AI_Modern.bat` and must never copy `venv`,
-  `data\input`, `data\output`, `data\processed`, `logs`, `reports` or `reference`.
-  `tests/test_deploy_manifest.py` parses both lists.
+- `Deploy_Update.bat` / `DEPLOY.md` — the single code-only deployment policy. The script
+  stages in `%TEMP%`, backs the target up into `backups\deploy_<stamp>`, copies, verifies
+  entry points and copied bytes, writes `logs\deploy_<stamp>.log`, lists extra target
+  entries without deleting them, and rolls back on failure. It must copy `run_ui.py` and
+  `Run_Local_Office_AI_Modern.bat` and must never copy `venv`, `data\input`,
+  `data\output`, `data\processed`, `logs`, `reports` or `reference`.
+  `tests/test_deploy_manifest.py` parses the list and the policy.
+- `scripts/build_release.py` + `Build_Release.bat` — build
+  `dist\Local-Office-AI_Integrated_Release_<commit>.zip` with `RELEASE_MANIFEST.json`,
+  `RELEASE_NOTES.md`, `RELEASE_FILES.sha256`, a fixed member order, a secret scan, and an
+  extraction re-verification. `tests/test_release_package.py` checks it.
 
 ## Commands
 ```bash
 python -m pip install -r requirements.txt -r requirements-documents.txt -r requirements-dev.txt
-python -m pytest tests -o addopts="" -q      # collection varies by optional dependencies; record actual output
-python -m pytest tests -o addopts="" -q -m "not requires_sample"   # CI gate: reference workbook is not shipped
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"   # public gate (CI): private workbook not shipped
+python -m pytest tests -o addopts="" -q -ra          # full suite; only when data/input/Book2_AI_V4_2_Monitored.xlsx exists
+Run_Tests.bat                                        # Windows: same public gate in venv; --all for the full suite
+Build_Release.bat                                    # build the integrated release zip in dist/
+Deploy_Update.bat F:\Local-Office-AI                 # stage, back up, copy, verify, report
+Deploy_Update.bat F:\Local-Office-AI --test          # deploy and then run the public gate
 python run_engine.py --file <xlsx> --no-ai --yes
 python run_engine.py --file <xlsx> --request "مقایسه 1404 با 1403 و بیشترین ماه" --no-ai
 python run_engine.py --folder data/input --request "جمع شاخص‌ها را مقایسه کن" --no-ai
