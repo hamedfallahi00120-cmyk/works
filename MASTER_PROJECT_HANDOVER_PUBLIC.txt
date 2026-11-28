@@ -1,3 +1,12 @@
+# STATUS NOTE — 2026-11-28
+# This file is the HISTORICAL Phase-0 handover (problem statement and mission), not the
+# current release state. Stages 01A to 05B are implemented and merged to `main`
+# (final merge: PR #13, `9784d31d3f2256964a268828cfd29181d59cb14f`). For the current
+# state read `docs/NEXT_AGENT_START_HERE.md`; for evidence read `docs/quality_evidence.md`;
+# for this release read `docs/RELEASE_STABILIZATION_AUDIT.md`.
+# Real-file acceptance is still NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE REQUIRED.
+# ---------------------------------------------------------------------------------------
+
 # MASTER PROJECT HANDOVER — VERSION 3
 # LOCAL OFFICE AI
 ## Real-World Operational Readiness & Analytical Quality

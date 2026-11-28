@@ -1,47 +1,41 @@
 # Quality evidence ledger — Local Office AI
 
-This ledger records the verified handoff state for the next engineering stage.
-The preparation baseline was Phase-1a preparation only. **Prompt 01A (Data Model, Workbook
-Structure, and Metadata Extraction) is implemented and merged to `main` as PR #4.**
-Prompt 01B (Multi-Block Extraction, Table Boundaries, and Total Detection) is merged as
-PR #5, Prompt 02A (Semantic Classification and Data Quality Validation) as PR #6,
-Prompt 02B (Statistical Reconciliation and Calculation Integrity) as PR #7, Prompt 03B
-(Duplicate Detection, Derived Sheets, and Safe Aggregation) as PR #9, Prompt 04A (Output
-Format Routing and Word Template Architecture) as PR #10 and Prompt 04B (DOCX Report
-Writer and Persian RTL Rendering) as PR #11. **Prompt 05A (Quality Gate Architecture and
-Data Provenance) is implemented on `feature/prompt-05a-quality-gate-provenance`; PR #12
-is open and not merged.**
-Evidence for each stage is recorded at the end of this file.
+This ledger records the verified state of the project per stage. **Prompts 01A through 05B
+are implemented and merged to `main`.** The merge of Prompt 05B (PR #13) is
+`9784d31d3f2256964a268828cfd29181d59cb14f`, the accepted baseline of the
+release-stabilization stage. Historical evidence for every stage is kept at the end of
+this file; it is never presented as the result of a later run.
 
 ## Verified repository state
 
 | Item | Value |
 | :--- | :--- |
-| Repository | `hamedfallahi00120-cmyk/works` (private) |
+| Repository | `hamedfallahi00120-cmyk/works` (GitHub visibility: public) |
 | Phase-0 base | `main` at `6df625659c97c0b7da1f78f33fa5fc37864a7580` |
-| Prompt 01A merge | PR #4; `main` at `f572c47` |
-| Prompt 01B merge | PR #5; `main` at `113cc1f` |
-| Prompt 02A merge | PR #6; `main` at `d173465` |
-| Prompt 02B merge | PR #7; `main` at `891b662` |
-| Preparation branch | `fix/multisource-extraction-integrity` |
+| Prompt 01A merge | PR #4; `f572c47c6359bf352e6e5e80e56caaad26ec7ec6` |
+| Prompt 01B merge | PR #5; `113cc1f6b4a80d95ea2afa134df63414246d1359` |
+| Prompt 02A merge | PR #6; `d173465bf14d3becc84d3a32532eeb1120b1b774` |
+| Prompt 02B merge | PR #7; `891b6626bbc0474ec48c536245957c04175c5d50` |
+| Prompt 03A merge | PR #8; `0b075a86a9226d8d15960281a81b45cbea2faf15` |
+| Prompt 03B merge | PR #9; `18fb3d4a228c91e36c2d13cea09d4a84239fd1ef` |
+| Prompt 04A merge | PR #10; `4741a9842fbc84ad4c30023a787dfce7e4036e53` |
+| Prompt 04B merge | PR #11; `8f77c25e0405b0367daad85ba0e3f82f1d4ce4a6` |
+| Prompt 05A merge | PR #12; `96f1e1a32e61ee846a1dcc305a8cc24dd499ac62` |
+| Prompt 05B merge | PR #13; `9784d31d3f2256964a268828cfd29181d59cb14f` |
+| Release-stabilization branch | `chore/release-stabilization-and-package` |
+| Preparation branch | `fix/multisource-extraction-integrity` (historical) |
 | Preparation commits | `5b20cce` (tests + ledger), `06dae62` (sanitized handover + audit), followed by CI/documentation-preflight commits |
 | Phase 0 | Completed; see `PHASE0_BASELINE_AUDIT.md` |
-| Prompt 01A | Implemented and merged as PR #4 (evidence at end) |
-| Prompt 01B | Implemented and merged as PR #5 (evidence at end) |
-| Prompt 02A | Implemented and merged as PR #6 (evidence at end) |
-| Prompt 02B | Implemented and merged as PR #7 (evidence at end) |
-| Prompt 03A | Implemented on `feature/prompt-03a-semantic-source-matching`; PR #8 open (evidence at end) |
-| Prompt 03B | Implemented and merged as PR #9; `main` at `18fb3d4` (evidence at end) |
-| Prompt 04A | Implemented and merged as PR #10; `main` at `4741a98` (evidence at end) |
-| Prompt 04B | Implemented and merged as PR #11; `main` at `8f77c25` (evidence at end) |
-| Prompt 05A | Implemented on `feature/prompt-05a-quality-gate-provenance` (evidence at end) |
-| Production source fixes in the preparation baseline | None; Prompts 01A, 01B, 02A, 02B and 03A add production source changes (below) |
+| Open prompt stages | None. 01A–05B are merged; the next stage starts only after owner acceptance |
+| Production source fixes in the preparation baseline | None; Prompts 01A–05B add the production changes described below |
+| Release-stabilization changes | Documentation, deployment hardening, release builder and tests only; no analysis, calculation, report or UI behaviour changed |
 
 ## Evidence labels
 
-- `[SBX]`: isolated Linux sandbox evidence, Python 3.13.15. Not Windows target validation.
+- `[SBX]`: isolated Linux sandbox evidence. Not Windows target validation.
 - `[GHA-WIN]`: GitHub-hosted Windows Actions runner. This is CI evidence, not the user's local installation.
 - `[WIN-TARGET]`: the actual user environment at `F:\Local-Office-AI`, Python 3.14.7. Not accessed or validated from this session.
+
 
 ## Phase-1a preparation evidence (before original Prompt 01A)
 
@@ -303,7 +297,7 @@ merge of Prompt 01B). No cross-source aggregation was added.
   «کیفیت داده (تفصیلی)» sheets (the latter includes a block column); the clean
   «اعتبارسنجی داده» sheet gains a compact quality summary and lists non-`PASS`
   findings only.
-- `tests/test_semantic_quality.py` (new, 24 tests) covers the eight required
+- `tests/test_semantic_quality.py` (new, 23 test functions; the recorded run reports 23 passed) covers the eight required
   cases with real openpyxl workbooks, plus administrative/vehicle/region/record and
   plural identifiers, English and Arabic-Indic digits, all-text measure columns,
   category headers that mention a measure word, metadata evidence, cross-source period
@@ -431,8 +425,10 @@ absent and they are not counted as passing. The two skips are the PySide6 GUI te
 
 ## Prompt 03A — Semantic Source Matching and Period Alignment
 
-Status: implemented on `feature/prompt-03a-semantic-source-matching`; branch pushed and
-PR #8 open, not merged to `main`. Base: `main` at `891b662` (PR #7 merged).
+Status at implementation time (historical): implemented on
+`feature/prompt-03a-semantic-source-matching`; the branch was pushed and PR #8 was open.
+**It is now merged** as `0b075a86a9226d8d15960281a81b45cbea2faf15`. Base at the time:
+`main` at `891b662` (PR #7 merged).
 
 ### What was added
 
@@ -498,7 +494,7 @@ PR #8 open, not merged to `main`. Base: `main` at `891b662` (PR #7 merged).
   «تطبیق معنایی منابع» with matched/probable/ambiguous/rejected decisions, Persian
   period/unit labels, period status, comparability and reasons; the clean profile never
   writes it.
-- `tests/test_semantic_matching.py` (new, 24 tests) covers the seven required cases
+- `tests/test_semantic_matching.py` (new, 23 test functions; the recorded run reports 23 passed) covers the seven required cases
   with real openpyxl workbooks: different names, similar names for different
   indicators, different period formats, Persian/Gregorian date references, different
   unit dimensions, unit scale, missing periods, ambiguity, category-value overlap
@@ -668,7 +664,7 @@ Branch: `feature/prompt-04a-output-format-docx-template`, created from `main` at
   source addresses are built without stray `!`/`None` segments.
 - DOCX output uses a unique temporary file, so a template named like the old temp path
   (`report.tmp.docx`) is never overwritten.
-- `tests/test_report_output_formats.py` now has 24 tests; the new cases cover configured
+- `tests/test_report_output_formats.py` now has 23 test functions (the recorded run reports 23 passed); the new cases cover configured
   template isolation, folder template rejection, zero answers, input-file references and
   template preservation during atomic output.
 
@@ -707,7 +703,8 @@ with a template.
 
 ## Prompt 04B — DOCX report writer and Persian RTL rendering
 
-PR #11 is open against `main` at base `4741a98`; not merged yet.
+Status at implementation time (historical): PR #11 was open against `main` at base
+`4741a98`. **It is now merged** as `8f77c25e0405b0367daad85ba0e3f82f1d4ce4a6`.
 
 ### Implementation [SBX]
 
@@ -787,8 +784,10 @@ CLI end-to-end Word runs with and without a template.
 
 ## Prompt 05A — quality gate architecture and data provenance
 
-Branch: `feature/prompt-05a-quality-gate-provenance`, created from `main` at `8f77c25`.
-`main` was not modified.
+Branch at implementation time (historical): `feature/prompt-05a-quality-gate-provenance`,
+created from `main` at `8f77c25`. **PR #12 is now merged** as
+`96f1e1a32e61ee846a1dcc305a8cc24dd499ac62`; `main` was not modified while the branch was
+in review.
 
 ### Implementation [SBX]
 
@@ -893,9 +892,10 @@ libraries are unavailable in this sandbox.
 
 ### Status [SBX]
 
-Prompt 05B is implemented on `feature/prompt-05b-end-to-end-acceptance` (from main
-`96f1e1a`). The owner's real acceptance files were not available, so the real-file
-acceptance remains **unverified**. The pipeline and the honesty rules were exercised with
+Prompt 05B was implemented on `feature/prompt-05b-end-to-end-acceptance` (from main
+`96f1e1a`); it is **now merged** as PR #13 (`9784d31d3f2256964a268828cfd29181d59cb14f`).
+The owner's real acceptance files were not available, so the real-file acceptance remains
+**unverified**. The pipeline and the honesty rules were exercised with
 real openpyxl workbooks and real DOCX packages created by the test suite.
 
 ### Files
@@ -965,3 +965,82 @@ dependencies. Neither is counted as a passing acceptance test.
 
 - The three original files, their real labels/periods and the historical checkpoints.
 - Windows Word rendering/fonts, Ollama/Qwen narrative, and the owner's Windows venv.
+
+---
+
+## Release stabilization — integration audit and transfer package
+
+Status: implemented on `chore/release-stabilization-and-package`, based on `main`
+`9784d31d3f2256964a268828cfd29181d59cb14f`. It re-implemented no stage and changed no
+analysis, calculation, report or UI behaviour. Full detail:
+`docs/RELEASE_STABILIZATION_AUDIT.md`.
+
+### What changed
+
+- `Deploy_Update.bat` rewritten: stage in `%TEMP%` → verify staged package → timestamped
+  backup in `backups\deploy_<stamp>` → copy → verify entry points and compare copied bytes
+  → list extra target entries → write `logs\deploy_<stamp>.log` → rollback and exit 8 on
+  failure. No `del`, `rmdir`, `rd /s`, `robocopy` or `/MIR`.
+- `Run_Tests.bat`: the default is the public gate; `--all` is explicit and refuses when the
+  private workbook is missing. `deselected` is never reported as a pass.
+- `scripts/build_release.py` + `Build_Release.bat`: deterministic package with
+  `RELEASE_MANIFEST.json`, `RELEASE_NOTES.md`, `RELEASE_FILES.sha256`, secret scan,
+  `testzip()` and extraction re-verification.
+- `DEPLOY.md` rewritten as the single deployment policy; `README.md`,
+  `docs/NEXT_AGENT_START_HERE.md`, `AGENTS.md` and this ledger corrected to the real
+  GitHub state.
+- Historical counts corrected where they were wrong: `test_semantic_quality.py`,
+  `test_semantic_matching.py` and `test_report_output_formats.py` each contain **23** test
+  functions (the recorded runs report 23 passed), not 24.
+
+### Evidence [SBX], CPython 3.14.7, Linux sandbox, `QT_QPA_PLATFORM=offscreen`
+
+```text
+python -m pytest tests/test_semantic_matching.py -o addopts="" -q -m "not requires_sample"
+-> 23 passed in 1.91s (exit 0)
+
+python -m pytest tests/test_duplicate_control.py -o addopts="" -q
+-> 18 passed in 2.32s (exit 0)
+
+python -m pytest tests/test_quality_gate.py -o addopts="" -q
+-> 9 passed in 1.48s (exit 0)
+
+python -m pytest tests/test_end_to_end_acceptance.py -o addopts="" -q
+-> 24 passed in 4.95s (exit 0)
+
+python -m pytest tests/test_deploy_manifest.py -o addopts="" -q
+-> 11 passed in 0.01s (exit 0)
+
+python -m pytest tests/test_packaging.py -o addopts="" -q -m "not requires_sample"
+-> 7 passed, 1 deselected (exit 0)
+
+python -m pytest tests/test_release_package.py -o addopts="" -q
+-> 10 passed in 0.27s (exit 0)
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+-> 402 passed, 2 skipped, 36 deselected in 49.21s (exit 0)
+```
+
+The 2 skips are `test_floating_monitor.py` and `test_modern_ui.py` (no `libEGL.so.1` for
+PySide6 in this sandbox). The 36 deselected tests still need the private workbook.
+
+### Behavioural evidence [SBX]
+
+| Case | Observed |
+| :--- | :--- |
+| clean XLSX | 7 sheets, no technical sheet, exit 0 |
+| audit XLSX | 31 sheets including gate and provenance |
+| duplicate/derived content | gate `WARNING` (12/1/0), 1 duplicate group, 2 blocked aggregation decisions, `status=completed_with_warnings` |
+| indicator over 1403/1404 | gate `PASS` 13/13, `status=completed`, `complete_success=True` |
+| workbook with no table | gate `FAIL` (8/4/1), `completed_with_warnings`, no invented statistics sheets |
+| folder XLSX | 5 sheets incl. cross-source matching and duplicate control |
+| folder DOCX | valid package, 397 `w:bidi`, 195 `w:rtl`, 7 tables, `PAGE` field in the footer |
+| `--format pdf` | exit 2, explicit «PDF پشتیبانی نمی‌شود» |
+| XLSX under a `.docx` name | exit 2, «قالب خروجی متناقض است» |
+| input integrity | SHA-256 of every input unchanged |
+
+### Not validated [WIN-TARGET]
+
+`NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE REQUIRED`: real-file acceptance, a real
+`cmd.exe` deployment (backup and rollback rehearsal), Windows rendering surfaces and the
+36 `requires_sample` tests.
