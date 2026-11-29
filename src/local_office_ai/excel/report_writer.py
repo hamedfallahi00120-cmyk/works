@@ -802,7 +802,7 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         if ai.mode == "model" or audit:
             info.extend(
                 [
-                    ("حالت تحلیل هوش مصنوعی", "مدل محلی" if ai.mode == "model" else "قواعد قطعی (بدون مدل)"),
+                    ("حالت تحلیل هوش مصنوعی", ai.status_label),
                     ("مدل", ai.model or "—"),
                     ("سطح ریسک اعلام‌شده", ai.response.risk_level),
                 ]
@@ -1363,7 +1363,18 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         provenance = ai.metadata.get("provenance", {})
         model_ran = ai.mode == "model"
         chunks_known = model_ran or ai.metadata.get("chunk_count") is not None
+        telemetry = ai.metadata.get("telemetry") or ai.telemetry or []
+        measured_tokens = [
+            item for item in telemetry
+            if isinstance(item.get("output_tokens"), int)
+            and item.get("output_tokens") is not None
+        ]
         rows = [
+            ("وضعیت مستقل تحلیل هوش مصنوعی", ai.status_label),
+            ("نوع عملیات", ai.metadata.get("operation_label") or ai.metadata.get("operation") or "—"),
+            ("حالت Thinking", ai.metadata.get("thinking_mode") or "—"),
+            ("تعداد فراخوانی مدل", len(telemetry) or "—"),
+            ("فراخوانی با توکن خروجی اندازه‌گیری‌شده", len(measured_tokens) or "Unavailable"),
             ("تحلیل Python (ساختار، آماره‌ها، تطبیق)", "اجرا شد — مستقل از مدل"),
             (
                 "تحلیل واقعی Qwen",
@@ -1387,7 +1398,7 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             ("بزرگ‌ترین Prompt (کاراکتر)", ai.metadata.get("max_prompt_chars", ai.metadata.get("prompt_chars", "—"))),
             ("سقف Context مدل (توکن)", self.settings.ollama_num_ctx),
             ("برآورد بزرگ‌ترین Prompt (توکن)", ai.metadata.get("max_estimated_prompt_tokens", "—")),
-            ("حالت تحلیل", "مدل محلی" if model_ran else "قواعد قطعی Python (بدون مدل)"),
+            ("منبع متن نهایی", "مدل محلی Qwen" if model_ran else "قواعد قطعی Python (بدون مدل)"),
             ("مدل", ai.model or "—"),
             ("سطح ریسک اعلام‌شده", ai.response.risk_level),
             (
@@ -1402,10 +1413,10 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             ("اعداد بدون منبع", ("، ".join(ai.response.unsupported_numbers) or "ندارد") if model_ran else "—"),
             ("تناقض با حسابرسی", ("؛ ".join(ai.response.contradictions) or "ندارد") if model_ran else "—"),
             ("هشدارهای اعتبارسنجی", "؛ ".join(ai.response.warnings) or "ندارد"),
-            ("زمان درخواست مدل (ثانیه)", ai.metadata.get("client_elapsed_seconds", "—")),
-            ("توکن ورودی", ai.metadata.get("prompt_tokens", "—")),
-            ("توکن خروجی", ai.metadata.get("output_tokens", "—")),
-            ("سرعت تولید (توکن/ثانیه)", ai.metadata.get("tokens_per_second", "—")),
+            ("زمان درخواست مدل (ثانیه)", ai.metadata.get("client_elapsed_seconds") or "Unavailable"),
+            ("توکن ورودی", ai.metadata.get("prompt_tokens") if ai.metadata.get("prompt_tokens") is not None else "Unavailable"),
+            ("توکن خروجی", ai.metadata.get("output_tokens") if ai.metadata.get("output_tokens") is not None else "Unavailable"),
+            ("سرعت تولید (توکن/ثانیه)", ai.metadata.get("tokens_per_second") if ai.metadata.get("tokens_per_second") is not None else "Unavailable"),
             ("خطای مدل", ai.error or "ندارد"),
         ]
         for label, value in rows:
@@ -1433,6 +1444,42 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
                     self._value_cell(ws, row, offset, value)
                 if chunk.get("error"):
                     ws.cell(row, 6, chunk["error"])
+                row += 1
+
+        if telemetry:
+            row += 2
+            self._section(ws, row, "ردیابی واقعی فراخوانی مدل (Telemetry)", 9)
+            row += 1
+            self._header(
+                ws,
+                row,
+                [
+                    "Request ID",
+                    "مدل",
+                    "عملیات",
+                    "Thinking",
+                    "توکن ورودی",
+                    "توکن خروجی",
+                    "توکن کل",
+                    "وضعیت",
+                    "استفاده پاسخ",
+                ],
+            )
+            row += 1
+            for record in telemetry:
+                values = [
+                    record.get("request_id", "Unavailable"),
+                    record.get("model_name", "Unavailable"),
+                    record.get("operation_type", "Unavailable"),
+                    record.get("thinking_mode", "Unavailable"),
+                    record.get("prompt_tokens", "Unavailable"),
+                    record.get("output_tokens", "Unavailable"),
+                    record.get("total_tokens", "Unavailable"),
+                    record.get("completion_status", "Unavailable"),
+                    record.get("final_response_usage", "Unavailable"),
+                ]
+                for offset, value in enumerate(values, start=1):
+                    self._value_cell(ws, row, offset, value)
                 row += 1
 
         for title, items in (

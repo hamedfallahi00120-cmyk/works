@@ -30,5 +30,17 @@
   "log_level": "INFO",
   "keep_intermediate_json": true,
   "report_format": "xlsx",
-  "docx_template": ""
+  "docx_template": "",
+  "ollama_num_predict": 1024,
+  "ollama_num_predict_thinking": 2048,
+  "ollama_think": "auto",
+  "ollama_keep_alive": "10m",
+  "ollama_stream": false,
+  "ollama_stream_idle_timeout_seconds": 120,
+  "ollama_timeout_short_seconds": 90,
+  "ollama_timeout_single_file_seconds": 300,
+  "ollama_timeout_multi_file_seconds": 600,
+  "ollama_timeout_specialist_seconds": 900,
+  "ollama_timeout_report_seconds": 600,
+  "ai_empty_response_retries": 1
 }

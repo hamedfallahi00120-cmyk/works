@@ -32,7 +32,27 @@ class NormalizationError(EngineError):
 
 
 class AIServiceError(EngineError):
-    """Ollama or the model could not be reached / returned an error."""
+    """Ollama or the model could not be reached / returned an error.
+
+    ``kind`` is a stable machine-readable classification (``timeout``,
+    ``connection``, ``http_400``, ``http_500``, ``invalid_json``, ``cancelled``)
+    so callers can decide whether to retry, shrink the prompt or stop.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        kind: str = "unknown",
+        status_code: int | None = None,
+        telemetry: list[dict] | None = None,
+        status: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.status_code = status_code
+        self.telemetry = list(telemetry or [])
+        self.status = status
 
 
 class AIResponseError(AIServiceError):

@@ -198,7 +198,17 @@ def elide(text: str, limit: int = 90) -> str:
     return clean if len(clean) <= limit else clean[: limit - 1] + "…"
 
 
-def mode_label(mode: Any) -> str:
+AI_STATUS_LABELS: dict[str, str] = {
+    "AI_ANALYSIS_COMPLETED": "تحلیل هوش مصنوعی تکمیل شد",
+    "AI_ANALYSIS_PARTIAL": "تحلیل هوش مصنوعی جزئی",
+    "AI_ANALYSIS_FAILED": "تحلیل هوش مصنوعی ناموفق",
+    "OFFLINE_RULE_BASED_ANALYSIS": "تحلیل قاعده‌محور آفلاین",
+}
+
+
+def mode_label(mode: Any, status: Any = None) -> str:
+    if status:
+        return AI_STATUS_LABELS.get(str(status), str(status))
     return "مدل محلی" if str(mode) == "model" else "قواعد قطعی Python"
 
 

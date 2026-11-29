@@ -15,10 +15,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from local_office_ai.ai.ollama_client import OllamaClient
-from local_office_ai.core.exceptions import AIServiceError, EngineError, ProcessingAborted
+from local_office_ai.ai.budget import resolve_budget
+from local_office_ai.ai.policies import AIOperation, resolve_operation_policy
+from local_office_ai.ai.service import AIChatService, ChatOutcome
+from local_office_ai.ai.telemetry import (
+    AI_ANALYSIS_FAILED,
+    OFFLINE_RULE_BASED_ANALYSIS,
+)
+from local_office_ai.core.exceptions import AIResponseError, AIServiceError, EngineError, ProcessingAborted
 from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.settings import Settings
+from local_office_ai.excel.normalization import canonical_number
 from local_office_ai.ingestion.models import ExtractedDocument, ExtractedTable
 from local_office_ai.ingestion.reader import DocumentReader, EXCEL_SUFFIXES, SUPPORTED_DOCUMENT_SUFFIXES
 from local_office_ai.ingestion.statistics import profile_excel_analysis, profile_table
@@ -61,6 +68,9 @@ class DocumentSetResult:
     ai_summary: str = ""
     fallback_summary: str = ""
     ai_mode: str = "offline"
+    ai_status: str = OFFLINE_RULE_BASED_ANALYSIS
+    ai_telemetry: list[dict[str, Any]] = field(default_factory=list)
+    ai_thinking_mode: str = ""
     statistics: list[dict[str, Any]] = field(default_factory=list)
     extracted_tables: list[ExtractedTable] = field(default_factory=list)
     extracted_text: list[tuple[str, str, str]] = field(default_factory=list)
@@ -77,6 +87,9 @@ class DocumentSetResult:
             "status": self.status,
             "ai_summary": self.ai_summary,
             "ai_mode": self.ai_mode,
+            "ai_status": self.ai_status,
+            "ai_telemetry": list(self.ai_telemetry),
+            "ai_thinking_mode": self.ai_thinking_mode,
             "statistics": list(self.statistics),
         }
 
@@ -233,19 +246,33 @@ class DocumentSetWorkflow:
         if use_ai and successful:
             self.progress("شروع مرحله: تفسیر چندمنبعی با هوش مصنوعی")
             try:
-                result.ai_summary = self._ask_model(
+                outcome = self._ask_model(
                     request=result.request,
                     contexts=contexts,
                     model=model,
+                    statistics=result.statistics,
                 )
+                result.ai_summary = outcome.content
                 result.ai_mode = "model"
+                result.ai_status = outcome.status
+                result.ai_telemetry = list(outcome.telemetry)
+                result.ai_thinking_mode = (
+                    outcome.policy.thinking_mode if outcome.policy else ""
+                )
+                if outcome.response is not None and not outcome.response.is_grounded:
+                    result.warnings.extend(outcome.response.warnings)
                 self.progress("پایان مرحله: تفسیر چندمنبعی با هوش مصنوعی (0.0 ثانیه)")
-            except AIServiceError as exc:
+            except ProcessingAborted:
+                raise
+            except (AIResponseError, AIServiceError) as exc:
                 result.ai_mode = "offline"
+                result.ai_status = AI_ANALYSIS_FAILED
+                result.ai_telemetry = list(getattr(exc, "telemetry", []) or [])
                 result.warnings.append(f"تحلیل زبانی Qwen انجام نشد؛ خروجی محاسباتی حفظ شد: {exc}")
                 LOGGER.warning("multi-source AI failed: %s", exc)
         elif not use_ai:
             result.ai_mode = "offline"
+            result.ai_status = OFFLINE_RULE_BASED_ANALYSIS
         output_path = ensure_xlsx_delivery(
             output_path=output,
             default_output_path=self._default_output(),
@@ -327,33 +354,31 @@ class DocumentSetWorkflow:
             parts.append("محدودیت استخراج: " + "؛ ".join(document.warnings[:5]))
         return "\n".join(parts)
 
-    def _ask_model(self, *, request: str, contexts: list[str], model: str | None) -> str:
+    def _ask_model(
+        self,
+        *,
+        request: str,
+        contexts: list[str],
+        model: str | None,
+        statistics: list[dict[str, Any]] | None = None,
+    ) -> ChatOutcome:
         selected_model = model
         if not selected_model:
             from local_office_ai.ai.analyzer import AIAnalyzer
             selected = AIAnalyzer(self.settings).available_models()
             selected_model = selected[0].name if selected else ""
         if not selected_model:
-            raise AIServiceError("مدل سازگار Ollama پیدا نشد.")
-        configured_budget = int(getattr(self.settings, "max_ai_context_chars", 9_000) or 9_000)
-        prompt_budget = int(getattr(self.settings, "max_ai_prompt_chars", 11_000) or 11_000)
-        budget = min(10_000, max(2_000, configured_budget), max(2_000, prompt_budget - 1_500))
-        used: list[str] = []
-        remaining = budget
-        truncated = False
-        for context in contexts:
-            if remaining <= 0:
-                truncated = True
-                break
-            part = context[:remaining]
-            if part:
-                used.append(part)
-                remaining -= len(part)
-            if len(part) < len(context):
-                truncated = True
-        context_text = "\n\n--- منبع بعدی ---\n\n".join(used)
+            raise AIServiceError("مدل سازگار Ollama پیدا نشد.", kind="no_model")
+
+        policy = resolve_operation_policy(self.settings, AIOperation.MULTI_SOURCE_ANALYSIS)
+        budget = resolve_budget(self.settings, policy)
+        allowed = self._allowed_statistic_numbers(statistics or [])
+        context_text, truncated = self._fit_context(contexts, budget.max_context_chars)
         if truncated:
-            context_text += "\n\nتوجه: به دلیل سقف متن مدل، بخشی از جزئیات بعضی منابع در این درخواست ارسال نشده است. فهرست همه منابع و نتایج محاسباتی در گزارش Excel آمده است؛ درباره منبعی که جزئیاتش در متن حاضر نیست، نتیجه قطعی نساز."
+            context_text += (
+                "\n\nتوجه: به دلیل سقف Context مدل، بخشی از جزئیات بعضی منابع ارسال نشد. "
+                "فهرست کامل منابع و نتایج محاسباتی در گزارش Excel آمده است."
+            )
         messages = [
             {
                 "role": "system",
@@ -374,17 +399,72 @@ class DocumentSetWorkflow:
                 ),
             },
         ]
-        response = OllamaClient(self.settings).chat(
-            selected_model,
-            messages,
-            json_format=False,
-            temperature=0.1,
-            num_ctx=self.settings.ollama_num_ctx,
-        )
-        content = response.content.strip()
-        if not content:
-            raise AIServiceError("پاسخ متنی مدل خالی بود.")
-        return content
+        service = AIChatService(self.settings)
+        prompt_chars = sum(len(item["content"]) for item in messages)
+        for attempt in range(2):
+            try:
+                return service.ask(
+                    operation=policy.operation,
+                    messages=messages,
+                    model=selected_model,
+                    json_format=False,
+                    allowed_numbers=allowed,
+                    mismatch_exists=True,
+                    think=policy.think,
+                    timeout=policy.timeout_seconds,
+                    num_predict=policy.num_predict,
+                    cancel_event=self.abort_event,
+                    context={"chars": len(context_text), "trim_reasons": ["context_truncated"] if truncated else []},
+                    prompt_chars=prompt_chars,
+                )
+            except AIResponseError:
+                raise
+            except AIServiceError as exc:
+                if attempt == 0 and exc.kind == "http_400":
+                    context_text, _ = self._fit_context(
+                        contexts, max(800, int(len(context_text) * self.settings.ai_chunk_retry_ratio))
+                    )
+                    messages[1]["content"] = (
+                        f"درخواست کاربر:\n{request or 'منابع را از نظر اداری و آماری بررسی و مهم‌ترین یافته‌ها را جمع‌بندی کن.'}\n\n"
+                        f"اطلاعات استخراج‌شده و آمار محاسبه‌شده:\n{context_text}\n\n"
+                        "به دلیل محدودیت Context، بخشی از جزئیات منابع ارسال نشده است. "
+                        "فقط بر اساس همین متن پاسخ بده و درباره جزئیات ارسال‌نشده نتیجه قطعی نساز."
+                    )
+                    prompt_chars = sum(len(item["content"]) for item in messages)
+                    continue
+                raise
+        raise AIServiceError("درخواست مدل اجرا نشد.", kind="failed")
+
+    @staticmethod
+    def _fit_context(contexts: list[str], budget: int) -> tuple[str, bool]:
+        used: list[str] = []
+        remaining = max(500, budget)
+        truncated = False
+        for context in contexts:
+            if remaining <= 0:
+                truncated = True
+                break
+            part = context[:remaining]
+            if part:
+                used.append(part)
+                remaining -= len(part)
+            if len(part) < len(context):
+                truncated = True
+        return "\n\n--- منبع بعدی ---\n\n".join(used), truncated
+
+    @staticmethod
+    def _allowed_statistic_numbers(statistics: list[dict[str, Any]]) -> set[str]:
+        allowed: set[str] = set()
+        for item in statistics:
+            for key in ("n", "mean", "median", "min", "max", "sum"):
+                value = item.get(key)
+                if value is None or value == "":
+                    continue
+                try:
+                    allowed.add(canonical_number(value))
+                except (TypeError, ValueError, ArithmeticError):
+                    continue
+        return allowed
 
     @staticmethod
     def _fallback_summary(result: DocumentSetResult) -> str:
@@ -397,7 +477,7 @@ class DocumentSetWorkflow:
             f"از {len(result.files)} منبع، {len(successful)} منبع با موفقیت خوانده شد. "
             f"ترکیب منابع: {type_text}. تعداد جدول‌های استخراج‌شده {len(result.extracted_tables)} و "
             f"تعداد شاخص‌های عددی قابل محاسبه {len(result.statistics)} است. "
-            "برای تفسیر مدیریتی و نتیجه‌گیری معنایی، اتصال مدل محلی باید فعال باشد."
+            "این جمع‌بندی با قواعد قطعی Python تولید شده است و تحلیل زبانی Qwen نیست."
         )
 
     def _default_output(self) -> Path:

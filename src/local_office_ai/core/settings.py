@@ -38,7 +38,23 @@ class Settings:
     ollama_connect_timeout_seconds: float = 8.0
     ollama_retries: int = 2
     ollama_num_ctx: int = 8192
+    ollama_num_predict: int = 1024
+    ollama_num_predict_thinking: int = 2048
     ollama_temperature: float = 0.1
+    # "auto" lets the operation policy decide; "true"/"false" force thinking
+    # for every call.  The client always sends an explicit value so no run
+    # depends on an unknown model default.
+    ollama_think: str = "auto"
+    ollama_keep_alive: str = "10m"
+    ollama_stream: bool = False
+    ollama_stream_idle_timeout_seconds: float = 120.0
+    # Per-operation timeouts.  0 means "use ollama_timeout_seconds".
+    ollama_timeout_short_seconds: float = 0.0
+    ollama_timeout_single_file_seconds: float = 0.0
+    ollama_timeout_multi_file_seconds: float = 0.0
+    ollama_timeout_specialist_seconds: float = 0.0
+    ollama_timeout_report_seconds: float = 0.0
+    ai_empty_response_retries: int = 1
     model_name_prefixes: tuple[str, ...] = ("qwen3.5", "qwen3", "qwen2.5")
     max_ai_context_chars: int = 9_000
     max_ai_prompt_chars: int = 11_000

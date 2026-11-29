@@ -187,6 +187,52 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send(404, {"error": "not found"})
 
+    def _stream(self, body: dict, content: str, thinking: str, done_reason: str) -> None:
+        owner = self.server.owner
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.end_headers()
+        if thinking:
+            self.wfile.write(
+                json.dumps(
+                    {"model": body.get("model", "qwen3.5:9b"), "message": {"role": "assistant", "content": "", "thinking": thinking}},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                + b"\n"
+            )
+            self.wfile.flush()
+        midpoint = max(1, len(content) // 2)
+        for piece in (content[:midpoint], content[midpoint:]):
+            if not piece:
+                continue
+            self.wfile.write(
+                json.dumps(
+                    {"model": body.get("model", "qwen3.5:9b"), "message": {"role": "assistant", "content": piece}},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                + b"\n"
+            )
+            self.wfile.flush()
+        self.wfile.write(
+            json.dumps(
+                {
+                    "model": body.get("model", "qwen3.5:9b"),
+                    "message": {"role": "assistant", "content": ""},
+                    "done": True,
+                    "done_reason": done_reason or "stop",
+                    "total_duration": 2_000_000_000,
+                    "load_duration": 500_000_000,
+                    "prompt_eval_count": 700,
+                    "prompt_eval_duration": 300_000_000,
+                    "eval_count": 120,
+                    "eval_duration": 1_000_000_000,
+                },
+                ensure_ascii=False,
+            ).encode("utf-8")
+            + b"\n"
+        )
+        self.wfile.flush()
+
     def do_POST(self):  # noqa: N802
         owner = self.server.owner
         length = int(self.headers.get("Content-Length") or 0)
@@ -200,30 +246,68 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/api/show":
             self._send(200, {"details": {"family": "qwen"}})
             return
-        if self.path != "/api/chat":
+        if self.path not in {"/api/chat", "/api/generate"}:
             self._send(404, {"error": "not found"})
             return
         if owner.chat_delay:
             time.sleep(owner.chat_delay)
-        if owner.chat_status != 200:
-            self._send(owner.chat_status, {"error": "model failure"})
+        status = owner.chat_status_sequence.pop(0) if owner.chat_status_sequence else owner.chat_status
+        if status != 200:
+            self._send(status, {"error": "model failure"})
             return
         if owner.chat_raw is not None:
             self._send(200, owner.chat_raw)
             return
-        self._send(
-            200,
-            {
+        if self.path == "/api/generate":
+            content = (
+                owner.generate_content_sequence.pop(0)
+                if owner.generate_content_sequence
+                else owner.generate_content
+            )
+        else:
+            content = (
+                owner.chat_content_sequence.pop(0)
+                if owner.chat_content_sequence
+                else owner.chat_content
+            )
+        thinking = (
+            owner.chat_thinking_sequence.pop(0)
+            if owner.chat_thinking_sequence
+            else owner.chat_thinking
+        )
+        if body.get("stream"):
+            self._stream(body, content, thinking, owner.chat_done_reason)
+            return
+        if self.path == "/api/generate":
+            payload = {
                 "model": body.get("model", "qwen3.5:9b"),
-                "message": {"role": "assistant", "content": owner.chat_content},
+                "response": content,
+                "thinking": thinking,
+                "done": owner.chat_done,
+                "done_reason": owner.chat_done_reason or "stop",
+            }
+        else:
+            payload = {
+                "model": body.get("model", "qwen3.5:9b"),
+                "message": {
+                    "role": "assistant",
+                    "content": content,
+                    "thinking": thinking,
+                },
+                "done": owner.chat_done,
+                "done_reason": owner.chat_done_reason or "stop",
+            }
+        payload.update(
+            {
                 "total_duration": 2_000_000_000,
                 "load_duration": 500_000_000,
                 "prompt_eval_count": 700,
                 "prompt_eval_duration": 300_000_000,
                 "eval_count": 120,
                 "eval_duration": 1_000_000_000,
-            },
+            }
         )
+        self._send(200, payload)
 
 
 class FakeOllamaServer:
@@ -243,8 +327,16 @@ class FakeOllamaServer:
             ensure_ascii=False,
         )
         self.chat_status = 200
+        self.chat_status_sequence: list[int] = []
         self.chat_raw: dict | None = None
         self.chat_delay = 0.0
+        self.chat_thinking = ""
+        self.chat_content_sequence: list[str] = []
+        self.chat_thinking_sequence: list[str] = []
+        self.chat_done = True
+        self.chat_done_reason = ""
+        self.generate_content = "پاسخ آزمایشی generate"
+        self.generate_content_sequence: list[str] = []
         self.fail_tags = False
         self.requests: list[tuple[str, str]] = []
         self.last_body: dict | None = None

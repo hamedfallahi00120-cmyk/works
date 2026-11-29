@@ -162,17 +162,9 @@ def validate_response(
         if not response.summary:
             response.warnings.append("خلاصه مدل خالی بود.")
 
-    allowed = {canonical_number(value) for value in allowed_numbers if str(value).strip()}
-    allowed.update(canonical_number(value) for value in extra_allowed if str(value).strip())
-    unsupported: list[str] = []
-    for token in extract_numeric_claims(response.all_text):
-        canonical = _canonical_token(token)
-        if canonical is None:
-            continue
-        if _number_is_allowed(canonical, allowed, policy) or _is_benign_number(canonical):
-            continue
-        if token not in unsupported:
-            unsupported.append(token)
+    unsupported = _check_numbers(
+        response, allowed_numbers, extra_allowed, policy
+    )
     response.unsupported_numbers = unsupported
     if unsupported:
         response.is_grounded = False
@@ -196,6 +188,61 @@ def validate_response(
         response.is_grounded, len(response.unsupported_numbers), len(response.warnings),
     )
     return response
+
+
+def validate_text_response(
+    content: str,
+    *,
+    allowed_numbers: Iterable[str] = (),
+    extra_allowed: Iterable[str] = (),
+    mismatch_exists: bool = True,
+    policy: NumberComparisonPolicy = DEFAULT_NUMBER_POLICY,
+) -> ValidatedResponse:
+    """Validate a free-text model answer against the verified numbers.
+
+    Free-text chat cannot satisfy the JSON schema, so ``parsed_as_json`` stays
+    false by design.  The numeric grounding check is identical to the JSON path.
+    """
+    response = ValidatedResponse(policy=policy, parsed_as_json=False)
+    text = _strip_code_fence(content)
+    if not text:
+        response.warnings.append("پاسخ مدل خالی بود.")
+        response.is_grounded = False
+        return response
+    response.summary = text[:3500]
+    unsupported = _check_numbers(response, allowed_numbers, extra_allowed, policy)
+    response.unsupported_numbers = unsupported
+    if unsupported:
+        response.is_grounded = False
+        response.warnings.append(
+            "اعداد بدون منبع در پاسخ مدل: " + "، ".join(unsupported[:10])
+        )
+    if not mismatch_exists and any(word in response.all_text for word in MISMATCH_WORDS):
+        response.contradictions.append(
+            "مدل از مغایرت/اختلاف سخن گفته اما حسابرسی Python مغایرتی ثبت نکرده است."
+        )
+        response.is_grounded = False
+    return response
+
+
+def _check_numbers(
+    response: ValidatedResponse,
+    allowed_numbers: Iterable[str],
+    extra_allowed: Iterable[str],
+    policy: NumberComparisonPolicy,
+) -> list[str]:
+    allowed = {canonical_number(value) for value in allowed_numbers if str(value).strip()}
+    allowed.update(canonical_number(value) for value in extra_allowed if str(value).strip())
+    unsupported: list[str] = []
+    for token in extract_numeric_claims(response.all_text):
+        canonical = _canonical_token(token)
+        if canonical is None:
+            continue
+        if _number_is_allowed(canonical, allowed, policy) or _is_benign_number(canonical):
+            continue
+        if token not in unsupported:
+            unsupported.append(token)
+    return unsupported
 
 
 def _number_is_allowed(

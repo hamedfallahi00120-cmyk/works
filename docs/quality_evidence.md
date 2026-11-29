@@ -1044,3 +1044,49 @@ PySide6 in this sandbox). The 36 deselected tests still need the private workboo
 `NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE REQUIRED`: real-file acceptance, a real
 `cmd.exe` deployment (backup and rollback rehearsal), Windows rendering surfaces and the
 36 `requires_sample` tests.
+
+## Phase 02 — Qwen AI core and Ollama reliability
+
+Baseline: `main` at `66124f550242dca4ae1b954f630b9dff2ea65a4c` (shallow clone).
+Branch: `fix/phase-02-ai-ollama-reliability`. No change was applied to
+`F:\Local-Office-AI`.
+
+### Verification commands and actual results [SBX]
+
+```bash
+python -m pytest tests/test_ollama_reliability.py -o addopts="" -q -m "not requires_sample"
+-> 25 passed in 13.64s (exit 0)
+
+python -m pytest tests -o addopts="" -q -m "not requires_sample"
+-> 427 passed, 3 skipped, 36 deselected in 72.52s (exit 0)
+```
+
+The 3 skips are the two PySide6 tests (no `libEGL.so.1`) and the opt-in
+`test_real_ollama_phase02.py` (no Ollama service or Qwen model in this sandbox).
+`test_real_ollama_phase02.py` is not counted as successful evidence.
+
+### What changed
+
+| Area | Before | After |
+| :--- | :--- | :--- |
+| Chat request | no `think`, no `keep_alive`, no explicit `num_predict` per operation | explicit `think`, `keep_alive`, `num_ctx`, `num_predict`, `stream` |
+| APIs | `/api/chat` only | `/api/chat` and `/api/generate`; streaming NDJSON and non-streaming |
+| Thinking | model default, content/thinking not separated | per-operation policy (`quick=false`, `single=false`, `multi=true`, explicit override) and separate fields |
+| Empty answer | raised or treated as generic failure | `thinking_only`/`empty_content` telemetry, one bounded retry without thinking, then `AIResponseError(kind="empty")` |
+| HTTP 400 | generic failure | `kind="http_400"`, analyzer shrinks context once and records `http_400_context_shrink` |
+| Retry | client retried all failures | 5xx/connection retried; 400/timeout/cancelled not retried |
+| Context | only char slicing | token budget reserves output, estimates prompt, trims progressively, compact prompt last resort, records every trim reason |
+| Timeout | one value | per-operation timeouts plus stream idle timeout; start/finish timestamps |
+| Cancellation | worker abort only | `cancel_event` checked before send, during stream and after a late response |
+| Status | `model`/`offline` only | `AI_ANALYSIS_COMPLETED`, `AI_ANALYSIS_PARTIAL`, `AI_ANALYSIS_FAILED`, `OFFLINE_RULE_BASED_ANALYSIS` |
+| Telemetry | token sums, no per-call record | request/conversation ID, model, operation, thinking mode, tokens, all durations, retries, error, response usage, start/finish |
+| Offline narrative | loan-oriented summary for every dataset | neutral generic path when no real loan figures exist (AI-04) |
+| Paths | analyzer, document-set and chat had separate calls | shared `AIChatService` for single-file, document-set, desktop chat and image prompt; folder report is Python-only by design |
+
+### Real Qwen evidence status
+
+`NOT VERIFIED — OWNER WINDOWS TARGET REQUIRED`: this sandbox has no `ollama` binary,
+no local service at `127.0.0.1:11434` and no Qwen model. The acceptance condition
+"at least one real Qwen analysis with execution evidence" is therefore **not met in
+this environment**. The opt-in test and `scripts/phase02_real_ollama_check.py` exist so
+the owner can produce that evidence on the target without changing the installed app.

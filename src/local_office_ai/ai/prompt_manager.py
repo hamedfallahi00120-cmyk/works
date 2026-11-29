@@ -60,6 +60,12 @@ TASKS: dict[str, str] = {
 }
 
 
+SYSTEM_PROMPT_COMPACT = """تحلیل‌گر داده اداری هستی. همه محاسبات با Python انجام شده است.
+هیچ عدد، جمع، درصد یا میانگین تازه نساز و عددی را تغییر نده. فقط اعداد بسته داده را نقل کن.
+همبستگی علت‌ومعلول نیست. داده گمشده یا پرت را حذف‌شده فرض نکن.
+فقط JSON معتبر بده: {"summary":"...","findings":[],"missing_data":[],"recommendations":[],"risk_level":"low|medium|high"}"""
+
+
 def build_messages(
     facts: dict[str, Any],
     *,
@@ -67,8 +73,11 @@ def build_messages(
     question: str | None = None,
     extra_rules: list[str] | None = None,
     chunk_label: str | None = None,
+    compact: bool = False,
 ) -> list[dict[str, str]]:
     task_text = TASKS.get(task, TASKS["general_analysis"])
+    if compact:
+        task_text = "بر اساس بسته داده، خلاصه، یافته‌ها، داده ناقص و پیشنهادها را کوتاه بنویس."
     user_parts = [task_text]
     if chunk_label:
         user_parts.append("بخش درخواست: " + chunk_label)
@@ -79,7 +88,7 @@ def build_messages(
     user_parts.append("بسته داده (JSON):")
     user_parts.append(json.dumps(facts, ensure_ascii=False))
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": SYSTEM_PROMPT_COMPACT if compact else SYSTEM_PROMPT},
         {"role": "user", "content": "\n\n".join(user_parts)},
     ]
 
@@ -262,13 +271,93 @@ def _offline_generic_summary(facts: dict[str, Any], dataset: dict[str, Any]) -> 
     }
 
 
+def _offline_neutral_summary(facts: dict[str, Any]) -> dict[str, Any]:
+    """Generic offline narrative for a dataset with no recognized profile.
+
+    It deliberately avoids loan/institution wording so an unrelated workbook is
+    never described as a loan file (AI-04).
+    """
+
+    def number(value: Any) -> str:
+        try:
+            return f"{Decimal(str(value)):,.2f}".rstrip("0").rstrip(".")
+        except (TypeError, ValueError, ArithmeticError):
+            return str(value)
+
+    file_info = facts.get("file") or {}
+    table = facts.get("primary_table") or {}
+    answers = facts.get("request_answers") or []
+    audits = facts.get("audits_of_declared_totals") or []
+    anomalies = facts.get("important_anomalies") or []
+    gaps = facts.get("data_gaps") or []
+
+    summary: list[str] = []
+    if file_info:
+        summary.append(
+            f"فایل «{file_info.get('name') or 'بدون نام'}» شامل "
+            f"{file_info.get('sheet_count', 0)} برگه بررسی شد."
+        )
+    if table:
+        summary.append(
+            f"جدول اصلی در برگه «{table.get('sheet')}» با "
+            f"{table.get('row_count', 0)} ردیف و {len(table.get('headers') or [])} ستون شناسایی شد."
+        )
+    else:
+        summary.append("جدول اصلی قابل اتکا در این مجموعه داده شناسایی نشد.")
+    for answer in answers[:3]:
+        text = str(answer.get("text") or answer.get("value") or "").strip()
+        if text:
+            summary.append(f"{answer.get('title')}: {text}")
+    if audits:
+        mismatches = [item for item in audits if item.get("status") == "mismatch"]
+        summary.append(
+            "حسابرسی اعداد اعلام‌شده بدون مغایرت ثبت شد."
+            if not mismatches
+            else f"در حسابرسی اعداد اعلام‌شده {len(mismatches)} مغایرت ثبت شد."
+        )
+    if anomalies:
+        summary.append(f"{len(anomalies)} مورد نیازمند بررسی ثبت شد.")
+    if not summary:
+        summary.append("داده کافی برای تولید خلاصه تحلیلی شناسایی نشد.")
+
+    findings: list[str] = []
+    for item in audits[:4]:
+        if item.get("status") == "mismatch":
+            findings.append(
+                f"مغایرت «{item.get('label')}»: ثبت‌شده {number(item.get('declared'))} "
+                f"در برابر محاسبه {number(item.get('computed'))}."
+            )
+    for anomaly in anomalies[:6]:
+        message = str(anomaly.get("message") or "").strip()
+        if message and message not in findings:
+            findings.append(message)
+
+    recommendations = [
+        "ساختار جدول اصلی و عنوان ستون‌ها پیش از تفسیر مدیریتی بازبینی شود.",
+        "برای تحلیل روند، یک ستون تاریخ معتبر در داده ثبت یا اصلاح شود.",
+        "هر نتیجه استنباطی با آزمون آماری متناسب و طرح نمونه‌گیری تأیید شود.",
+    ]
+    risk = "high" if any(item.get("status") == "mismatch" for item in audits) else (
+        "medium" if anomalies or gaps else "low"
+    )
+    return {
+        "summary": " ".join(summary),
+        "findings": findings[:10],
+        "missing_data": [str(item) for item in gaps[:8]],
+        "recommendations": recommendations,
+        "risk_level": risk,
+        "mode": "offline",
+    }
+
+
 def offline_summary(facts: dict[str, Any]) -> dict[str, Any]:
     """Deterministic Persian summary used when no model is available.
 
     Generic datasets get a data-quality and statistical narrative.  The
     optional loan module still gets its own factual wording when loan figures
     are present, so Book2 compatibility is preserved without making finance the
-    core of the engine.
+    core of the engine.  A workbook with neither a recognized profile nor loan
+    data gets a neutral administrative summary, never the loan narrative.
     """
 
     def money(value: Any) -> str:
@@ -277,11 +366,36 @@ def offline_summary(facts: dict[str, Any]) -> dict[str, Any]:
         except (TypeError, ValueError, ArithmeticError):
             return str(value)
 
-    dataset = facts.get("dataset_profile")
-    if dataset and not facts.get("loan_institutions"):
-        return _offline_generic_summary(facts, dataset)
-
     calculations = facts.get("verified_calculations_from_python", {})
+    dataset = facts.get("dataset_profile")
+    loan_keys = {
+        "loan_count",
+        "principal_sum",
+        "installments_sum",
+        "obligations_sum",
+        "contract_repayment_sum",
+    }
+    def _nonzero(value: Any) -> bool:
+        if value is None or value == "":
+            return False
+        try:
+            return Decimal(str(value)) != 0
+        except (TypeError, ValueError, ArithmeticError):
+            return bool(value)
+
+    has_loan_figures = bool(facts.get("loan_institutions")) or any(
+        _nonzero(
+            calculations.get(key, {}).get("value")
+            if isinstance(calculations.get(key), dict)
+            else calculations.get(key)
+        )
+        for key in loan_keys
+    )
+    if dataset and not has_loan_figures:
+        return _offline_generic_summary(facts, dataset)
+    if not has_loan_figures:
+        return _offline_neutral_summary(facts)
+
     audits = facts.get("audits_of_declared_totals", [])
     reconciliation = facts.get("reconciliation", [])
     anomalies = facts.get("important_anomalies", [])
