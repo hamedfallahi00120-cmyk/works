@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -95,6 +95,7 @@ class WorkflowOptions:
     keep_template_figures: bool = False
     confirm_structure: Callable[[AnalysisResult], bool] | None = None
     report_profile: str = "clean"
+    report_date: date | None = None
 
 
 @dataclass
@@ -245,6 +246,7 @@ class ExcelIntelligenceWorkflow:
                 preserve_template_figures=options.keep_template_figures,
                 request=request_text,
                 evidence=intent.evidence,
+                generated_at=options.report_date,
             )
             specification.validate()
             output_path = specification.output_path.resolve()

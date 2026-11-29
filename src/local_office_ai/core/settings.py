@@ -97,6 +97,10 @@ class Settings:
     # request text; this value is only the fallback.
     report_format: str = "xlsx"
     docx_template: str = ""
+    # Empty means "detect at runtime"; B Nazanin is preferred and Tahoma is the
+    # documented fallback when the primary font is not installed.
+    docx_font: str = ""
+    docx_fallback_font: str = "Tahoma"
     log_level: str = "INFO"
     keep_intermediate_json: bool = True
     extra: dict[str, Any] = field(default_factory=dict)

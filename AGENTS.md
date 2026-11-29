@@ -17,10 +17,11 @@ restart the project from scratch.** The sanitized project handover is
 
 GitHub reports the repository as **public** (some older documents call it private).
 The preparation baseline was on `fix/multisource-extraction-integrity`. `main` is at
-`9784d31d3f2256964a268828cfd29181d59cb14f` and contains **all** stages 01A to 05B:
-PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`, #9 `18fb3d4`,
-#10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`. The latest stage is release
-stabilization on `chore/release-stabilization-and-package`. Never work directly on `main`.
+`cae8c32` (Phase 04, PR #17) and contains **all** stages 01A to 05B plus Phase 03 and
+Phase 04: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
+#9 `18fb3d4`, #10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`, #17 `cae8c32`.
+Phase 05 is implemented on `phase-05-professional-reporting` (PR #18); owner acceptance
+and merge are pending. Never work directly on `main`.
 
 The Phase-1a preparation baseline (isolated sandbox evidence, four focused tests
 T2/T3/T4/T9, the quality ledger, the Phase 0 audit and the sanitized handover) is
@@ -38,10 +39,11 @@ Prompt 01A is implemented and merged:
 T2 and T3 no longer carry xfail markers; they must keep passing normally. Do not
 reintroduce substring totals matching or let temporal keys back into numeric measures.
 
-Every stage 01A to 05B is merged to `main`; the sections below describe each stage's
-behaviour. Prompt 03A is merged as PR #8 (it was once open) and Prompt 05B is merged as
-PR #13 (it was once a local branch). The real acceptance files were never available in
-the sandbox, so no real-file acceptance is claimed; see
+All stages 01A to 05B and Phase 03/04 are merged to `main`; Phase 05 is on its own branch.
+The sections below describe each stage's behaviour. Prompt 03A is merged as PR #8 (it was
+once open) and Prompt 05B is merged as PR #13 (it was once a local branch). The real
+acceptance files were never available in the sandbox, so no real-file acceptance is
+claimed; see
 `docs/PROMPT_05B_ACCEPTANCE.md`. Release stabilization adds documentation corrections,
 `Deploy_Update.bat` hardening, `scripts/build_release.py`, `Build_Release.bat` and their
 tests; it changes no analysis, calculation, report or UI behaviour.
@@ -735,6 +737,62 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   Excel totals; the relationship statement is a hypothesis, not a correlation
   test.
 
+### Phase 05 professional reporting and document generation
+
+- `reporting/specification.py` is the single content model for both deliverables.
+  `ReportSource`, `ReportTable` (`TBL-*`/`E-TBL-*`), `ReportDataset`, `ReportChart`,
+  `ReportEvidence` and `ReportOccasion` carry stable ids, source addresses and
+  evidence links. `ReportContent.validate()` rejects duplicate ids, malformed charts,
+  row/column mismatches and unsourced occasions; ungrounded AI narrative is removed
+  earlier and kept in `unverified_narrative`. `approved_numbers()` and
+  `placeholder_values()` remain the only bridge for templates and AI narrative.
+- `reporting/charts.py` builds `ReportChart` objects only from values Python already
+  calculated. A chart needs at least two real categories and a non-empty series; a
+  blank or single-category chart is rejected, never drawn with demo numbers.
+- `reporting/docx_charts.py` writes native DrawingML chart parts (`word/charts/chart101.xml`
+  and later) with title, legend, axes, unit, `c:numCache`, `c:strCache`, source note and
+  evidence id. `reporting/docx_validation.py` parses every chart part, requires
+  `c:chart`/`c:numCache`/`c:cat`, and compares cached values with
+  `ReportContent.charts`; a tampered chart invalidates the output.
+- `DocxReportWriter` writes the Phase 05 section order: introduction, purpose and scope,
+  sources, executive summary, statistical and comparative analysis, tables, charts,
+  findings, recommendations, management conclusion, limitations and references. It
+  keeps the existing template mode and adds `reporting/template_rewrite.py`:
+  stale years, previous-period narrative and unsourced occasion sections are removed;
+  names, positions, signatures and the `{{content}}` anchor are preserved, never
+  invented.
+- `reporting/fonts.py` resolves B Nazanin first and Tahoma second. The writer scans the
+  known Windows/Linux font folders once per process and records the result; if neither
+  family is present, the fallback name is recorded and Word substitutes it. Fonts are
+  not embedded.
+  `settings.docx_font` and `settings.docx_fallback_font` override the defaults. The
+  analytical Excel writer uses the same resolved family instead of hard-coding a font.
+- `reporting/xlsx_report.py` writes the `--profile analytical` workbook: management
+  summary, source register, raw and normalized data, statistical indicators,
+  multi-source comparison, period and trend analysis, native charts, validation and
+  warnings, and an evidence register. Validation also carries the duplicate-control,
+  quality and reconciliation tables. For a folder/multi-source run the same workbook
+  merges every source's raw and normalized datasets, prefixes table titles and dataset
+  ids by filename, and writes one source register plus the shared evidence register.
+  Every sheet is RTL. The classic `clean` and `audit` XLSX profiles are unchanged.
+- `app/folder_workflow.py` resolves XLSX vs DOCX once. A folder DOCX request builds
+  `ReportContent` from the shared `reporting/multi_source.py` content (sources, charts,
+  datasets, quality and evidence) and passes it through the same `DocxReportWriter` as
+  a single-file Word report; a folder analytical XLSX request uses `XlsxReportWriter`
+  on the same content. The source files are never modified.
+- Word and Excel share `ReportContent`; `ReportTable.excel_sheet` maps a Word table to
+  its Excel sheet and `ReportTable.evidence_id` links a conclusion to its evidence.
+  `tests/test_phase05_reporting.py` (27 tests) covers real-only charts, native DOCX
+  charts, tampered-chart rejection, font fallback, stale template removal, identity
+  preservation, unsourced occasions, single-file and folder analytical sheets, folder
+  Word sections, report-date selection, RTL, Excel charts, wrong suffix, no demo chart,
+  duplicate-control evidence, table evidence ids in both renderers and Word/Excel parity.
+- Known limits: Microsoft Word rendering and font availability are owner-side Windows
+  checks; the sandbox asserts OOXML properties only. Template rewrite is cue-based, so
+  a historical sentence without a stale year or known cue stays as template text and is
+  reported for review. Charts require real data. Folder Word/analytical content is
+  assembled from per-file validated `ReportContent`; it never pools raw figures into a
+  new cross-file total. PDF is still unsupported.
 
 ### Instructions for the next AI agent
 
@@ -756,8 +814,9 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    (**DOCX Report Writer and Persian RTL Rendering**), Prompt 05A
    (**Quality Gate Architecture and Data Provenance**) and Prompt 05B
    (**End-to-End Acceptance Testing and False-Success Prevention**), Phase 03
-   (**Document Ingestion and Structured Extraction**) and Phase 04
-   (**Multi-Source Intelligence and Domain Reasoning**) are implemented. Do not repeat
+   (**Document Ingestion and Structured Extraction**), Phase 04
+   (**Multi-Source Intelligence and Domain Reasoning**) and Phase 05
+   (**Professional Reporting and Document Generation**) are implemented. Do not repeat
    them or substitute audit Phase 1a for them. The release-stabilization stage added
    documentation corrections, deployment hardening and the release package; it did not
    re-implement anything. The next engineering action starts only after the owner
@@ -811,8 +870,10 @@ from the CI gate with `-m "not requires_sample"`; they are not counted as succes
   (`ReportSpecification`, validated `ReportContent`), `template.py` (DOCX inspection),
   `docx_writer.py` (template-mode placeholder rendering), `docx_report_writer.py`
   (standalone/template Word writer), `docx_rtl.py` (OOXML RTL primitives),
-  `docx_validation.py` (reopen/validate a delivered DOCX) and `generator.py` (writer
-  routing).
+  `docx_validation.py` (reopen/validate a delivered DOCX), `charts.py` (real chart
+  model), `docx_charts.py` (native DrawingML chart parts), `fonts.py` (B Nazanin/Tahoma
+  resolution), `template_rewrite.py` (stale-year/occasion structural rewrite),
+  `xlsx_report.py` (analytical workbook) and `generator.py` (writer routing).
 - `src/local_office_ai/monitoring/` — psutil sampler + Windows GPU counters (`typeperf`).
 - `src/local_office_ai/app/` — workflow stages and coordinator.
 - `src/local_office_ai/ui/` — argparse CLI, optional Tkinter wizard, and `event_bridge`
@@ -860,6 +921,8 @@ python run_engine.py --check-structure --file <xlsx>
 python run_engine.py --inspect-template templates/report.docx   # DOCX structure/styles/placeholders
 python run_engine.py --file <xlsx> --format docx --template templates/report.docx --no-ai --yes
 python run_engine.py --file <xlsx> --output report.docx --template templates/report.docx --no-ai --yes
+python run_engine.py --file <xlsx> --profile analytical --no-ai --yes --output report.xlsx
+python run_engine.py --file <xlsx> --format docx --no-ai --yes --output report.docx
 ```
 
 ## Report profiles
@@ -869,6 +932,9 @@ python run_engine.py --file <xlsx> --output report.docx --template templates/rep
   provenance or AI-execution sheets ever reach the delivered workbook.
 - `--audit` (or `report_profile="audit"`) adds the technical/traceability sheets for
   developer debugging; `tests/conftest.py` opts into it so regression tests keep coverage.
+- `--profile analytical` (`report_profile="analytical"`) routes an XLSX request to
+  `reporting/xlsx_report.py`, the Phase 05 shared-content workbook with native charts and
+  an evidence register. It does not replace the clean/audit workbook.
 - `excel/report_writer.py::_plan` is the single source of truth for which sheet is written.
 - Resource monitoring is optional: `WorkflowOptions.monitor` stays `None` in normal runs.
 - The AI/provenance sheet is audit-only. With a live model the narrative is rendered inside
@@ -884,8 +950,8 @@ python run_engine.py --file <xlsx> --output report.docx --template templates/rep
 - `OutputFormat` distinguishes `XLSX`, `DOCX` and `PDF`. Selection order is explicit
   `--format`, output suffix, request text, then `settings.report_format`. Contradictory
   signals are rejected instead of guessed.
-- Word output is template mode: `--template` is required and the output must end in
-  `.docx`. A Word request never falls back to an Excel workbook.
+- Word output is a standalone report by default; `--template` is optional and the output
+  must end in `.docx`. A Word request never falls back to an Excel workbook.
 - PDF is recognised but generation is not implemented; it fails with a clear error.
 - Folder and multi-source reports support DOCX via `reporting/multi_source.py`; PDF is
   still rejected, and a Word template requires Word output.

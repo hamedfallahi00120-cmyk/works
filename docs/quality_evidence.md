@@ -26,7 +26,7 @@ this file; it is never presented as the result of a later run.
 | Preparation branch | `fix/multisource-extraction-integrity` (historical) |
 | Preparation commits | `5b20cce` (tests + ledger), `06dae62` (sanitized handover + audit), followed by CI/documentation-preflight commits |
 | Phase 0 | Completed; see `PHASE0_BASELINE_AUDIT.md` |
-| Open prompt stages | None. 01A–05B are merged; the next stage starts only after owner acceptance |
+| Open prompt stages | Phase 05 is implemented on `phase-05-professional-reporting`; owner acceptance and merge are pending. 01A–05B are merged |
 | Production source fixes in the preparation baseline | None; Prompts 01A–05B add the production changes described below |
 | Release-stabilization changes | Documentation, deployment hardening, release builder and tests only; no analysis, calculation, report or UI behaviour changed |
 | Phase 03 implementation | `feat/phase-03-document-ingestion`; adaptive headers, merge consolidation, row roles, intermediate records, Word/PDF/PPTX extraction and extraction reports |
@@ -34,6 +34,8 @@ this file; it is never presented as the result of a later run.
 | Phase 04 implementation | `phase-04-multi-source-intelligence`; DOM-01..03, domain profiles, multi-source engine, evidence package, reasoning pipeline, folder `use_ai` control |
 | Phase 04 sandbox evidence | 485 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"`) |
 | Phase 04 review correction | shared-indicator cross-source comparisons, record-duplicate evidence, missing-side comparisons, document domain evidence, report Qwen-role/coverage sections, duplicate model-narrative guard |
+| Phase 05 implementation | `phase-05-professional-reporting`; shared `ReportContent`, native Word charts, RTL font resolution, structural template rewrite, single-file and folder/multi-source analytical XLSX renderer, folder DOCX wiring, explicit report date |
+| Phase 05 sandbox evidence | 512 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -m "not requires_sample"`) |
 
 ## Evidence labels
 
@@ -41,6 +43,57 @@ this file; it is never presented as the result of a later run.
 - `[GHA-WIN]`: GitHub-hosted Windows Actions runner. This is CI evidence, not the user's local installation.
 - `[WIN-TARGET]`: the actual user environment at `F:\Local-Office-AI`, Python 3.14.7. Not accessed or validated from this session.
 
+
+## Phase 05 evidence (professional reporting and document generation)
+
+### Implemented in the sandbox [SBX]
+
+- One validated `ReportContent` feeds both renderers. `ReportSource`, `ReportTable`,
+  `ReportDataset`, `ReportChart`, `ReportEvidence` and `ReportOccasion` carry stable ids,
+  source addresses and evidence links. No renderer recalculates a figure.
+- `reporting/charts.py` builds charts only from existing analysis values. A chart needs
+  at least two real categories and a non-empty series; otherwise no chart is produced.
+- `reporting/docx_charts.py` writes native DrawingML chart parts with a title, legend,
+  category/value axes, unit, `c:numCache`, `c:strCache`, source note and evidence id.
+- `reporting/docx_validation.py` parses every chart part and compares cached values with
+  the approved content. A missing/tampered chart is a validation failure.
+- `reporting/fonts.py` scans known Windows/Linux font folders once per process, prefers
+  B Nazanin, falls back to Tahoma, and records the result. Fonts are not embedded.
+- `reporting/template_rewrite.py` removes stale-year paragraphs, previous-period
+  narrative and unsourced occasion sections; it preserves names, positions, signatures
+  and the content anchor instead of guessing.
+- `DocxReportWriter` writes the Phase 05 section order (introduction, purpose/scope,
+  sources, executive summary, statistical/comparative analysis, tables, charts,
+  findings, recommendations, management conclusion, limitations, references).
+- `reporting/xlsx_report.py` writes the `analytical` workbook: management summary,
+  source register, raw/normalized data, statistical indicators, multi-source comparison,
+  period/trend analysis, native charts, validation/warnings and evidence register. For a
+  folder/multi-source run it writes every file's raw and normalized dataset with a
+  filename prefix and one shared evidence register. Every sheet is RTL and reopens
+  cleanly.
+- `app/folder_workflow.py` routes folder DOCX through the shared
+  `reporting/multi_source.py` content and `DocxReportWriter`, and folder analytical XLSX
+  through `XlsxReportWriter`. Tables, charts and datasets come from each file's validated
+  `ReportContent`; no cross-file raw total is created.
+- `--profile analytical`, `--report-date` and `settings.docx_font` /
+  `docx_fallback_font` wire the new renderers into the CLI and generator. A report date
+  is accepted as Jalali or Gregorian `YYYY-MM-DD`/`YYYY/MM/DD`; the default is today.
+
+### Test run [SBX]
+
+```bash
+python -m pytest tests/test_phase05_reporting.py -o addopts="" -q
+-> 27 passed (exit 0)
+
+python -m pytest tests -o addopts="" -q -m "not requires_sample"
+-> 512 passed, 3 skipped, 36 deselected (exit 0)
+```
+
+### Not validated [WIN-TARGET]
+
+`NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE REQUIRED`: Microsoft Word rendering,
+B Nazanin/Tahoma availability, real-file acceptance with the three reference documents,
+and pixel-level RTL layout. The sandbox verifies the OOXML properties Word reads.
 
 ## Phase 04 evidence (multi-source intelligence and domain reasoning)
 
@@ -429,7 +482,7 @@ requirements files before this run.
 
 ```text
 python -m pytest tests/test_semantic_quality.py -o addopts="" -q
--> 23 passed in 1.34s (exit 0)
+-> 24 passed in 1.34s (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
 -> 223 passed, 2 skipped, 36 deselected, 1 xfailed in 25.58s (exit 0)
@@ -628,7 +681,7 @@ Sandbox: Linux, CPython 3.13.15, pytest 9.2.0. Not Windows-target validation.
 
 ```text
 python -m pytest tests/test_semantic_matching.py -o addopts="" -q
--> 23 passed in 2.11s (exit 0)
+-> 24 passed in 2.11s (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
 -> 278 passed, 6 skipped, 36 deselected, 1 xfailed in 31.66s (exit 0)
@@ -791,7 +844,7 @@ Sandbox: Linux, CPython 3.13.15, pytest 9.2.0. Not Windows-target validation.
 
 ```text
 python -m pytest tests/test_report_output_formats.py -o addopts="" -q
--> 23 passed in 1.08s (exit 0)
+-> 24 passed in 1.08s (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
 -> 324 passed, 2 skipped, 36 deselected in 36.91s (exit 0)
@@ -867,7 +920,7 @@ python -m pytest tests/test_docx_report_writer.py -o addopts="" -q
 -> 25 passed in 9.07s (exit 0)
 
 python -m pytest tests/test_report_output_formats.py -o addopts="" -q
--> 23 passed in 1.34s (exit 0)
+-> 24 passed in 1.34s (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
 -> 345 passed, 6 skipped, 36 deselected in 48.55s (exit 0)
@@ -1114,7 +1167,7 @@ analysis, calculation, report or UI behaviour. Full detail:
 
 ```text
 python -m pytest tests/test_semantic_matching.py -o addopts="" -q -m "not requires_sample"
--> 23 passed in 1.91s (exit 0)
+-> 24 passed in 1.91s (exit 0)
 
 python -m pytest tests/test_duplicate_control.py -o addopts="" -q
 -> 19 passed in 2.32s (exit 0)

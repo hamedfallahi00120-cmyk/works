@@ -94,6 +94,34 @@ class ReportGenerator:
             from local_office_ai.ai.analyzer import AIAnalyzer
 
             ai = AIAnalyzer(self.settings).analyze(analysis, use_ai=False)
+        if specification.profile == "analytical":
+            content = ReportContent.from_analysis(
+                analysis,
+                request=specification.request,
+                generated_at=specification.generated_at,
+            )
+            from local_office_ai.reporting.xlsx_report import XlsxReportWriter
+
+            result = XlsxReportWriter(
+                font_family=self.settings.docx_font or None,
+                fallback_font=self.settings.docx_fallback_font or None,
+            ).build(content, specification.output_path)
+            return ReportGenerationResult(
+                output_path=result.output_path,
+                output_format=OutputFormat.XLSX,
+                writer=OutputFormat.XLSX.writer_name,
+                warnings=list(result.warnings),
+                notes=[
+                    f"{len(result.sheets_written)} برگه تحلیلی و {result.charts_written} نمودار ساخته شد."
+                ],
+                content_validated=True,
+                evidence=specification.evidence,
+                mode="analytical",
+                sections_written=result.sheets_written,
+                tables_written=sum(len(table.rows) for table in content.tables),
+                charts_written=result.charts_written,
+                font=dict(result.font),
+            )
         from local_office_ai.excel.report_writer import ExcelReportWriter, ReportContext
 
         writer = ExcelReportWriter(self.settings)
@@ -128,9 +156,13 @@ class ReportGenerator:
             content = ReportContent.from_analysis(
                 analysis,
                 request=specification.request,
+                generated_at=specification.generated_at,
             )
         content.ensure_valid()
-        result = DocxReportWriter().build(
+        result = DocxReportWriter(
+            font_family=self.settings.docx_font or None,
+            fallback_font=self.settings.docx_fallback_font or None,
+        ).build(
             content,
             specification.output_path,
             template_path=specification.template_path,
@@ -155,5 +187,8 @@ class ReportGenerator:
             mode=result.mode,
             sections_written=result.sections_written,
             tables_written=result.tables_written,
+            charts_written=result.charts_written,
+            font=dict(result.font),
+            template_rewrite=result.template_rewrite,
             validation=result.validation,
         )

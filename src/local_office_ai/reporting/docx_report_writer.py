@@ -33,13 +33,26 @@ from local_office_ai.reporting.docx_rtl import (
     set_section_rtl,
     set_table_rtl,
 )
+from local_office_ai.reporting.charts import ReportChart
+from local_office_ai.reporting.docx_charts import add_chart_to_paragraph
 from local_office_ai.reporting.docx_validation import DocxValidation, validate_docx_output
 from local_office_ai.reporting.docx_writer import DocxTemplateRenderer
+from local_office_ai.reporting.fonts import (
+    DEFAULT_FALLBACK_FONT,
+    DEFAULT_PRIMARY_FONT,
+    FontResolution,
+    default_installed_fonts,
+    resolve_docx_font,
+)
 from local_office_ai.reporting.formats import OutputFormat, ensure_extension_matches
 from local_office_ai.reporting.specification import ReportContent, ReportTable
 from local_office_ai.reporting.template import PLACEHOLDER_PATTERN, ReportTemplate, inspect_docx_template
+from local_office_ai.reporting.template_rewrite import (
+    TemplateRewritePlan,
+    analyze_template_history,
+    apply_template_rewrite,
+)
 
-FONT_NAME = "B Nazanin"
 BODY_PT = 12.0
 HEADING_COLOR = "1F3A5F"
 MUTED_COLOR = "595959"
@@ -60,6 +73,11 @@ class DocxReportResult:
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     validation: DocxValidation | None = None
+    charts_written: int = 0
+    font: dict[str, Any] = field(default_factory=dict)
+    template_rewrite: dict[str, Any] | None = None
+    removed_historical_paragraphs: tuple[str, ...] = ()
+    preserved_identity_lines: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -73,16 +91,38 @@ class DocxReportResult:
             "warnings": list(self.warnings),
             "notes": list(self.notes),
             "validation": self.validation.to_dict() if self.validation else None,
+            "charts_written": self.charts_written,
+            "font": dict(self.font),
+            "template_rewrite": dict(self.template_rewrite) if self.template_rewrite else None,
+            "removed_historical_paragraphs": list(self.removed_historical_paragraphs),
+            "preserved_identity_lines": list(self.preserved_identity_lines),
         }
 
 
 class DocxReportWriter:
     """Build a professional Persian Word report or render a template."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        font_family: str | None = None,
+        fallback_font: str | None = None,
+        available_fonts: Any = None,
+    ) -> None:
         self._skipped_template_sections: list[str] = []
         self._template_mode = False
         self._template_table_style: str | None = None
+        self._charts_written = 0
+        if available_fonts is None:
+            available_fonts = default_installed_fonts()
+        self._font_resolution: FontResolution = resolve_docx_font(
+            available_fonts,
+            primary=font_family or DEFAULT_PRIMARY_FONT,
+            fallback=fallback_font or DEFAULT_FALLBACK_FONT,
+        )
+        self._font_name = self._font_resolution.chosen
+        self._template_rewrite: TemplateRewritePlan | None = None
+        self._removed_historical: list[str] = []
 
     def build(
         self,
@@ -97,6 +137,9 @@ class DocxReportWriter:
         self._skipped_template_sections = []
         self._template_mode = template_path is not None and str(template_path).strip() != ""
         self._template_table_style = None
+        self._charts_written = 0
+        self._template_rewrite = None
+        self._removed_historical = []
         extra_allowed_numbers: tuple[str, ...] = ()
         if output.exists() and output.is_dir():
             raise ReportFormatError(
@@ -121,12 +164,21 @@ class DocxReportWriter:
                     item.text for item in template.static_numeric_literals
                 )
 
+        result.charts_written = self._charts_written
+        result.font = self._font_resolution.to_dict()
+        if self._template_rewrite is not None:
+            result.template_rewrite = self._template_rewrite.to_dict()
+            result.removed_historical_paragraphs = tuple(self._removed_historical)
+            result.preserved_identity_lines = tuple(
+                self._template_rewrite.preserved_identity_lines
+            )
         validation = validate_docx_output(
             output,
             content,
             required_sections=result.sections_written,
             required_table_headers=[table.headers for table in content.tables],
             minimum_tables=result.tables_written,
+            minimum_charts=len(content.charts),
             require_rtl=True,
             require_page_numbers=True,
             allow_unresolved_placeholders=not result.unresolved_placeholders,
@@ -159,6 +211,7 @@ class DocxReportWriter:
             mode="standalone",
             sections_written=tuple(sections),
             tables_written=len(content.tables),
+            charts_written=self._charts_written,
         )
 
     def _build_from_template(
@@ -182,6 +235,8 @@ class DocxReportWriter:
             ) from exc
 
         self._template_table_style = _preferred_table_style(document)
+        self._template_rewrite = analyze_template_history(template, content)
+        self._removed_historical = apply_template_rewrite(document, self._template_rewrite)
         anchor = _find_content_anchor(document)
         removed: list[str] = []
         if strip_static_figures:
@@ -244,6 +299,20 @@ class DocxReportWriter:
                 f"{len(removed)} عدد ثابت قالب به‌عنوان داده تاریخی حذف شد: "
                 + "، ".join(removed[:10])
             )
+        if self._template_rewrite is not None:
+            plan = self._template_rewrite
+            if plan.stale_years:
+                notes.append(
+                    "سال‌های قدیمی قالب شناسایی شدند: " + "، ".join(plan.stale_years)
+                )
+            if self._removed_historical:
+                notes.append(
+                    f"{len(self._removed_historical)} پاراگراف تاریخی/مناسبتی قالب حذف و با محتوای جاری بازنویسی شد: "
+                    + " | ".join(self._removed_historical[:5])
+                )
+            if plan.removed_occasions:
+                notes.append("بخش مناسبت‌های بدون منبع جاری حذف شد؛ مناسبت حدسی درج نشد.")
+            warnings.extend(plan.warnings)
         if self._skipped_template_sections:
             notes.append(
                 "این بخش‌ها یا جدول‌ها در قالب از قبل وجود داشتند و برای جلوگیری از تکرار دوباره ساخته نشدند: "
@@ -272,6 +341,16 @@ class DocxReportWriter:
             removed_static_figures=tuple(removed),
             warnings=warnings,
             notes=notes,
+            charts_written=self._charts_written,
+            template_rewrite=(
+                self._template_rewrite.to_dict() if self._template_rewrite else None
+            ),
+            removed_historical_paragraphs=tuple(self._removed_historical),
+            preserved_identity_lines=(
+                tuple(self._template_rewrite.preserved_identity_lines)
+                if self._template_rewrite
+                else ()
+            ),
         )
 
     # ------------------------------------------------------------------ #
@@ -309,12 +388,12 @@ class DocxReportWriter:
 
         normal = _style(styles, "Normal")
         if normal is not None:
-            normal.font.name = FONT_NAME
+            normal.font.name = self._font_name
             normal.font.size = Pt(BODY_PT)
             normal.font.rtl = True
             normal.paragraph_format.line_spacing = 1.5
             normal.paragraph_format.space_after = Pt(6)
-            _style_complex_font(normal, FONT_NAME, BODY_PT)
+            _style_complex_font(normal, self._font_name, BODY_PT)
 
         for name, size, color, before, after in (
             ("Heading 1", 16.0, heading_color, 18, 10),
@@ -324,7 +403,7 @@ class DocxReportWriter:
             style = _style(styles, name)
             if style is None:
                 continue
-            style.font.name = FONT_NAME
+            style.font.name = self._font_name
             style.font.size = Pt(size)
             style.font.bold = True
             style.font.rtl = True
@@ -333,11 +412,11 @@ class DocxReportWriter:
             style.paragraph_format.space_after = Pt(after)
             style.paragraph_format.keep_with_next = True
             style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-            _style_complex_font(style, FONT_NAME, size)
+            _style_complex_font(style, self._font_name, size)
 
         title = _style(styles, "Title")
         if title is not None:
-            title.font.name = FONT_NAME
+            title.font.name = self._font_name
             title.font.size = Pt(26)
             title.font.bold = True
             title.font.rtl = True
@@ -345,34 +424,34 @@ class DocxReportWriter:
             title.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
             title.paragraph_format.space_before = Pt(90)
             title.paragraph_format.space_after = Pt(12)
-            _style_complex_font(title, FONT_NAME, 26)
+            _style_complex_font(title, self._font_name, 26)
 
         subtitle = _style(styles, "Subtitle")
         if subtitle is not None:
-            subtitle.font.name = FONT_NAME
+            subtitle.font.name = self._font_name
             subtitle.font.size = Pt(14)
             subtitle.font.rtl = True
             subtitle.font.color.rgb = muted
             subtitle.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
             subtitle.paragraph_format.space_after = Pt(24)
-            _style_complex_font(subtitle, FONT_NAME, 14)
+            _style_complex_font(subtitle, self._font_name, 14)
 
         caption = _style(styles, "Caption")
         if caption is not None:
-            caption.font.name = FONT_NAME
+            caption.font.name = self._font_name
             caption.font.size = Pt(9.5)
             caption.font.italic = True
             caption.font.rtl = True
             caption.font.color.rgb = muted
             caption.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            _style_complex_font(caption, FONT_NAME, 9.5)
+            _style_complex_font(caption, self._font_name, 9.5)
 
         bullet = _style(styles, "List Bullet")
         if bullet is not None:
-            bullet.font.name = FONT_NAME
+            bullet.font.name = self._font_name
             bullet.font.size = Pt(BODY_PT)
             bullet.font.rtl = True
-            _style_complex_font(bullet, FONT_NAME, BODY_PT)
+            _style_complex_font(bullet, self._font_name, BODY_PT)
 
     def _style_paragraph(self, paragraph: Any, **formatting: Any) -> Any:
         if self._template_mode:
@@ -391,7 +470,7 @@ class DocxReportWriter:
         paragraph = header.paragraphs[0]
         paragraph.text = ""
         run = paragraph.add_run(content.title)
-        set_run_rtl(run, font_name=FONT_NAME, size_pt=9.5, color=muted)
+        set_run_rtl(run, font_name=self._font_name, size_pt=9.5, color=muted)
         format_paragraph(
             paragraph,
             alignment=WD_ALIGN_PARAGRAPH.RIGHT,
@@ -405,8 +484,8 @@ class DocxReportWriter:
         footer_paragraph = footer.paragraphs[0]
         footer_paragraph.text = ""
         date_run = footer_paragraph.add_run(f"{content.generated_at}  |  ")
-        set_run_rtl(date_run, font_name=FONT_NAME, size_pt=9, color=muted)
-        add_page_number_field(footer_paragraph, font_name=FONT_NAME, size_pt=9)
+        set_run_rtl(date_run, font_name=self._font_name, size_pt=9, color=muted)
+        add_page_number_field(footer_paragraph, font_name=self._font_name, size_pt=9)
         format_paragraph(
             footer_paragraph,
             alignment=WD_ALIGN_PARAGRAPH.CENTER,
@@ -441,14 +520,14 @@ class DocxReportWriter:
             )
         meta = document.add_paragraph()
         run = meta.add_run(f"تاریخ گزارش: {content.generated_at}")
-        set_run_rtl(run, font_name=FONT_NAME, size_pt=11)
+        set_run_rtl(run, font_name=self._font_name, size_pt=11)
         source = document.add_paragraph()
         source_run = source.add_run(
             f"فایل منبع: {content.values['report.source_file'].value}"
             if "report.source_file" in content.values
             else "فایل منبع: —"
         )
-        set_run_rtl(source_run, font_name=FONT_NAME, size_pt=11)
+        set_run_rtl(source_run, font_name=self._font_name, size_pt=11)
         for paragraph in (meta, source):
             format_paragraph(
                 paragraph,
@@ -482,6 +561,22 @@ class DocxReportWriter:
             heading.paragraph_format.page_break_before = page_break and not first_heading
             first_heading = False
 
+        if content.purpose:
+            add_section_heading("مقدمه", 1)
+            for text in content.purpose:
+                paragraph = builder.paragraph(text)
+                self._style_paragraph(
+                    paragraph,
+                    alignment=WD_ALIGN_PARAGRAPH.JUSTIFY,
+                    size_pt=BODY_PT,
+                    space_after_pt=6,
+                    line_spacing=1.5,
+                )
+        if content.scope:
+            add_section_heading("هدف و دامنه تحلیل", 1)
+            for text in content.scope:
+                self._write_bullet(builder, text)
+
         if content.executive_summary:
             add_section_heading("خلاصه اجرایی", 1)
             for text in content.executive_summary:
@@ -494,7 +589,25 @@ class DocxReportWriter:
                     line_spacing=1.5,
                 )
 
+        statistical_heading_done = False
+        comparative_heading_done = False
+        detailed_heading_done = False
         for table in content.tables:
+            if table.title == "ثبت منابع":
+                add_section_heading("معرفی منابع", 1)
+            elif table.excel_sheet == "شاخص‌های آماری" and not statistical_heading_done:
+                add_section_heading("تحلیل آماری", 1)
+                statistical_heading_done = True
+            elif table.excel_sheet in {"مقایسه چندمنبعی", "تحلیل دوره", "تحلیل روند"} and not comparative_heading_done:
+                add_section_heading("تحلیل تطبیقی", 1)
+                comparative_heading_done = True
+            elif (
+                table.excel_sheet == "خلاصه مدیریتی"
+                and table.title not in {"شناسنامه گزارش"}
+                and not detailed_heading_done
+            ):
+                add_section_heading("جداول تفصیلی", 1)
+                detailed_heading_done = True
             table_key = tuple(_normalize(header) for header in table.headers)
             template_table = existing_tables.get(table_key)
             if template_table is not None and id(template_table) not in used_template_tables:
@@ -503,7 +616,16 @@ class DocxReportWriter:
                 self._skipped_template_sections.append(table.title)
                 notes = [
                     note
-                    for note in (table.source_note, table.statistical_note)
+                    for note in (
+                        table.source_note,
+                        (
+                            f"محل منبع: {table.source_sheet or '—'} {table.source_range}".strip()
+                            if table.source_sheet or table.source_range
+                            else ""
+                        ),
+                        self._table_provenance_note(table),
+                        table.statistical_note,
+                    )
                     if note
                 ]
                 if notes:
@@ -526,8 +648,29 @@ class DocxReportWriter:
             self._write_table(builder, table)
             if table.source_note:
                 self._write_note(builder, table.source_note)
+            if table.source_sheet or table.source_range:
+                self._write_note(
+                    builder,
+                    f"محل منبع: {table.source_sheet or '—'} {table.source_range}".strip(),
+                )
+            provenance = self._table_provenance_note(table)
+            if provenance:
+                self._write_note(builder, provenance)
             if table.statistical_note:
                 self._write_note(builder, table.statistical_note)
+
+        if content.charts:
+            add_section_heading("نمودارها", 1)
+            for chart_index, chart in enumerate(content.charts, start=1):
+                self._write_chart(builder, chart, chart_index)
+
+        if content.findings:
+            add_section_heading("یافته‌ها", 1)
+            for finding in content.findings:
+                text = finding.text
+                if finding.evidence_ids:
+                    text = f"{text} (شواهد: {'، '.join(finding.evidence_ids)})"
+                self._write_bullet(builder, text)
 
         issues = [
             item.value
@@ -540,16 +683,14 @@ class DocxReportWriter:
             for text in warning_lines:
                 self._write_bullet(builder, text)
 
-        if content.conclusions or content.recommendations:
-            add_section_heading("نتیجه‌گیری و پیشنهادها", 1)
-            if content.conclusions:
-                add_section_heading("نتیجه‌گیری", 2, page_break=False)
-                for text in content.conclusions:
-                    self._write_bullet(builder, text)
-            if content.recommendations:
-                add_section_heading("پیشنهادها", 2, page_break=False)
-                for text in content.recommendations:
-                    self._write_bullet(builder, text)
+        if content.recommendations:
+            add_section_heading("پیشنهادها", 1)
+            for text in content.recommendations:
+                self._write_bullet(builder, text)
+        if content.conclusions:
+            add_section_heading("نتیجه‌گیری مدیریتی", 1)
+            for text in content.conclusions:
+                self._write_bullet(builder, text)
 
         if content.source_notes:
             add_section_heading("یادداشت‌های منبع", 1)
@@ -561,7 +702,72 @@ class DocxReportWriter:
             for text in content.statistical_notes:
                 self._write_bullet(builder, text)
 
+        if content.limitations:
+            add_section_heading("محدودیت‌های اطلاعات", 1)
+            for text in content.limitations:
+                self._write_bullet(builder, text)
+
+        if content.references:
+            add_section_heading("فهرست منابع", 1)
+            for text in content.references:
+                self._write_bullet(builder, text)
+
         return written
+
+    @staticmethod
+    def _table_provenance_note(table: ReportTable) -> str:
+        parts = []
+        if table.evidence_id:
+            parts.append(f"شناسه شاهد: {table.evidence_id}")
+        if table.excel_sheet:
+            parts.append(f"برگه متناظر در Excel: {table.excel_sheet}")
+        return "؛ ".join(parts)
+
+    def _write_chart(self, builder: "_BodyWriter", chart: ReportChart, index: int) -> None:
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+        caption = builder.paragraph(
+            chart.caption or f"نمودار {chart.title}",
+            style=_style_name(builder.document, "Caption"),
+        )
+        self._style_paragraph(
+            caption,
+            alignment=WD_ALIGN_PARAGRAPH.CENTER,
+            size_pt=9.5,
+            bold=False,
+            space_before_pt=6,
+            space_after_pt=4,
+            line_spacing=1.0,
+        )
+        paragraph = builder.paragraph()
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        ensure_paragraph_bidi(paragraph)
+        add_chart_to_paragraph(
+            builder.document,
+            paragraph,
+            chart,
+            index=100 + index,
+            width_cm=16.0,
+            height_cm=8.0,
+        )
+        self._charts_written += 1
+        source = "؛ ".join(
+            item
+            for item in (
+                chart.source_note,
+                (
+                    f"نشانی منبع: {chart.source_sheet or '—'} {chart.source_address}".strip()
+                    if chart.source_sheet or chart.source_address
+                    else ""
+                ),
+                f"شناسه شاهد: {chart.evidence_id}" if chart.evidence_id else "",
+            )
+            if item
+        )
+        if source:
+            self._write_note(builder, source)
+        if chart.statistical_note:
+            self._write_note(builder, chart.statistical_note)
 
     def _heading(self, builder: "_BodyWriter", text: str, level: int) -> Any:
         heading = builder.heading(text, level)
@@ -712,7 +918,7 @@ class DocxReportWriter:
         run = paragraph.add_run(content.title)
         set_run_rtl(
             run,
-            font_name=FONT_NAME,
+            font_name=self._font_name,
             size_pt=9.5,
             color=RGBColor.from_string(MUTED_COLOR),
         )
@@ -737,8 +943,8 @@ class DocxReportWriter:
             if paragraph.text.strip():
                 paragraph.add_run("  |  ")
             date_run = paragraph.add_run(f"{content.generated_at}  |  ")
-            set_run_rtl(date_run, font_name=FONT_NAME, size_pt=9)
-            add_page_number_field(paragraph, font_name=FONT_NAME, size_pt=9)
+            set_run_rtl(date_run, font_name=self._font_name, size_pt=9)
+            add_page_number_field(paragraph, font_name=self._font_name, size_pt=9)
 
 
 class _BodyWriter:

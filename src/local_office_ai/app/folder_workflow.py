@@ -12,7 +12,7 @@ import os
 import zipfile
 from dataclasses import dataclass, field
 from decimal import Decimal
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -57,7 +57,11 @@ from local_office_ai.reporting.formats import (
 )
 from local_office_ai.reporting.generator import ReportGenerator
 from local_office_ai.reporting.multi_source import build_folder_content
-from local_office_ai.reporting.specification import ReportSpecification
+from local_office_ai.reporting.specification import (
+    ReportGenerationResult,
+    ReportSpecification,
+)
+from local_office_ai.reporting.xlsx_report import XlsxReportWriter
 
 LOGGER = get_logger(__name__)
 
@@ -219,6 +223,7 @@ class FolderWorkflow:
         documents: Sequence[Path | str] | None = None,
         template: Path | str | None = None,
         keep_template_figures: bool = False,
+        report_date: date | None = None,
     ) -> FolderResult:
         source = Path(folder).expanduser().resolve()
         if sources is not None:
@@ -452,11 +457,14 @@ class FolderWorkflow:
                 preserve_template_figures=keep_template_figures,
                 request=request or "",
                 evidence=intent.evidence,
+                generated_at=report_date,
             )
             specification.validate()
             QualityGate().evaluate_folder(result)
             content = build_folder_content(
-                result, request=request or "", generated_at=datetime.now()
+                result,
+                request=request or "",
+                generated_at=report_date or datetime.now(),
             )
             content.ensure_valid()
             generation = ReportGenerator(self.settings).generate(
@@ -472,8 +480,45 @@ class FolderWorkflow:
                 request_text=request,
                 context="گزارش پوشه",
             )
-            writer = FolderReportWriter(self.settings)
-            result.output_path = str(writer.build_folder(result, merged, output_path))
+            if profile == "analytical":
+                specification = ReportSpecification(
+                    output_format=OutputFormat.XLSX,
+                    output_path=output_path,
+                    profile=profile,
+                    request=request or "",
+                    evidence=intent.evidence,
+                    generated_at=report_date,
+                )
+                specification.validate()
+                QualityGate().evaluate_folder(result)
+                content = build_folder_content(
+                    result,
+                    request=request or "",
+                    generated_at=report_date or datetime.now(),
+                )
+                content.ensure_valid()
+                xlsx = XlsxReportWriter(
+                    font_family=self.settings.docx_font or None,
+                    fallback_font=self.settings.docx_fallback_font or None,
+                ).build(content, specification.output_path)
+                generation = ReportGenerationResult(
+                    output_path=xlsx.output_path,
+                    output_format=OutputFormat.XLSX,
+                    writer="XlsxReportWriter",
+                    warnings=list(xlsx.warnings),
+                    content_validated=True,
+                    evidence=intent.evidence,
+                    mode="analytical",
+                    sections_written=xlsx.sheets_written,
+                    tables_written=len(content.tables),
+                    charts_written=xlsx.charts_written,
+                    font=xlsx.font,
+                )
+                result.report = generation
+                result.output_path = str(generation.output_path)
+            else:
+                writer = FolderReportWriter(self.settings)
+                result.output_path = str(writer.build_folder(result, merged, output_path))
         quality_gate = QualityGate().evaluate_folder(
             result, specification=specification, generation=generation
         )

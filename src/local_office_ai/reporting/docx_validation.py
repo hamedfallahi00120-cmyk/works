@@ -38,6 +38,8 @@ class DocxValidation:
     sections_with_rtl: int = 0
     rtl_runs: int = 0
     rtl_tables: int = 0
+    chart_count: int = 0
+    chart_values: tuple[str, ...] = ()
     has_header: bool = False
     has_footer: bool = False
     has_page_number_field: bool = False
@@ -57,6 +59,8 @@ class DocxValidation:
             "sections_with_rtl": self.sections_with_rtl,
             "rtl_runs": self.rtl_runs,
             "rtl_tables": self.rtl_tables,
+            "chart_count": self.chart_count,
+            "chart_values": list(self.chart_values),
             "has_header": self.has_header,
             "has_footer": self.has_footer,
             "has_page_number_field": self.has_page_number_field,
@@ -73,6 +77,7 @@ def validate_docx_output(
     required_sections: Iterable[str] = (),
     required_table_headers: Iterable[Iterable[str]] = (),
     minimum_tables: int = 0,
+    minimum_charts: int = 0,
     require_rtl: bool = True,
     require_page_numbers: bool = True,
     allow_unresolved_placeholders: bool = False,
@@ -162,6 +167,53 @@ def validate_docx_output(
                 + " | ".join(str(header) for header in headers)
                 + "» در سند پیدا نشد."
             )
+
+    chart_parts = sorted(
+        name
+        for name in names
+        if name.startswith("word/charts/chart") and name.endswith(".xml")
+    )
+    validation.chart_count = len(chart_parts)
+    if validation.chart_count < minimum_charts:
+        validation.errors.append(
+            f"تعداد نمودارهای سند ({validation.chart_count}) کمتر از حد انتظار ({minimum_charts}) است."
+        )
+    generated_chart_values: list[str] = []
+    if chart_parts:
+        from lxml import etree
+
+        chart_ns = {"c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
+        for part_name in chart_parts:
+            try:
+                root = etree.fromstring(xml_parts[part_name])
+            except Exception as exc:  # noqa: BLE001 - malformed chart part
+                validation.errors.append(f"بخش نمودار «{part_name}» قابل خواندن نیست: {exc}")
+                continue
+            if root.find("c:chart", chart_ns) is None:
+                validation.errors.append(f"بخش نمودار «{part_name}» عنصر chart ندارد.")
+            if not root.findall(".//c:numCache", chart_ns):
+                validation.errors.append(f"بخش نمودار «{part_name}» مقدار عددی ذخیره‌شده ندارد.")
+            try:
+                number = int(part_name.rsplit("chart", 1)[1].split(".", 1)[0])
+            except (IndexError, ValueError):
+                number = 0
+            if number >= 100:
+                generated_chart_values.extend(
+                    value.text or ""
+                    for value in root.findall(".//c:numCache//c:v", chart_ns)
+                )
+    validation.chart_values = tuple(generated_chart_values)
+    expected_chart_values = [
+        format(value, "f")
+        for chart in (getattr(content, "charts", []) or [])
+        for series in chart.series
+        for value in series.values
+        if value is not None
+    ]
+    if expected_chart_values and sorted(generated_chart_values) != sorted(expected_chart_values):
+        validation.errors.append(
+            "داده ذخیره‌شده نمودار با مقادیر تأییدشده Python مطابقت ندارد."
+        )
 
     validation.sections_with_rtl = sum(
         1 for section in document.sections if section._sectPr.find(qn("w:bidi")) is not None

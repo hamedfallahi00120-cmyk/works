@@ -7,7 +7,9 @@ It works headless, which is what makes the engine testable.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+from datetime import date
 from pathlib import Path
 
 from local_office_ai.app.coordinator import Coordinator
@@ -111,6 +113,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-image-ai", action="store_true", help="بهبود پرامپت تصویر با مدل انجام نشود")
     parser.add_argument("--check-structure", action="store_true", help="فقط ساختار فایل را گزارش کن")
     parser.add_argument(
+        "--profile",
+        choices=("clean", "audit", "analytical"),
+        help="نمایه گزارش: clean، audit یا analytical (کارپوشه تحلیلی با نمودار و شواهد)",
+    )
+    parser.add_argument(
+        "--report-date",
+        help="تاریخ گزارش به شمسی یا میلادی (YYYY-MM-DD)؛ پیش‌فرض تاریخ امروز",
+    )
+    parser.add_argument(
         "--acceptance",
         action="store_true",
         help="اجرای پذیرش سرتاسری چندمنبعی و تولید گزارش حسابرسی",
@@ -152,13 +163,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.inspect_template:
         return _inspect_template(Path(args.inspect_template))
 
-    profile = "audit" if args.audit else (settings.report_profile or "clean")
+    profile = (
+        args.profile
+        or ("audit" if args.audit else None)
+        or (settings.report_profile or "clean")
+    )
+    try:
+        report_date = _parse_report_date(args.report_date)
+    except ValueError as exc:
+        print(f"خطا: {exc}", file=sys.stderr)
+        return 2
 
     if args.acceptance:
         return _run_acceptance(settings, args)
 
     if args.folder:
-        return _run_folder(settings, args, profile)
+        return _run_folder(settings, args, profile, report_date=report_date)
 
     if not args.file:
         print("خطا: مسیر فایل ورودی لازم است. مثال: --file \"C:\\data\\book.xlsx\"", file=sys.stderr)
@@ -199,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             keep_template_figures=args.keep_template_figures,
             profile=profile,
             confirm_structure=confirm,
+            report_date=report_date,
         )
     except ProcessingAborted as exc:
         print(f"پردازش متوقف شد: {exc}", file=sys.stderr)
@@ -300,7 +321,35 @@ def _inspect_template(path: Path) -> int:
     return 0
 
 
-def _run_folder(settings, args, profile: str) -> int:
+def _parse_report_date(value: str | None) -> date | None:
+    if not value:
+        return None
+    from local_office_ai.excel.normalization import (
+        jalali_to_gregorian,
+        normalize_digits,
+    )
+
+    match = re.fullmatch(
+        r"\s*([0-9۰-۹٠-٩]{4})[/-]([0-9۰-۹٠-٩]{1,2})[/-]([0-9۰-۹٠-٩]{1,2})\s*",
+        value,
+    )
+    if not match:
+        raise ValueError("تاریخ گزارش باید به شکل YYYY-MM-DD یا YYYY/MM/DD باشد.")
+    normalized = normalize_digits(match.group(0)).strip()
+    year, month, day = (int(part) for part in re.split(r"[/-]", normalized))
+    if not 1 <= month <= 12 or not 1 <= day <= 31:
+        raise ValueError(f"تاریخ گزارش معتبر نیست: {value}")
+    try:
+        if year < 1700:
+            year, month, day = jalali_to_gregorian(year, month, day)
+        return date(year, month, day)
+    except ValueError as exc:
+        raise ValueError(f"تاریخ گزارش معتبر نیست: {value}") from exc
+
+
+def _run_folder(
+    settings, args, profile: str, *, report_date: date | None = None
+) -> int:
     from local_office_ai.app.folder_workflow import FolderWorkflow
 
     folder = Path(args.folder)
@@ -322,6 +371,7 @@ def _run_folder(settings, args, profile: str) -> int:
             profile=profile,
             template=args.template,
             keep_template_figures=args.keep_template_figures,
+            report_date=report_date,
         )
     except ReportFormatError as exc:
         print(f"خطا: {exc}", file=sys.stderr)
