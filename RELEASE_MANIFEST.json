@@ -1,9 +1,9 @@
 {
-  "release_name": "Local-Office-AI_Integrated_Release_05153ce",
+  "release_name": "Local-Office-AI_Integrated_Release_9a70cfe",
   "source_repository": "https://github.com/hamedfallahi00120-cmyk/works",
   "source_branch": "phase-07-hardware-ux-stable-release",
-  "source_commit": "05153ce",
-  "created_at": "2026-11-29T15:21:44+00:00",
+  "source_commit": "9a70cfe",
+  "created_at": "2026-11-29T15:25:44+00:00",
   "included_files_count": 227,
   "excluded_paths": {
     ".git/": "version-control history, not a deliverable",
@@ -25,8 +25,8 @@
   "sha256": {
     "algorithm": "sha256",
     "scope": "digest of RELEASE_FILES.sha256, which lists every packaged file except itself and RELEASE_MANIFEST.json",
-    "value": "a09777940a29293918f4905eca7f2d07e73fecef5506f8c6fbb04d1aaf2500c2",
-    "archive_sidecar": "Local-Office-AI_Integrated_Release_05153ce.zip.sha256"
+    "value": "27732c9bbda7cfbbce8c6dcbfba8d946c8c8f6cb6f65c28657ff678c6d07cb4d",
+    "archive_sidecar": "Local-Office-AI_Integrated_Release_9a70cfe.zip.sha256"
   },
   "test_evidence": [
     "python -m pytest tests -o addopts=\"\" -q -ra -m \"not requires_sample\" -> 548 passed, 4 skipped, 36 deselected",

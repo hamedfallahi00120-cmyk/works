@@ -1,4 +1,4 @@
-# Local-Office-AI_Integrated_Release_05153ce
+# Local-Office-AI_Integrated_Release_9a70cfe
 
 ## این بسته چیست
 
@@ -18,8 +18,8 @@ Excel، مدیریت فونت و RTL، بازنویسی ساختاری قالب 
 | :--- | :--- |
 | مخزن | `https://github.com/hamedfallahi00120-cmyk/works` |
 | شاخه | `phase-07-hardware-ux-stable-release` |
-| commit مبنا | `05153ce` |
-| زمان ساخت | `2026-11-29T15:21:44+00:00` |
+| commit مبنا | `9a70cfe` |
+| زمان ساخت | `2026-11-29T15:25:44+00:00` |
 | تعداد فایل کد و مستند | 224 |
 | متادیتای بسته | `RELEASE_MANIFEST.json`، `RELEASE_NOTES.md`، `RELEASE_FILES.sha256` |
 
