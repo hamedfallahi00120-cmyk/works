@@ -77,6 +77,80 @@ def worst_status(statuses: Iterable[GateStatus | str | None]) -> GateStatus:
     return GateStatus.PASS
 
 
+class DatasetState(str, Enum):
+    """Whether an analytical dataset exists behind the run.
+
+    A readable workbook is not the same as a usable analytical dataset.  The
+    delivery contract must never treat ``EMPTY`` or ``NO_EXTRACTION`` as a valid
+    statistical report.
+    """
+
+    USABLE = "usable"
+    EMPTY = "empty"
+    NO_EXTRACTION = "no_extraction"
+
+
+DATASET_STATE_FA = {
+    DatasetState.USABLE: "مجموعه داده قابل تحلیل موجود است",
+    DatasetState.EMPTY: "فایل خوانده شد اما جدول داده قابل تحلیلی ندارد",
+    DatasetState.NO_EXTRACTION: "داده‌ای استخراج نشد",
+}
+
+
+@dataclass
+class AnalysisValidity:
+    """The evidence behind the delivery claim, one fact at a time.
+
+    Each flag answers a separate question.  A file may open successfully while
+    no usable dataset exists, and an artifact may be generated that is only a
+    diagnostic.  Only ``usable_dataset`` allows a statistical-report claim.
+    """
+
+    file_opened: bool = False
+    data_extracted: bool = False
+    usable_dataset: bool = False
+    numerical_analysis: bool = False
+    request_fulfilled: bool = False
+    output_generated: bool = False
+    usable_blocks: int = 0
+    usable_records: int = 0
+    reason: str = ""
+
+    @property
+    def state(self) -> DatasetState:
+        if not self.file_opened or not self.data_extracted:
+            return DatasetState.NO_EXTRACTION
+        if not self.usable_dataset:
+            return DatasetState.EMPTY
+        return DatasetState.USABLE
+
+    @property
+    def state_label_fa(self) -> str:
+        return DATASET_STATE_FA[self.state]
+
+    @property
+    def publishable(self) -> bool:
+        """A report may be published only when a real dataset exists."""
+
+        return self.usable_dataset
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "file_opened": self.file_opened,
+            "data_extracted": self.data_extracted,
+            "usable_dataset": self.usable_dataset,
+            "numerical_analysis": self.numerical_analysis,
+            "request_fulfilled": self.request_fulfilled,
+            "output_generated": self.output_generated,
+            "usable_blocks": self.usable_blocks,
+            "usable_records": self.usable_records,
+            "state": self.state.value,
+            "state_label": self.state_label_fa,
+            "publishable": self.publishable,
+            "reason": self.reason,
+        }
+
+
 class GateStage(str, Enum):
     """Every stage the quality-gate contract evaluates.
 
@@ -427,6 +501,11 @@ class QualityGateReport:
     pre_production: dict[str, Any] | None = None
     run_status: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    # The per-run validity evidence: file opened, data extracted, a usable
+    # analytical dataset exists, numerical analysis completed, the request was
+    # fulfilled and an output artifact was generated.  These are deliberately
+    # separate facts; a readable file is not a valid analytical report.
+    validity: AnalysisValidity | None = None
 
     def stage(self, stage: GateStage) -> GateStageResult | None:
         for item in self.stages:
@@ -467,8 +546,49 @@ class QualityGateReport:
         return bool(self.blocking_failures)
 
     @property
+    def has_analytical_dataset(self) -> bool:
+        """True only when a real, usable data table exists.
+
+        When no validity evidence was recorded the property falls back to the
+        older behaviour so a hand-built report is not silently downgraded.
+        """
+
+        if self.validity is not None:
+            return self.validity.usable_dataset
+        return True
+
+    @property
+    def analysis_state(self) -> DatasetState | None:
+        return self.validity.state if self.validity is not None else None
+
+    @property
+    def is_diagnostic_only(self) -> bool:
+        """A readable file with no usable dataset, not a statistical report."""
+
+        return bool(
+            self.validity is not None
+            and not self.validity.usable_dataset
+            and not self.blocked
+        )
+
+    @property
     def can_claim_valid_report(self) -> bool:
-        return bool(self.stages) and not self.blocked
+        # A valid report needs evaluated stages, no blocking failure *and* a
+        # usable analytical dataset.  Opening a file is not enough.
+        return bool(self.stages) and not self.blocked and self.has_analytical_dataset
+
+    @property
+    def is_publishable(self) -> bool:
+        """A finalized, validated artifact over a usable dataset."""
+
+        if not self.can_claim_valid_report or not self.finalized:
+            return False
+        integrity = self.status_for(GateStage.DOCUMENT_INTEGRITY)
+        completeness = self.status_for(GateStage.REPORT_COMPLETENESS)
+        return (
+            integrity is not GateStatus.FAIL
+            and completeness is not GateStatus.FAIL
+        )
 
     @property
     def evaluated_stages(self) -> list[GateStage]:
@@ -493,6 +613,13 @@ class QualityGateReport:
             "status_label": self.status_label,
             "is_complete_success": self.is_complete_success,
             "can_claim_valid_report": self.can_claim_valid_report,
+            "is_publishable": self.is_publishable,
+            "has_analytical_dataset": self.has_analytical_dataset,
+            "analysis_state": (
+                self.analysis_state.value if self.analysis_state is not None else ""
+            ),
+            "is_diagnostic_only": self.is_diagnostic_only,
+            "validity": self.validity.to_dict() if self.validity is not None else None,
             "blocked": self.blocked,
             "finalized": self.finalized,
             "source": self.source,

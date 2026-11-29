@@ -512,6 +512,8 @@ class XlsxReportWriter:
             raise ReportFormatError("برای تولید گزارش Excel، کتابخانه openpyxl نصب نیست.") from exc
         workbook = Workbook()
         workbook.remove(workbook.active)
+        workbook.properties.title = content.title
+        workbook.properties.creator = "Local Office AI Engine"
         sheets: list[str] = []
         rows_written = 0
         warnings: list[str] = []

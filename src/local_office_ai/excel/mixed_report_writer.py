@@ -30,7 +30,12 @@ class MixedReportWriter:
     def build(self, result: Any, output: Path | str) -> Path:
         workbook = Workbook()
         workbook.remove(workbook.active)
-        self._summary(workbook, result)
+        gate = getattr(result, "quality_gate", None)
+        validity = getattr(gate, "validity", None) if gate is not None else None
+        diagnostic = validity is not None and not validity.usable_dataset
+        if diagnostic:
+            self._non_analytical_banner(workbook, validity)
+        self._summary(workbook, result, diagnostic=diagnostic)
         self._sources(workbook, result)
         if result.statistics:
             self._statistics(workbook, result)
@@ -40,7 +45,12 @@ class MixedReportWriter:
             self._text(workbook, result)
         if getattr(result, "extraction_reports", None):
             self._extraction_report(workbook, result)
-        workbook.properties.title = "Local Office AI - گزارش ترکیبی اسناد"
+        if diagnostic:
+            workbook.properties.title = (
+                "Local Office AI - گزارش تشخیصی غیرتحلیلی اسناد (غیرقابل انتشار)"
+            )
+        else:
+            workbook.properties.title = "Local Office AI - گزارش ترکیبی اسناد"
         workbook.properties.creator = "Local Office AI"
         workbook.properties.subject = "تحلیل داده و اسناد اداری"
         target = ensure_extension_matches(Path(output), OutputFormat.XLSX)
@@ -106,9 +116,70 @@ class MixedReportWriter:
         for column, width in widths.items():
             ws.column_dimensions[column].width = width
 
-    def _summary(self, wb: Workbook, result: Any) -> None:
+    def _non_analytical_banner(self, wb: Workbook, validity: Any) -> None:
+        """A first sheet that says this artifact is not an analytical report."""
+
+        ws = wb.create_sheet("هشدار — گزارش غیرتحلیلی")
+        self._base(ws, "هشدار: این خروجی گزارش تحلیلی معتبر نیست", 4)
+        ws.merge_cells("A2:D2")
+        cell = ws["A2"]
+        cell.value = (
+            "فایل‌های ورودی خوانده شدند، اما هیچ مجموعه داده قابل تحلیلی در آن‌ها "
+            "شناسایی نشد. این فایل فقط برای تشخیص ساختار تولید شده و قابل انتشار "
+            "یا استناد نیست."
+        )
+        cell.font = Font(name="B Nazanin", size=12, bold=True, color=DARK)
+        cell.fill = PatternFill("solid", fgColor=RED)
+        cell.alignment = Alignment(horizontal="right", vertical="center", wrap_text=True)
+        ws.row_dimensions[2].height = 48
+
+        self._header(ws, 4, ["واقعه", "وضعیت", "تعداد", "توضیح"])
+        rows = [
+            (
+                "فایل باز شد",
+                "بله" if validity.file_opened else "خیر",
+                "",
+                "خواندن فایل به‌تنهایی گزارش معتبر نمی‌سازد.",
+            ),
+            (
+                "داده استخراج شد",
+                "بله" if validity.data_extracted else "خیر",
+                "",
+                "استخراج ساختار، بدون جدول داده قابل تحلیل است.",
+            ),
+            (
+                "مجموعه داده قابل تحلیل",
+                "بله" if validity.usable_dataset else "خیر",
+                validity.usable_records,
+                "ردیف داده واقعی (بدون ردیف‌های ساختاری) شمرده شد.",
+            ),
+            (
+                "تحلیل عددی انجام شد",
+                "بله" if validity.numerical_analysis else "خیر",
+                "",
+                "بدون داده قابل تحلیل، آماره‌ای ساخته نمی‌شود.",
+            ),
+        ]
+        row = 5
+        for label, state, count, note in rows:
+            for col, value in enumerate((label, state, count, note), start=1):
+                ws.cell(row, col, self._value(value))
+            row += 1
+        self._body(ws, 5, row - 1, 1, 4)
+        for offset, (_, state, _, _) in enumerate(rows, start=5):
+            if state == "خیر":
+                ws.cell(offset, 2).fill = PatternFill("solid", fgColor=RED)
+        self._widths(ws, {"A": 28, "B": 18, "C": 12, "D": 60})
+
+    def _summary(self, wb: Workbook, result: Any, *, diagnostic: bool = False) -> None:
         ws = wb.create_sheet("خلاصه اجرایی")
-        self._base(ws, "گزارش تحلیل چندمنبعی و اسناد اداری", 6)
+        self._base(
+            ws,
+            "گزارش تشخیصی غیرتحلیلی اسناد"
+            if diagnostic
+            else "گزارش تحلیل چندمنبعی و اسناد اداری",
+            6,
+        )
         self._header(ws, 3, ["موضوع", "نتیجه"])
         values = [
             ("درخواست کاربر", result.request or "تحلیل عمومی منابع انتخاب‌شده"),
@@ -117,6 +188,11 @@ class MixedReportWriter:
             ("منابع ناموفق", sum(1 for item in result.files if item.status != "تحلیل شد")),
             ("جدول‌های استخراج‌شده", len(result.extracted_tables)),
             ("شاخص‌های عددی محاسبه‌شده", len(result.statistics)),
+            (
+                "وضعیت مجموعه داده",
+                "بدون داده قابل تحلیل" if diagnostic else "قابل تحلیل",
+            ),
+            ("قابل انتشار", "خیر" if diagnostic else "بله"),
             (
                 "وضعیت تحلیل هوش مصنوعی",
                 getattr(result, "ai_status", "") or "OFFLINE_RULE_BASED_ANALYSIS",

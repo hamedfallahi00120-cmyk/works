@@ -191,6 +191,15 @@ class ExcelIntelligenceWorkflow:
             if options.confirm_structure is not None and not options.confirm_structure(analysis):
                 raise ProcessingAborted("کاربر ادامه پردازش را تأیید نکرد.")
 
+            pre_validity = getattr(pre_gate, "validity", None) if pre_gate is not None else None
+            if pre_validity is not None and not pre_validity.usable_dataset:
+                note = (
+                    "مجموعه داده قابل تحلیلی وجود ندارد؛ این خروجی فقط تشخیصی است "
+                    "و گزارش آماری معتبر یا قابل انتشار نیست."
+                )
+                if note not in analysis.warnings:
+                    analysis.warnings.append(note)
+
             with self._stage("تحلیل مدل"):
                 ai = AIAnalyzer(self.settings).analyze(
                     analysis,
@@ -347,6 +356,17 @@ class ExcelIntelligenceWorkflow:
                 analysis.warnings.append(
                     "دروازه کیفیت: تحلیل با هشدار تکمیل شد؛ موفقیت کامل گزارش نمی‌شود."
                 )
+
+            validity = getattr(quality_gate, "validity", None)
+            if validity is not None and not validity.usable_dataset:
+                message = (
+                    "مجموعه داده قابل تحلیلی وجود ندارد؛ این خروجی فقط تشخیصی است "
+                    "و گزارش آماری معتبر یا قابل انتشار نیست."
+                )
+                if message not in analysis.warnings:
+                    analysis.warnings.append(message)
+                if message not in errors:
+                    errors.append(message)
 
             if not input_unchanged:
                 errors.append("هشدار: فایل ورودی پس از پردازش تغییر کرده است!")

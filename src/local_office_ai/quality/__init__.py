@@ -3,9 +3,12 @@
 from local_office_ai.quality.gate import QualityGate
 from local_office_ai.quality.models import (
     CRITICAL_STAGES,
+    DATASET_STATE_FA,
     GATE_STATUS_FA,
     STAGE_LABELS_FA,
     STAGE_ORDER,
+    AnalysisValidity,
+    DatasetState,
     GateFinding,
     GateStage,
     GateStageResult,
@@ -50,7 +53,10 @@ __all__ = [
     "AI_PARTIAL",
     "AI_STATUS_EN",
     "AI_STATUS_FA",
+    "AnalysisValidity",
     "CRITICAL_STAGES",
+    "DATASET_STATE_FA",
+    "DatasetState",
     "EXIT_CODE_FA",
     "GATE_STATUS_FA",
     "RUN_STATUS_EN",

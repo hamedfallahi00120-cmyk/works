@@ -10,7 +10,7 @@ from local_office_ai.app.coordinator import Coordinator
 from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
 from local_office_ai.core.models import MatchStatus, TableKind
 from local_office_ai.excel.reader import file_sha256
-from local_office_ai.quality import GateStage, GateStatus
+from local_office_ai.quality import GateStage, GateStatus, exit_code_for_run_status
 
 
 def test_generic_workbook_is_understood(settings, generic_workbook):
@@ -68,13 +68,23 @@ def test_workbook_without_table_does_not_crash(settings, no_table_workbook, tmp_
     assert analysis.primary_table is None
     assert analysis.structure_confidence == 0.0
     assert any("هیچ جدول" in warning for warning in analysis.warnings)
+    assert analysis.quality_gate.can_claim_valid_report is False
+    assert analysis.quality_gate.is_diagnostic_only is True
     result = Coordinator(settings, console=False).run(
         no_table_workbook, use_ai=False, output=tmp_path / "empty_out.xlsx"
     )
-    assert result.status == "completed_with_warnings"
+    # A readable file with no usable data table is not a completed analysis.
+    assert result.status == "failed"
+    assert exit_code_for_run_status(result.status) == 4
     assert result.quality_gate.is_complete_success is False
+    assert result.quality_gate.can_claim_valid_report is False
+    assert result.quality_gate.is_publishable is False
+    assert result.quality_gate.validity.usable_dataset is False
     workbook = openpyxl.load_workbook(result.output_path)
     assert "داشبورد" in workbook.sheetnames
+    # The diagnostic artifact is labelled as non-analytical.
+    assert "هشدار — گزارش غیرتحلیلی" in workbook.sheetnames
+    assert "غیرقابل انتشار" in workbook.properties.title
     workbook.close()
 
 

@@ -96,6 +96,21 @@ def _decimal_text(value: Decimal) -> str:
     return text or "0"
 
 
+def _non_analytical_validity(analysis: Any) -> Any | None:
+    """Return the validity record when no usable analytical dataset exists.
+
+    The pre-production gate is attached before the writer runs, so the writer
+    can label the artifact honestly.  A missing gate or missing validity means
+    the writer cannot prove the run is non-analytical, so it writes normally.
+    """
+
+    gate = getattr(analysis, "quality_gate", None)
+    validity = getattr(gate, "validity", None) if gate is not None else None
+    if validity is None:
+        return None
+    return None if validity.usable_dataset else validity
+
+
 @dataclass
 class ReportContext:
     analysis: AnalysisResult
@@ -116,13 +131,29 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         workbook.remove(workbook.active)
         profile = context.profile or self.settings.report_profile or "clean"
 
+        diagnostic = _non_analytical_validity(context.analysis)
+        if diagnostic is not None:
+            # A readable file without a usable data table may still get a
+            # diagnostic artifact, but it is labelled as non-analytical and is
+            # never presented as a statistical report.
+            self._non_analytical_banner(workbook, diagnostic)
+
         for key in self._plan(context, profile):
             writer = self._SHEET_WRITERS[key]
             writer(self, workbook, context)
 
-        workbook.properties.title = "Local Office AI - گزارش تحلیل Excel"
-        workbook.properties.creator = "Local Office AI Engine"
-        workbook.properties.description = "گزارش تولیدشده توسط موتور تحلیل Excel"
+        if diagnostic is not None:
+            workbook.properties.title = (
+                "Local Office AI - گزارش تشخیصی غیرتحلیلی (غیرقابل انتشار)"
+            )
+            workbook.properties.description = (
+                "این فایل مجموعه داده قابل تحلیلی ندارد؛ فقط ساختار و تشخیص‌ها "
+                "نمایش داده شده و گزارش آماری معتبر نیست."
+            )
+        else:
+            workbook.properties.title = "Local Office AI - گزارش تحلیل Excel"
+            workbook.properties.creator = "Local Office AI Engine"
+            workbook.properties.description = "گزارش تولیدشده توسط موتور تحلیل Excel"
         workbook.calculation.fullCalcOnLoad = True
 
         output = ensure_extension_matches(context.output_path, OutputFormat.XLSX)
@@ -376,6 +407,83 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             ws.cell(row, col, "—")
         else:
             ws.cell(row, col, value)
+
+    # ------------------------------------------------------------------ #
+    def _non_analytical_banner(self, wb: Workbook, validity: Any) -> None:
+        """A first sheet that says, unambiguously, this is not a report."""
+
+        ws = wb.create_sheet("هشدار — گزارش غیرتحلیلی")
+        self._rtl(ws)
+        self._title(ws, "هشدار: این خروجی گزارش تحلیلی معتبر نیست", 4)
+        ws["A2"] = (
+            "فایل ورودی خوانده شد، اما هیچ جدول داده قابل تحلیلی در آن شناسایی نشد. "
+            "این فایل فقط برای تشخیص ساختار تولید شده و قابل انتشار یا استناد نیست."
+        )
+        ws.merge_cells("A2:D2")
+        ws["A2"].font = Font(name=FONT_NAME, size=11, bold=True, color=DARK)
+        ws["A2"].alignment = Alignment(horizontal="right", vertical="center", wrap_text=True)
+        self._fill(ws["A2"], RED)
+        ws.row_dimensions[2].height = 46
+
+        self._section(ws, 4, "شواهد اعتبارسنجی", 4)
+        self._header(ws, 5, ["واقعه", "وضعیت", "تعداد", "توضیح"])
+        rows = [
+            (
+                "فایل باز شد",
+                "بله" if validity.file_opened else "خیر",
+                "",
+                "خواندن فایل به‌تنهایی گزارش معتبر نمی‌سازد.",
+            ),
+            (
+                "داده استخراج شد",
+                "بله" if validity.data_extracted else "خیر",
+                "",
+                "استخراج ساختار، بدون جدول داده قابل تحلیل است.",
+            ),
+            (
+                "مجموعه داده قابل تحلیل",
+                "بله" if validity.usable_dataset else "خیر",
+                validity.usable_records,
+                "ردیف داده واقعی (بدون ردیف‌های ساختاری) شمرده شد.",
+            ),
+            (
+                "تحلیل عددی انجام شد",
+                "بله" if validity.numerical_analysis else "خیر",
+                "",
+                "بدون داده قابل تحلیل، آماره‌ای ساخته نمی‌شود.",
+            ),
+        ]
+        row = 6
+        for label, state, count, note in rows:
+            self._value_cell(ws, row, 1, label)
+            self._value_cell(ws, row, 2, state)
+            self._value_cell(ws, row, 3, count if count != "" else "—")
+            self._value_cell(ws, row, 4, note)
+            if state == "خیر":
+                self._fill(ws.cell(row, 2), RED)
+            row += 1
+        self._body(ws, 6, row - 1, 1, 4)
+
+        row += 1
+        self._section(ws, row, "دلیل و اقدام لازم", 4)
+        row += 1
+        self._value_cell(ws, row, 1, "دلیل")
+        self._value_cell(ws, row, 2, validity.reason or "مجموعه داده قابل تحلیلی موجود نیست.")
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=4)
+        self._fill(ws.cell(row, 1), YELLOW)
+        row += 1
+        self._value_cell(ws, row, 1, "اقدام لازم")
+        self._value_cell(
+            ws,
+            row,
+            2,
+            "فایل دارای جدول داده (سرستون و ردیف داده) ارائه شود؛ سپس تحلیل دوباره اجرا شود.",
+        )
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=4)
+        self._body(ws, row - 1, row, 1, 4)
+
+        self._widths(ws, {"A": 28, "B": 18, "C": 12, "D": 60})
+        self._print_setup(ws)
 
     # ------------------------------------------------------------------ #
     def _dashboard(self, wb: Workbook, context: ReportContext) -> None:
@@ -1940,12 +2048,55 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         self._value_cell(ws, row, 1, "ادعای گزارش معتبر")
         self._value_cell(ws, row, 2, "بله" if gate.can_claim_valid_report else "خیر")
         self._fill(ws.cell(row, 2), GREEN if gate.can_claim_valid_report else RED)
+        if gate.can_claim_valid_report:
+            qualifier = "بدون شکست مسدودکننده و با مجموعه داده قابل تحلیل"
+        elif gate.is_diagnostic_only:
+            qualifier = "مجموعه داده قابل تحلیلی وجود ندارد؛ خروجی فقط تشخیصی است"
+        else:
+            qualifier = "شکست مسدودکننده دارد"
+        self._value_cell(ws, row, 3, qualifier)
+        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=6)
+        row += 1
+        validity = getattr(gate, "validity", None)
+        self._value_cell(ws, row, 1, "وضعیت مجموعه داده")
+        self._value_cell(
+            ws,
+            row,
+            2,
+            validity.state_label_fa if validity is not None else "—",
+        )
         self._value_cell(
             ws,
             row,
             3,
-            "بدون شکست مسدودکننده" if gate.can_claim_valid_report else "شکست مسدودکننده دارد",
+            (
+                f"بلوک قابل تحلیل: {validity.usable_blocks} / ردیف داده: {validity.usable_records}"
+                if validity is not None
+                else "شواهد اعتبارسنجی ثبت نشده است"
+            ),
         )
+        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=6)
+        row += 1
+        self._value_cell(ws, row, 1, "قابل انتشار")
+        if gate.is_publishable:
+            publishable_label = "بله"
+            publishable_note = "سند نهایی معتبر و مبتنی بر داده است"
+            publishable_color = GREEN
+        elif not gate.finalized and gate.can_claim_valid_report:
+            # This audit sheet is written from the pre-production gate; the
+            # final document is validated after the writer runs.
+            publishable_label = "در انتظار سند نهایی"
+            publishable_note = (
+                "داده معتبر است؛ تأیید انتشار پس از تولید و بازبینی سند نهایی ثبت می‌شود"
+            )
+            publishable_color = YELLOW
+        else:
+            publishable_label = "خیر"
+            publishable_note = "سند نهایی برای انتشار تأیید نشده است"
+            publishable_color = RED
+        self._value_cell(ws, row, 2, publishable_label)
+        self._fill(ws.cell(row, 2), publishable_color)
+        self._value_cell(ws, row, 3, publishable_note)
         ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=6)
         row += 1
         if gate.provenance is not None:

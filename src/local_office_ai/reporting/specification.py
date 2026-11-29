@@ -966,7 +966,20 @@ class ReportContent:
         periods = list(getattr(integration, "periods", []) or []) if integration is not None else []
         months = list(getattr(integration, "months", []) or []) if integration is not None else []
         request_answers = list(getattr(analysis, "request_answers", []) or [])
-        report_title = title or f"گزارش تحلیل {source_file}"
+        gate = getattr(analysis, "quality_gate", None)
+        validity = getattr(gate, "validity", None) if gate is not None else None
+        non_analytical = validity is not None and not validity.usable_dataset
+        if title:
+            report_title = title
+        elif non_analytical:
+            report_title = f"گزارش تشخیصی غیرتحلیلی {source_file}"
+        else:
+            report_title = f"گزارش تحلیل {source_file}"
+        if non_analytical and not subtitle:
+            subtitle = (
+                "این سند مجموعه داده قابل تحلیلی ندارد و گزارش آماری معتبر یا "
+                "قابل انتشار نیست."
+            )
         stamp = format_jalali(generated_at or date.today())
         if isinstance(generated_at, datetime):
             stamp = f"{stamp} {generated_at.strftime('%H:%M')}"
@@ -1106,6 +1119,13 @@ class ReportContent:
             add(f"answer.{index}.text", "متن پاسخ", getattr(answer, "text", ""), source="request_answer")
 
         warnings = list(getattr(analysis, "warnings", []) or [])
+        if non_analytical:
+            note = (
+                "مجموعه داده قابل تحلیلی وجود ندارد؛ این سند فقط تشخیصی است و "
+                "گزارش آماری معتبر یا قابل انتشار نیست."
+            )
+            if note not in warnings:
+                warnings.insert(0, note)
         for index, warning in enumerate(warnings, start=1):
             add(f"warning.{index}", "هشدار", str(warning), source="warning")
         anomalies = list(getattr(analysis, "anomalies", []) or [])
