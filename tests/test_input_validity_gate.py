@@ -9,8 +9,11 @@ usable data table gets a diagnostic artifact, ``FAILED`` status, exit code 4 and
 from __future__ import annotations
 
 import openpyxl
+from docx import Document
 
 from local_office_ai.app.coordinator import Coordinator
+from local_office_ai.app.document_set_workflow import DocumentSetWorkflow
+from local_office_ai.app.folder_workflow import FolderWorkflow
 from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
 from local_office_ai.quality import (
     AnalysisValidity,
@@ -270,3 +273,83 @@ def test_cli_returns_failure_for_a_text_only_workbook(
     workbook = openpyxl.load_workbook(output)
     assert BANNER_SHEET in workbook.sheetnames
     workbook.close()
+
+
+# --------------------------------------------------------------------------- #
+# 6. Folder and document-set artifacts follow the same contract
+# --------------------------------------------------------------------------- #
+def _write_text_only(path) -> None:
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Sheet1"
+    sheet["A1"] = "گزارش وضعیت"
+    sheet["A3"] = "این فایل فقط متن توضیحی دارد."
+    workbook.save(path)
+
+
+def test_folder_with_only_text_only_workbook_is_not_valid(settings, tmp_path):
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    _write_text_only(folder / "textonly.xlsx")
+
+    result = FolderWorkflow(settings).run(
+        folder, use_ai=False, output=tmp_path / "folder_out.xlsx"
+    )
+
+    assert result.status == "failed"
+    assert exit_code_for_run_status(result.status) == 4
+    assert result.quality_gate.can_claim_valid_report is False
+    assert result.quality_gate.validity.usable_dataset is False
+    workbook = openpyxl.load_workbook(result.output_path)
+    assert workbook.sheetnames[0] == BANNER_SHEET
+    assert "غیرقابل انتشار" in workbook.properties.title
+    workbook.close()
+
+
+def test_document_set_with_only_text_only_workbook_is_not_valid(settings, make_workbook, tmp_path):
+    source = make_workbook(
+        "ds_textonly.xlsx",
+        {"Sheet1": [["گزارش"], ["فقط متن"]]},
+    )
+
+    result = DocumentSetWorkflow(settings).run(
+        paths=[source], use_ai=False, output=tmp_path / "ds_out.xlsx"
+    )
+
+    assert result.status == "failed"
+    assert exit_code_for_run_status(result.status) == 4
+    assert result.quality_gate.can_claim_valid_report is False
+    workbook = openpyxl.load_workbook(result.output_path)
+    assert workbook.sheetnames[0] == BANNER_SHEET
+    assert "غیرقابل انتشار" in workbook.properties.title
+    workbook.close()
+
+
+def test_word_only_document_set_is_not_invalidated_by_excel_validity(settings, tmp_path):
+    """A Word/PDF-only run has no Excel analysis; Excel validity must not apply."""
+
+    document = Document()
+    document.add_heading("گزارش فعالیت", level=1)
+    document.add_paragraph("متن توضیحی درباره فعالیت اداری.")
+    table = document.add_table(rows=3, cols=2)
+    table.cell(0, 0).text = "شرح"
+    table.cell(0, 1).text = "مبلغ"
+    table.cell(1, 0).text = "اجاره"
+    table.cell(1, 1).text = "100"
+    table.cell(2, 0).text = "برق"
+    table.cell(2, 1).text = "200"
+    source = tmp_path / "word_only.docx"
+    document.save(source)
+
+    result = DocumentSetWorkflow(settings).run(
+        paths=[source], use_ai=False, output=tmp_path / "word_out.xlsx"
+    )
+
+    assert result.quality_gate.validity is None
+    assert result.status in {"completed", "completed_with_warnings"}
+    assert exit_code_for_run_status(result.status) == 0
+    assert result.quality_gate.can_claim_valid_report is True
+    workbook = openpyxl.load_workbook(result.output_path)
+    assert BANNER_SHEET not in workbook.sheetnames
+    workbook.close()
+

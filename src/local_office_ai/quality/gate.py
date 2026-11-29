@@ -206,17 +206,24 @@ def _build_validity(
     generation: Any = None,
     request_stage: GateStageResult | None = None,
     output_path: str | Path | None = None,
-) -> AnalysisValidity:
-    """Assemble the delivery-validity evidence from what the engine produced."""
+) -> AnalysisValidity | None:
+    """Assemble the delivery-validity evidence from what the engine produced.
+
+    Returns ``None`` when the run contains no Excel analysis at all (for
+    example a Word/PDF document set).  In that case Excel table validity is not
+    applicable, and the older document-extraction contract is left unchanged.
+    """
+
+    present = [item for item in analyses if item is not None]
+    if not present:
+        return None
 
     usable_blocks = 0
     usable_records = 0
     data_extracted = False
     file_opened = False
     numerical = False
-    for analysis in analyses:
-        if analysis is None:
-            continue
+    for analysis in present:
         if getattr(analysis, "meta", None) is not None:
             file_opened = True
         extraction = getattr(analysis, "extraction", None)

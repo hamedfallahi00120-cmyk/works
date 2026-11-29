@@ -284,8 +284,15 @@ def build_folder_content(
     indicators = getattr(result, "indicator_periods", None)
     accidents = getattr(result, "accident_semantics", None)
     gate = getattr(result, "quality_gate", None)
+    validity = getattr(gate, "validity", None) if gate is not None else None
+    non_analytical = validity is not None and not validity.usable_dataset
 
-    report_title = title or "گزارش تحلیلی چندمنبعی"
+    if title:
+        report_title = title
+    elif non_analytical:
+        report_title = "گزارش تشخیصی غیرتحلیلی چندمنبعی"
+    else:
+        report_title = "گزارش تحلیلی چندمنبعی"
     analyses_count = len(analyses)
     failed = [item for item in files if getattr(item, "status", "") not in {"تحلیل شد", "خوانده شد"}]
     all_blocks = [block for item in analyses for block in _blocks(item.analysis)]
@@ -707,6 +714,13 @@ def build_folder_content(
         for warning in list(getattr(source, "warnings", []) or []) if source is not None else []:
             if warning not in warnings:
                 warnings.append(str(warning))
+    if non_analytical:
+        note = (
+            "مجموعه داده قابل تحلیلی وجود ندارد؛ این سند فقط تشخیصی است و "
+            "گزارش آماری معتبر یا قابل انتشار نیست."
+        )
+        if note not in warnings:
+            warnings.insert(0, note)
     if failed:
         warnings.append(
             "گزارش جزئی است: "
@@ -1053,7 +1067,16 @@ def build_folder_content(
     has_accident = accidents is not None and bool(getattr(accidents, "tables", 0))
     return ReportContent(
         title=report_title,
-        subtitle="گزارش چندمنبعی تصادفات و تخلفات" if has_accident else "گزارش چندمنبعی",
+        subtitle=(
+            "این سند مجموعه داده قابل تحلیلی ندارد و گزارش آماری معتبر یا "
+            "قابل انتشار نیست."
+            if non_analytical
+            else (
+                "گزارش چندمنبعی تصادفات و تخلفات"
+                if has_accident
+                else "گزارش چندمنبعی"
+            )
+        ),
         sections=sections,
         values=content_values,
         warnings=warnings,
