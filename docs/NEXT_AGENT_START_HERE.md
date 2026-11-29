@@ -9,10 +9,11 @@ state of the integrated release, not a stage that is still in progress.
 | :--- | :--- |
 | Repository | `hamedfallahi00120-cmyk/works` (visibility: public) |
 | Default branch | `main` |
-| Accepted `main` commit | `e129bc5` (merge of Phase 05, PR #18) |
+| Accepted `main` commit | `b33e9a0` (merge of Phase 06, PR #19) |
 | Phase-0 audit base | `6df625659c97c0b7da1f78f33fa5fc37864a7580` |
 | Phase 05 branch | merged to `main` as `e129bc5` (PR #18) |
-| Phase 06 branch | `phase-06-quality-gates-acceptance` (implemented, owner acceptance pending) |
+| Phase 06 branch | merged to `main` as `b33e9a0` (PR #19) |
+| Phase 07 branch | `phase-07-hardware-ux-stable-release` (PR #20, draft, owner acceptance pending) |
 | Release-stabilization branch | `chore/release-stabilization-and-package` |
 | Windows install path | `F:\Local-Office-AI` |
 | Windows interpreter | `F:\Local-Office-AI\venv\Scripts\python.exe` (CPython 3.14.7) |
@@ -43,7 +44,7 @@ GitHub API. The recorded merge commits are:
 | Phase 03 | Document ingestion and structured extraction | — | merged |
 | Phase 04 | Multi-source intelligence and domain reasoning | #17 | `cae8c32` |
 | Phase 05 | Professional reporting and document generation | #18 | `e129bc5` |
-| Phase 06 | Quality gates, regression and end-to-end acceptance | — | `phase-06-quality-gates-acceptance` (open) |
+| Phase 06 | Quality gates, regression and end-to-end acceptance | #19 | `b33e9a0` |
 
 The release-stabilization stage adds documentation corrections, a safer deployment
 script, the release builder and its tests. It changes no analysis, calculation, report

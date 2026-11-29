@@ -17,11 +17,12 @@ restart the project from scratch.** The sanitized project handover is
 
 GitHub reports the repository as **public** (some older documents call it private).
 The preparation baseline was on `fix/multisource-extraction-integrity`. `main` is at
-`e129bc5` (Phase 05, PR #18) and contains **all** stages 01A to 05B plus Phases 03,
-04 and 05: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
+`b33e9a0` (Phase 06, PR #19) and contains **all** stages 01A to 05B plus Phases 03,
+04, 05 and 06: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
 #9 `18fb3d4`, #10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`, #17 `cae8c32`,
-#18 `e129bc5`. Phase 06 is implemented on `phase-06-quality-gates-acceptance`; owner
-acceptance and merge are pending. Never work directly on `main`.
+#18 `e129bc5`, #19 `b33e9a0`. Phase 07 is implemented on
+`phase-07-hardware-ux-stable-release` (PR #20, draft); owner Windows acceptance is
+pending. Never work directly on `main`.
 
 The Phase-1a preparation baseline (isolated sandbox evidence, four focused tests
 T2/T3/T4/T9, the quality ledger, the Phase 0 audit and the sanitized handover) is
@@ -915,10 +916,11 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    (**End-to-End Acceptance Testing and False-Success Prevention**), Phase 03
    (**Document Ingestion and Structured Extraction**), Phase 04
    (**Multi-Source Intelligence and Domain Reasoning**) and Phase 05
-   (**Professional Reporting and Document Generation**) are implemented. Phase 06
-   (**Quality Gates, Regression and End-to-End Acceptance**) is implemented on
-   `phase-06-quality-gates-acceptance` and awaits owner acceptance. Do not repeat
-   them or substitute audit Phase 1a for them. The release-stabilization stage added
+   (**Professional Reporting and Document Generation**) and Phase 06
+   (**Quality Gates, Regression and End-to-End Acceptance**, PR #19) are merged to
+   `main`. Phase 07 (**Hardware, UX and Stable Release**, PR #20) is on
+   `phase-07-hardware-ux-stable-release` and awaits owner Windows acceptance. Do not
+   repeat them or substitute audit Phase 1a for them. The release-stabilization stage added
    documentation corrections, deployment hardening and the release package; it did not
    re-implement anything. The next engineering action starts only after the owner
    accepts the current state.

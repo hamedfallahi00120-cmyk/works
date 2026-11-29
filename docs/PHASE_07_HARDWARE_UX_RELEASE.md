@@ -8,7 +8,7 @@
 | مورد | مقدار |
 | :--- | :--- |
 | شاخه | `phase-07-hardware-ux-stable-release` |
-| نسخه پایه | Phase 06 روی `main` |
+| نسخه پایه | Phase 06 روی `main` (`b33e9a0`، PR #19) |
 | نسخه برنامه | `0.7.0` (تنها منبع: `src/local_office_ai/core/version.py`) |
 | وضعیت پذیرش | **NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED** |
 | دلیل | آزمون واقعی RX 580، LibreHardwareMonitor، Ollama/Qwen و رابط ویندوز در این محیط انجام نشده است |
