@@ -220,6 +220,11 @@ class FolderWorkflow:
         template: Path | str | None = None,
         keep_template_figures: bool = False,
     ) -> FolderResult:
+        if profile == "analytical":
+            raise ReportFormatError(
+                "نمایه تحلیلی (analytical) برای تحلیل یک فایل Excel طراحی شده است؛ "
+                "برای گزارش پوشه از نمایه clean یا audit استفاده کنید."
+            )
         source = Path(folder).expanduser().resolve()
         if sources is not None:
             files = [Path(item).expanduser().resolve() for item in sources]

@@ -9,13 +9,15 @@ state of the integrated release, not a stage that is still in progress.
 | :--- | :--- |
 | Repository | `hamedfallahi00120-cmyk/works` (visibility: public) |
 | Default branch | `main` |
-| Accepted `main` commit | `9784d31d3f2256964a268828cfd29181d59cb14f` (merge of PR #13) |
+| Accepted `main` commit | `cae8c32` (merge of Phase 04, PR #17) |
 | Phase-0 audit base | `6df625659c97c0b7da1f78f33fa5fc37864a7580` |
+| Phase 05 branch | `phase-05-professional-reporting` (implemented, owner acceptance pending) |
 | Release-stabilization branch | `chore/release-stabilization-and-package` |
 | Windows install path | `F:\Local-Office-AI` |
 | Windows interpreter | `F:\Local-Office-AI\venv\Scripts\python.exe` (CPython 3.14.7) |
 
-All ten stages are merged and present in `main`. Verify this yourself before working:
+Prompts 01A–05B, Phase 03, Phase 04 and Phase 05 are implemented. Verify the current
+branch and evidence yourself before working:
 
 ```bash
 git fetch origin && git log --oneline -1 origin/main
@@ -37,10 +39,15 @@ GitHub API. The recorded merge commits are:
 | 04B | DOCX report writer and Persian RTL rendering | #11 | `8f77c25e0405b0367daad85ba0e3f82f1d4ce4a6` |
 | 05A | Quality gate and data provenance | #12 | `96f1e1a32e61ee846a1dcc305a8cc24dd499ac62` |
 | 05B | End-to-end acceptance and false-success prevention | #13 | `9784d31d3f2256964a268828cfd29181d59cb14f` |
+| Phase 03 | Document ingestion and structured extraction | — | merged |
+| Phase 04 | Multi-source intelligence and domain reasoning | #17 | `cae8c32` |
+| Phase 05 | Professional reporting and document generation | — | `phase-05-professional-reporting` (pending) |
 
 The release-stabilization stage adds documentation corrections, a safer deployment
 script, the release builder and its tests. It changes no analysis, calculation, report
-or UI behaviour.
+or UI behaviour. Phase 05 adds the shared `ReportContent` renderers, native Word/Excel
+charts, RTL font resolution, structural template rewrite and the analytical XLSX
+profile; see `docs/PHASE_05_PROFESSIONAL_REPORTING.md`.
 
 ## 2. Architecture in one screen
 
@@ -61,7 +68,9 @@ input documents
   -> provenance ledger                 quality/provenance.py
   -> quality gate (stages 1-11)        quality/gate.py
   -> report specification              reporting/formats.py, reporting/specification.py
-  -> XLSX / DOCX writers               excel/report_writer.py, reporting/docx_report_writer.py
+  -> chart model                       reporting/charts.py
+  -> XLSX / DOCX writers               excel/report_writer.py, reporting/xlsx_report.py,
+                                       reporting/docx_report_writer.py, reporting/docx_charts.py
   -> output validation (stages 12-13)  quality/gate.py, reporting/docx_validation.py
   -> end-to-end acceptance             quality/acceptance.py
 ```
@@ -89,6 +98,9 @@ Single authorities (do not add a second implementation):
 | Quality stages | `quality/gate.py::QualityGate` |
 | Request answers | `excel/data_qa.py::answer_request` |
 | Report numbers | `reporting/specification.py::ReportContent` |
+| Report charts | `reporting/charts.py::ReportChart` |
+| DOCX chart parts | `reporting/docx_charts.py` |
+| Word fonts | `reporting/fonts.py::resolve_docx_font` |
 | Acceptance verdict | `quality/acceptance.py::AcceptanceRunner` |
 
 ## 3. Standard test command
@@ -140,10 +152,13 @@ stage -> backup -> copy -> verify -> report, with rollback on failure and no del
    pushed; it is not evidence about the owner's installed environment.
 6. Near-duplicate detection is fingerprint-based: an edited duplicate is `REVIEW`, not
    proof, and `comparable=True` never authorises aggregation by itself.
+7. Microsoft Word rendering, B Nazanin/Tahoma availability and pixel-level RTL layout
+   are owner-side Windows checks. The sandbox validates the OOXML properties Word reads.
+   Fonts are referenced, not embedded. Charts exist only where real data exists.
 
 ## 6. What not to do again
 
-- Do not re-implement, re-audit or re-merge stages 01A–05B. They are merged.
+- Do not re-implement, re-audit or re-merge stages 01A–05B, Phase 03, Phase 04 or Phase 05.
 - Do not repeat Phase 0 (`PHASE0_BASELINE_AUDIT.md` is the accepted baseline).
 - Do not work on `main` directly, do not force-push and do not rewrite history.
 - Do not create a new venv, install/upgrade Python, install packages automatically, or
@@ -159,6 +174,8 @@ stage -> backup -> copy -> verify -> report, with rollback on failure and no del
 - `AGENTS.md` — repository rules and module map.
 - `docs/quality_evidence.md` — evidence ledger, separated by `[SBX]`, `[GHA-WIN]` and
   `[WIN-TARGET]`.
+- `docs/PHASE_05_PROFESSIONAL_REPORTING.md` — shared content model, Word/Excel
+  renderers, native charts, font fallback and template rewrite.
 - `docs/RELEASE_STABILIZATION_AUDIT.md` — the integration audit of this release.
 - `MASTER_PROJECT_HANDOVER_PUBLIC.txt`, `PHASE0_BASELINE_AUDIT.md` — accepted baseline.
 - `DEPLOY.md` — deployment policy and rollback.

@@ -111,6 +111,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-image-ai", action="store_true", help="بهبود پرامپت تصویر با مدل انجام نشود")
     parser.add_argument("--check-structure", action="store_true", help="فقط ساختار فایل را گزارش کن")
     parser.add_argument(
+        "--profile",
+        choices=("clean", "audit", "analytical"),
+        help="نمایه گزارش: clean، audit یا analytical (کارپوشه تحلیلی با نمودار و شواهد)",
+    )
+    parser.add_argument(
         "--acceptance",
         action="store_true",
         help="اجرای پذیرش سرتاسری چندمنبعی و تولید گزارش حسابرسی",
@@ -152,7 +157,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.inspect_template:
         return _inspect_template(Path(args.inspect_template))
 
-    profile = "audit" if args.audit else (settings.report_profile or "clean")
+    profile = (
+        args.profile
+        or ("audit" if args.audit else None)
+        or (settings.report_profile or "clean")
+    )
 
     if args.acceptance:
         return _run_acceptance(settings, args)

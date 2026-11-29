@@ -642,7 +642,7 @@ def test_generated_docx_is_reopened_and_structurally_validated(report_content, t
     validation = validate_docx_output(
         output,
         content,
-        required_sections=("خلاصه اجرایی", "نتیجه‌گیری و پیشنهادها", "یادداشت‌های منبع"),
+        required_sections=("خلاصه اجرایی", "نتیجه‌گیری مدیریتی", "پیشنهادها", "یادداشت‌های منبع"),
         minimum_tables=1,
     )
     assert validation.valid is True
