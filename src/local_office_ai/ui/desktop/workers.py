@@ -289,6 +289,7 @@ class ChatWorker(_StageMixin, QThread):
         self.model = model
         self.use_ai = use_ai
         self._coordinator: Any = None
+        self._abort_event = threading.Event()
 
     def run(self) -> None:  # noqa: D102
         try:
@@ -361,11 +362,29 @@ class ChatWorker(_StageMixin, QThread):
             snippet = str(text)[:700]
             if snippet:
                 lines.append(f"گزیده {source} / {location}: {snippet}")
-        context = "\n".join(lines)[:6500]
+        from local_office_ai.ai.budget import resolve_budget
+        from local_office_ai.ai.policies import AIOperation, resolve_operation_policy
+        from local_office_ai.ai.service import AIChatService
+        from local_office_ai.ai.telemetry import AI_ANALYSIS_PARTIAL
+        from local_office_ai.excel.normalization import canonical_number
+
+        policy = resolve_operation_policy(self.settings, AIOperation.MULTI_SOURCE_ANALYSIS)
+        budget = resolve_budget(self.settings, policy)
+        context = "\n".join(lines)[: budget.max_context_chars]
+        allowed: set[str] = set()
+        for item in list(getattr(result, "statistics", []) or []):
+            for key in ("n", "mean", "median", "min", "max", "sum"):
+                value = item.get(key)
+                if value is None or value == "":
+                    continue
+                try:
+                    allowed.add(canonical_number(value))
+                except (TypeError, ValueError, ArithmeticError):
+                    continue
         self._emit_stage("پرسش از نتایج چندمنبعی", "running")
-        response = OllamaClient(self.settings).chat(
-            self.model,
-            [
+        outcome = AIChatService(self.settings).ask(
+            operation=policy.operation,
+            messages=[
                 {
                     "role": "system",
                     "content": (
@@ -379,17 +398,33 @@ class ChatWorker(_StageMixin, QThread):
                     "content": f"زمینه تحلیل چندمنبعی قبلی:\n{context}\n\nپرسش تکمیلی کاربر:\n{self.question}",
                 },
             ],
+            model=self.model,
             json_format=False,
-            temperature=0.1,
-            num_ctx=self.settings.ollama_num_ctx,
+            allowed_numbers=allowed,
+            mismatch_exists=True,
+            think=policy.think,
+            timeout=policy.timeout_seconds,
+            num_predict=policy.num_predict,
+            cancel_event=self._abort_event,
+            context={"chars": len(context)},
         )
-        answer = response.content.strip()
-        if not answer:
-            raise AIServiceError("پاسخ تکمیلی مدل خالی بود.")
         self._emit_stage("پرسش از نتایج چندمنبعی", "done")
+        warnings = list(outcome.response.warnings) if outcome.response else []
         return ChatReply(
             analysis=None,
-            ai={"mode": "model", "response": {"summary": answer, "is_grounded": True}},
+            ai={
+                "mode": "model",
+                "status": outcome.status,
+                "status_label": "تحلیل هوش مصنوعی جزئی"
+                if outcome.status == AI_ANALYSIS_PARTIAL
+                else "تحلیل هوش مصنوعی تکمیل شد",
+                "telemetry": list(outcome.telemetry),
+                "response": {
+                    "summary": outcome.content,
+                    "is_grounded": outcome.is_grounded,
+                    "warnings": warnings,
+                },
+            },
             source=str(getattr(result, "folder", "منابع انتخاب‌شده")),
             output_path=str(getattr(result, "output_path", "")),
             followup=True,
@@ -426,6 +461,7 @@ class ChatWorker(_StageMixin, QThread):
             model=self.model if self.use_ai else None,
             question=self.question,
             use_ai=self.use_ai,
+            cancel_event=self._abort_event,
         )
         self._emit_stage("تحلیل مدل", "done")
         return ChatReply(
@@ -437,6 +473,7 @@ class ChatWorker(_StageMixin, QThread):
         )
 
     def cancel(self) -> None:
+        self._abort_event.set()
         coordinator = self._coordinator
         if coordinator is not None:
             coordinator.abort()

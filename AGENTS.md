@@ -582,6 +582,44 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   See `docs/PROMPT_05B_ACCEPTANCE.md` for the command, the 15-section audit and the list
   of unverified stages.
 
+### Phase 02 AI/Ollama reliability (branch `fix/phase-02-ai-ollama-reliability`)
+
+- `ai/policies.py` resolves one `OperationPolicy` per operation: thinking mode, timeout,
+  `num_predict`, stream, keep-alive and context/prompt character ceilings. `auto` thinking
+  is `false` for quick/single-file, `true` for multi-source/specialist/report; an explicit
+  `think=` argument wins. `ollama_think=true|false` forces a value.
+- `ai/budget.py` splits `num_ctx` into reserved output and input tokens, then into
+  conservative character budgets (1.5 chars/token × 0.90). Never raise `num_ctx` without
+  a RAM/VRAM check.
+- `ai/ollama_client.py` sends `think`, `keep_alive`, `stream`, `num_ctx` and `num_predict`
+  explicitly, supports `/api/chat` and `/api/generate`, NDJSON streaming and
+  non-streaming, and classifies errors as `connection`, `timeout`, `http_400`, `http_4xx`,
+  `http_404`, `http_500`, `invalid_json`, `cancelled`. Only connection/5xx are retried;
+  400/timeout/cancelled are not.
+- `ai/service.py` is the only model entry point. It owns empty-answer handling: empty
+  `content` is never success; a thinking-only reply gets one retry with thinking disabled;
+  a second empty reply raises `AIResponseError(kind="empty", status="AI_ANALYSIS_FAILED")`.
+  It never substitutes another model.
+- `ai/telemetry.py` records request/conversation ID, model, operation, thinking mode,
+  tokens, all durations, retries, error, final response usage, start/finish timestamps.
+  Missing measurements are `Unavailable`, never zero.
+- Statuses are `AI_ANALYSIS_COMPLETED`, `AI_ANALYSIS_PARTIAL`, `AI_ANALYSIS_FAILED` and
+  `OFFLINE_RULE_BASED_ANALYSIS`. The UI badge and Excel AI sheet must show the status, not
+  just `model`/`offline`.
+- `AIAnalyzer` fits the prompt under the token budget, records `trim_reasons`, shrinks once
+  on HTTP 400 (`http_400_context_shrink`) and rebuilds with a compact system prompt as a
+  last resort.
+- Document-set workflow, desktop chat and image prompt use `AIChatService`; do not call
+  `OllamaClient.chat()` directly from a new path.
+- `offline_summary()` has loan, generic-dataset and neutral paths. Only real non-zero loan
+  figures select the loan path; a workbook without a valid dataset profile gets neutral
+  wording (AI-04).
+- `tests/test_ollama_reliability.py` (25 tests) and the opt-in
+  `tests/test_real_ollama_phase02.py` cover the contract. Real Qwen evidence is still
+  owner-side on Windows; the sandbox has no Ollama model.
+- See `docs/PHASE_02_AI_OLLAMA_RELIABILITY.md` for the full comparison, remaining limits,
+  rollback and the owner acceptance command.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted

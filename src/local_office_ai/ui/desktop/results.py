@@ -188,9 +188,16 @@ class ResultsView(Card):
             status_label, status_tone = "با هشدار تکمیل شد", "warning"
         self.status_badge.set_status(status_label, status_tone)
         ai = getattr(analysis, "ai", {}) or {}
+        ai_status = ai.get("status") or (ai.get("metadata") or {}).get("ai_status")
+        tone = "accent" if ai.get("mode") == "model" else "muted"
+        if ai_status == "AI_ANALYSIS_PARTIAL":
+            tone = "warning"
+        elif ai_status == "AI_ANALYSIS_FAILED":
+            tone = "danger"
         self.mode_badge.set_status(
-            f"{mode_label(ai.get('mode'))}" + (f" — {ltr(ai.get('model'))}" if ai.get("model") else ""),
-            "accent" if ai.get("mode") == "model" else "muted",
+            f"{mode_label(ai.get('mode'), ai_status)}"
+            + (f" — {ltr(ai.get('model'))}" if ai.get("model") else ""),
+            tone,
         )
         self._populate_summary(analysis, ai)
         self._populate_findings(analysis, ai)
@@ -203,6 +210,7 @@ class ResultsView(Card):
     def _populate_summary(self, analysis: Any, ai: dict[str, Any]) -> None:
         layout = self._clear_tab(self.summary_tab)
         response = ai.get("response") or {}
+        ai_status = ai.get("status") or (ai.get("metadata") or {}).get("ai_status")
         summary = response.get("summary") or ""
         layout.addWidget(SectionHeader("خلاصه مدیریتی", "متن مدیریتی از تحلیل مدل یا قواعد قطعی Python"))
         confidence = float(getattr(analysis, "structure_confidence", 0.0) or 0.0)
@@ -232,6 +240,14 @@ class ResultsView(Card):
             note.setObjectName("Caption")
             note.setWordWrap(True)
             note.setToolTip(error)
+            layout.addWidget(note)
+        elif ai_status == "AI_ANALYSIS_PARTIAL":
+            note = QLabel(
+                "تحلیل هوش مصنوعی جزئی بود؛ بخشی از درخواست‌های مدل ناموفق یا ناقص ثبت شد. "
+                "ارقام گزارش همچنان از Python است."
+            )
+            note.setObjectName("Caption")
+            note.setWordWrap(True)
             layout.addWidget(note)
 
         generic = getattr(analysis, "generic", None)

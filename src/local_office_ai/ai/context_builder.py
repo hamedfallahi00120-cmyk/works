@@ -623,7 +623,12 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
         "trimmed_audits": 0,
         "trimmed_generic": 0,
         "degraded": False,
+        "trim_reasons": [],
     }
+
+    def note(reason: str) -> None:
+        if reason not in meta["trim_reasons"]:
+            meta["trim_reasons"].append(reason)
     for key in ("sample_rows", "important_anomalies", "reconciliation", "audits_of_declared_totals", "rules", "data_gaps"):
         facts.setdefault(key, [])
     facts.setdefault("file", {})
@@ -633,18 +638,22 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
     while len(payload) > budget and facts["sample_rows"]:
         facts["sample_rows"] = facts["sample_rows"][: max(0, len(facts["sample_rows"]) - 5)]
         meta["trimmed_rows"] += 5
+        note("sample_rows")
         payload = json.dumps(facts, ensure_ascii=False)
     while len(payload) > budget and facts["important_anomalies"]:
         facts["important_anomalies"] = facts["important_anomalies"][:-1]
         meta["trimmed_anomalies"] += 1
+        note("important_anomalies")
         payload = json.dumps(facts, ensure_ascii=False)
     while len(payload) > budget and len(facts["reconciliation"]) > 5:
         facts["reconciliation"] = facts["reconciliation"][:-1]
         meta["trimmed_reconciliation"] += 1
+        note("reconciliation")
         payload = json.dumps(facts, ensure_ascii=False)
     while len(payload) > budget and len(facts["audits_of_declared_totals"]) > 5:
         facts["audits_of_declared_totals"] = facts["audits_of_declared_totals"][:-1]
         meta["trimmed_audits"] += 1
+        note("audits")
         payload = json.dumps(facts, ensure_ascii=False)
     dataset = facts.get("dataset_profile")
     if dataset:
@@ -652,12 +661,14 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
             while len(payload) > budget and dataset.get(key):
                 dataset[key] = dataset[key][:-1]
                 meta["trimmed_generic"] += 1
+                note("dataset_profile")
                 payload = json.dumps(facts, ensure_ascii=False)
         outliers = dataset.get("outliers")
         if outliers and outliers.get("items"):
             while len(payload) > budget and outliers["items"]:
                 outliers["items"] = outliers["items"][:-1]
                 meta["trimmed_generic"] += 1
+                note("outliers")
                 payload = json.dumps(facts, ensure_ascii=False)
     profiles = facts.get("dataset_profiles")
     if profiles:
@@ -668,6 +679,7 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
                 if profile and profile.get(key):
                     profile[key] = profile[key][:-1]
                     meta["trimmed_generic"] += 1
+                    note("dataset_profiles")
                     payload = json.dumps(facts, ensure_ascii=False)
                     continue
                 index += 1
@@ -676,10 +688,12 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
         while len(payload) > budget and len(period.get("metrics") or []) > 3:
             period["metrics"] = period["metrics"][:-1]
             meta["trimmed_generic"] += 1
+            note("period_metrics")
             payload = json.dumps(facts, ensure_ascii=False)
         while len(payload) > budget and len(period.get("comparison") or []) > 3:
             period["comparison"] = period["comparison"][:-1]
             meta["trimmed_generic"] += 1
+            note("period_comparison")
             payload = json.dumps(facts, ensure_ascii=False)
         if len(payload) > budget:
             for entry in period.get("metrics") or []:
@@ -691,6 +705,7 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
             while len(payload) > budget and len(reconciliation.get(key) or []) > 3:
                 reconciliation[key] = reconciliation[key][:-1]
                 meta["trimmed_reconciliation"] += 1
+                note("statistical_reconciliation")
                 payload = json.dumps(facts, ensure_ascii=False)
     if len(payload) > budget:
         facts["sample_rows"] = []
@@ -743,6 +758,7 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
             "data_gaps": facts["data_gaps"][:5],
         }
         meta["degraded"] = True
+        note("compact_payload_last_resort")
         payload = json.dumps(facts, ensure_ascii=False)
     meta["chars"] = len(payload)
     meta["payload"] = payload

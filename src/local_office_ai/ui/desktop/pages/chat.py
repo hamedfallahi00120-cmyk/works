@@ -398,7 +398,13 @@ class ChatPage(QWidget):
 
         footer = QHBoxLayout()
         footer.setSpacing(6)
-        footer.addWidget(Badge(mode_label(ai.get("mode")), "accent" if ai.get("mode") == "model" else "muted"))
+        ai_status = ai.get("status") or (ai.get("metadata") or {}).get("ai_status")
+        tone = "accent" if ai.get("mode") == "model" else "muted"
+        if ai_status == "AI_ANALYSIS_PARTIAL":
+            tone = "warning"
+        elif ai_status == "AI_ANALYSIS_FAILED":
+            tone = "danger"
+        footer.addWidget(Badge(mode_label(ai.get("mode"), ai_status), tone))
         grounded = response.get("is_grounded")
         if grounded is False:
             footer.addWidget(Badge("اعداد بدون منبع دارد", "warning"))

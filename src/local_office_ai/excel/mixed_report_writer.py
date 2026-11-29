@@ -115,6 +115,15 @@ class MixedReportWriter:
             ("منابع ناموفق", sum(1 for item in result.files if item.status != "تحلیل شد")),
             ("جدول‌های استخراج‌شده", len(result.extracted_tables)),
             ("شاخص‌های عددی محاسبه‌شده", len(result.statistics)),
+            (
+                "وضعیت تحلیل هوش مصنوعی",
+                getattr(result, "ai_status", "") or "OFFLINE_RULE_BASED_ANALYSIS",
+            ),
+            (
+                "منبع متن جمع‌بندی",
+                "تحلیل مدل محلی Qwen" if getattr(result, "ai_mode", "offline") == "model"
+                else "قواعد قطعی Python (بدون مدل)",
+            ),
         ]
         row = 4
         for label, value in values:

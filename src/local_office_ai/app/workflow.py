@@ -160,10 +160,15 @@ class ExcelIntelligenceWorkflow:
                     task=options.task,
                     question=options.request or options.question,
                     use_ai=options.use_ai,
+                    cancel_event=self.abort_event,
                 )
                 analysis.ai = ai.to_dict()
                 if ai.error:
                     analysis.warnings.append(f"تحلیل مدل انجام نشد: {ai.error}")
+                if ai.status == "AI_ANALYSIS_PARTIAL":
+                    analysis.warnings.append(
+                        "تحلیل هوش مصنوعی جزئی بود؛ بخشی از درخواست‌های مدل ناموفق یا ناقص ثبت شد."
+                    )
             self._check_abort()
 
             output_path = options.output_path or self.settings.output_path_for(source)
@@ -829,6 +834,9 @@ class ExcelIntelligenceWorkflow:
         metadata = dict(ai.metadata)
         metadata.setdefault("mode", ai.mode)
         metadata.setdefault("model", ai.model or "بدون مدل")
+        metadata["status"] = ai.status
+        metadata["status_label"] = ai.status_label
+        metadata["telemetry"] = list(ai.telemetry)
         metadata["error"] = ai.error
         metadata["grounded"] = ai.response.is_grounded
         metadata["unsupported_numbers"] = ai.response.unsupported_numbers

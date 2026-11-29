@@ -306,6 +306,9 @@ class ImageStudio:
         if not use_ai:
             return base, "", warnings
         try:
+            from local_office_ai.ai.policies import AIOperation
+            from local_office_ai.ai.service import AIChatService
+
             ollama = OllamaClient(self.settings)
             selected = model or next(
                 (item.name for item in ollama.preferred_models()), ""
@@ -313,16 +316,17 @@ class ImageStudio:
             if not selected:
                 warnings.append("مدلی برای بهبود پرامپت پیدا نشد؛ پرامپت ورودی استفاده شد.")
                 return base, "", warnings
-            result = ollama.chat(
-                selected,
-                [
+            outcome = AIChatService(self.settings, ollama).ask(
+                operation=AIOperation.IMAGE_PROMPT,
+                messages=[
                     {"role": "system", "content": PROMPT_SYSTEM_MESSAGE},
                     {"role": "user", "content": base},
                 ],
+                model=selected,
                 json_format=False,
-                temperature=0.35,
+                think=False,
             )
-            text = result.content.strip().strip('"').strip()
+            text = outcome.content.strip().strip('"').strip()
             if not text:
                 warnings.append("پاسخ مدل خالی بود؛ پرامپت ورودی استفاده شد.")
                 return base, selected, warnings
