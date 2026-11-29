@@ -650,7 +650,8 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   headers/footers, footnotes and dates; PDF page classification (`text`, `mixed`,
   `scanned`, `image`, `empty`), OCR fallback only when no text layer, page numbers,
   image quality, OCR confidence, unreadable pages and text tables; PowerPoint text,
-  tables, charts, notes, slide order and the embedded chart-workbook relationship.
+  tables, charts, notes, slide order, the embedded chart-workbook relationship and each
+  series' data references.
 - Mixed-document reports add `گزارش استخراج` and `خطاها و داده ناقص`. Single-workbook
   runs attach `AnalysisResult.extraction_report` and write
   `<stem>_<hash>_extraction_report.json/.md` to `data/processed/`.

@@ -709,11 +709,24 @@ def _pptx_chart_record(chart: Any, slide_number: int) -> dict[str, Any] | None:
         categories = []
     series: list[dict[str, Any]] = []
     try:
+        from pptx.oxml.ns import qn
+
         for item in getattr(chart, "series", []) or []:
             values = []
             for value in getattr(item, "values", []) or []:
                 values.append(str(value) if value is not None else None)
-            series.append({"name": str(getattr(item, "name", "") or ""), "values": values})
+            references = [
+                str(node.text)
+                for node in getattr(item, "_element", None).iter(qn("c:f"))
+                if getattr(node, "text", None)
+            ] if getattr(item, "_element", None) is not None else []
+            series.append(
+                {
+                    "name": str(getattr(item, "name", "") or ""),
+                    "values": values,
+                    "references": references,
+                }
+            )
     except Exception:  # noqa: BLE001
         series = []
     if not series and not categories:

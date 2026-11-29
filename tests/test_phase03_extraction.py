@@ -479,6 +479,10 @@ def test_pptx_extracts_text_table_chart_and_notes(settings, tmp_path: Path) -> N
     assert [float(value) for value in chart["series"][0]["values"]] == [15.0, 20.0]
     assert chart["data_link_status"] == "embedded_workbook"
     assert chart["embedded_workbook"].lower().endswith(".xlsx")
+    assert any(
+        reference.endswith("$B$2:$B$3")
+        for reference in chart["series"][0]["references"]
+    )
     types = [item["type"] for item in document.block_sequence]
     assert "title" in types and "table" in types and "chart" in types and "notes" in types
     assert types.index("title") < types.index("chart")

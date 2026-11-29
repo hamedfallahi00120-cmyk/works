@@ -154,8 +154,9 @@ image is `mixed_pdf` and is never sent through OCR. Text tables are extracted wi
 The reader records slide text, titles, tables, speaker notes and charts in slide order.
 Chart categories and series values are copied from the embedded chart, never
 recomputed. Notes and titles are part of the body sequence. When the chart package has
-an embedded workbook relationship, its target and `data_link_status=embedded_workbook`
-are recorded; otherwise the status is `cached_series_only`.
+an embedded workbook relationship, its target, relationship id, `data_link_status=embedded_workbook`
+and each series' `c:f` data references are recorded; otherwise the status is
+`cached_series_only`.
 
 ## 5. Reports in the delivered workbook
 
