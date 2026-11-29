@@ -301,6 +301,10 @@ class ResultsView(Card):
             validated = str(ai.get("status") or metadata.get("ai_status") or "") != "AI_ANALYSIS_FAILED"
         thinking = str(last.get("thinking_mode") or metadata.get("thinking_mode") or "نامشخص")
         finished = str(last.get("finished_at") or "در دسترس نیست")
+        duration = last.get("total_duration_seconds")
+        duration_text = (
+            f"{float(duration):.2f} ثانیه" if isinstance(duration, (int, float)) else "در دسترس نیست"
+        )
         python_stage = "تحلیل Python اجرا شد"
         generic = getattr(analysis, "generic", None)
         if generic is not None:
@@ -325,7 +329,7 @@ class ResultsView(Card):
         row.addStretch(1)
         column.addLayout(row)
         detail = QLabel(
-            f"{python_stage} • پایان: {finished}\n"
+            f"{python_stage} • مدت استنتاج: {duration_text} • پایان: {finished}\n"
             "متن مدل فقط تفسیر است؛ همه ارقام از Python است. محتوای زنجیره استدلال نمایش داده نمی‌شود."
         )
         detail.setObjectName("Caption")
