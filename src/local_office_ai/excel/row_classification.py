@@ -99,6 +99,54 @@ def _text(raw: Any) -> str:
     return normalize_text(normalize_digits(str(raw))).strip()
 
 
+_SUMMARY_START_WORDS = (
+    "جمع", "کل", "مجموع", "total", "sum", "subtotal", "grand total",
+    "اختلاف", "تفاوت", "تغییر", "difference", "change",
+    "درصد", "%", "٪", "سهم", "نسبت", "ratio", "percent",
+)
+_SUMMARY_NEGATIVE = ("آوری", "بندی", "آور", "کردن")
+
+
+def structural_summary_role(text: object, *, allow_note: bool = False) -> str | None:
+    """A summary label that starts with a structural word, not a data description.
+
+    ``summary_label_role`` is intentionally broad; scanning every text cell with it
+    would turn a description such as «توضیح: جمع هزینه» into a total.  This stricter
+    helper requires the label to start with a total/percentage word and rejects
+    ordinary words such as «جمع‌آوری» and «جمع‌بندی».
+    """
+    value = _text(text).lower().strip(" :.-")
+    if not value:
+        return None
+    if any(word in value for word in _SUMMARY_NEGATIVE):
+        return None
+    role = summary_label_role(value)
+    if role is None or (role == "note" and not allow_note):
+        return None
+    if not value.startswith(_SUMMARY_START_WORDS):
+        return None
+    return role
+
+
+def row_summary_label(
+    grid: SheetGrid, row: int, first_col: int, last_col: int
+) -> tuple[str | None, str]:
+    """Find a structural summary label in the row's leading text cells.
+
+    A zone subtotal may put the zone name in the first column and «جمع» in the
+    second.  Looking only at the leftmost text cell would miss it and the subtotal
+    would be summed again by a group aggregation.
+    """
+    for col in range(first_col, min(last_col, first_col + 5) + 1):
+        cell = grid.get(row, col)
+        if cell is None or cell.is_empty or not isinstance(cell.value, str):
+            continue
+        role = structural_summary_role(cell.value)
+        if role is not None:
+            return role, _text(cell.value)
+    return None, ""
+
+
 def row_label(grid: SheetGrid, row: int, first_col: int, last_col: int) -> str:
     """The leftmost text cell in a row, skipping numbers and errors."""
     for col in range(first_col, min(last_col, first_col + 5) + 1):
@@ -215,8 +263,9 @@ def _classify_data_row(
     *,
     measure_columns: list[ColumnProfile],
     temporal_columns: list[ColumnProfile],
+    extra_summary_role: str | None = None,
 ) -> str:
-    summary = summary_label_role(label)
+    summary = summary_label_role(label) or extra_summary_role
     if summary in {"subtotal", "total"}:
         return ROW_SUBTOTAL
     if summary == "difference":
@@ -243,8 +292,15 @@ def _classify_data_row(
     return ROW_DATA_MISSING
 
 
-def _classify_summary_row(grid: SheetGrid, row: int, label: str, table: TableCandidate) -> str:
-    summary = summary_label_role(label)
+def _classify_summary_row(
+    grid: SheetGrid,
+    row: int,
+    label: str,
+    table: TableCandidate,
+    *,
+    extra_summary_role: str | None = None,
+) -> str:
+    summary = summary_label_role(label) or extra_summary_role
     if summary:
         return summary
     if row_has_numeric(grid, row, table.columns):
@@ -271,6 +327,9 @@ def classify_block_rows(
     records: list[RowRole] = []
     for row in range(start, end + 1):
         label = row_label(grid, row, table.first_col, table.last_col)
+        extra_summary, _summary_text = row_summary_label(
+            grid, row, table.first_col, table.last_col
+        )
         has_numbers = row_has_numeric(grid, row, table.columns)
         if grid.row_non_empty_count(row, table.first_col, table.last_col) == 0:
             role = ROW_BLANK
@@ -286,9 +345,12 @@ def classify_block_rows(
                 label,
                 measure_columns=measure_columns,
                 temporal_columns=temporal_columns,
+                extra_summary_role=extra_summary,
             )
         else:
-            role = _classify_summary_row(grid, row, label, table)
+            role = _classify_summary_row(
+                grid, row, label, table, extra_summary_role=extra_summary
+            )
         records.append(
             RowRole(row=row, role=role, label=label, has_numbers=has_numbers)
         )

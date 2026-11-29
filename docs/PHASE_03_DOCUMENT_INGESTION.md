@@ -72,7 +72,22 @@ Identifier protection was tightened:
 - Percentage columns keep values and mean/median but report no arithmetic sum.
 
 `FinancialCalculator.summarize_table` also skips declared subtotal/total rows, summary
-labels and percentage columns.
+labels and percentage columns. The group aggregation uses the same structural set, so a
+zone subtotal is never added to its own components. A summary label may also sit in a
+secondary column (zone name in column A, «جمع» in column B); the whole leading row is
+checked, not only the leftmost label. Percentage, temporal and identifier columns are
+never chosen as the group measure.
+
+### Print layout, formulas and normalized rows
+
+- `SheetMeta` records `print_area`, `print_titles`, `row_page_breaks` and
+  `column_page_breaks`, so a multi-page printed table keeps its print evidence.
+- Repeated page headers still become separate blocks with their own boundaries.
+- Formula cells keep the formula text and, when the workbook has a cached value, the
+  calculated value too. A formula without a cached value is a warning, never zero.
+- `max_normalized_rows` (default 20 000) replaced the old 500-row cap for the
+  standardized-row view. Structural rows (subtotal, total, percentage, note, footer)
+  are excluded and every row carries its `row_role`.
 
 ### Units
 
@@ -112,9 +127,10 @@ and tables keep their real sequence. It records heading style names, header/foot
 variants per section, footnote text from `word/footnotes.xml`, and date tokens.
 
 Merged cells: `python-docx` returns the same underlying `w:tc` for every grid column a
-horizontal merge covers. `_docx_table_rows` emits each unique cell once and records the
-duplicate positions as merged-cell evidence, so a merged header is not repeated three
-times in the extracted headers.
+horizontal merge covers and for every row a vertical merge covers. `_docx_table_rows`
+identifies the cell by its XML path (not the unstable Python object id), emits each
+unique cell once and records horizontal/vertical merge evidence. A merged header or a
+vertically merged region is therefore not repeated in every grid position.
 
 ### PDF
 
@@ -129,13 +145,17 @@ Each page is classified from real evidence:
 OCR runs only for pages without a text layer. The report records page number, kind,
 text characters, table count, image count, image area ratio, image quality, OCR usage,
 OCR confidence, unreadable flag and per-page warnings. A page that cannot be read is
-recorded as unreadable; no value is fabricated.
+recorded as unreadable; no value is fabricated. A page with both a text layer and an
+image is `mixed_pdf` and is never sent through OCR. Text tables are extracted with
+`pdfplumber` and keep their page number.
 
 ### PowerPoint
 
 The reader records slide text, titles, tables, speaker notes and charts in slide order.
 Chart categories and series values are copied from the embedded chart, never
-recomputed. Notes and titles are part of the body sequence.
+recomputed. Notes and titles are part of the body sequence. When the chart package has
+an embedded workbook relationship, its target and `data_link_status=embedded_workbook`
+are recorded; otherwise the status is `cached_series_only`.
 
 ## 5. Reports in the delivered workbook
 
@@ -159,27 +179,31 @@ a synthetic, anonymized workbook with the same structural shape:
 - 25 columns;
 - merged parent headers (`مشخصات`, `فوتی`, `جرحی`, `خسارتی`, `سایر شاخص‌ها`);
 - passage names and two geographic zones;
+- explicit accident/casualty columns, including a bare ambiguous `فوتی` column;
 - zone subtotals and a grand total;
-- a note row;
-- an ambiguous bare `فوتی` column.
+- a note row.
 
 The test verifies:
 
 - one 25-column table with header rows `[2, 3]`;
 - two subtotal rows and one grand-total row;
 - data-row sum of `فوتی | راننده` is 4, not 11 (zone totals are not added again);
-- accident semantics detects `fatality_count`, `injury_count` and
-  `damage_accident_count`;
+- accident semantics detects `fatality_count`, `injury_count`,
+  `damage_accident_count`, `fatal_accident_count` and `injury_accident_count`;
+- two zones and all passage names are recorded (`geographic_scope_identified`);
+- zone subtotal rows are recorded as excluded (`zone_subtotal_rows_excluded`);
 - the bare severity label is reported as ambiguous;
 - missing required accident statistics are named;
-- the extraction report contains header, data, subtotal and total records.
+- the extraction report contains header, data, subtotal and total records;
+- a second accident test puts two stacked sections in one sheet and checks that both
+  tables, both zones and all four passages are found.
 
 This is structural verification of the engine, **not** independent verification of the
 owner's real file.
 
 ## 7. Tests
 
-New file: `tests/test_phase03_extraction.py` (24 tests). It covers:
+New file: `tests/test_phase03_extraction.py` (37 tests). It covers:
 
 1. Simple Excel with a 20/30/45-row introduction.
 2. Multi-sheet Excel, including a hidden sheet, hidden row and hidden column.
@@ -199,13 +223,27 @@ New file: `tests/test_phase03_extraction.py` (24 tests). It covers:
 16. Duplicate rows.
 17. Mixed report extraction/incomplete sheets.
 18. An 826-row × 25-column workbook with a 50 000-cell-per-block cap, verifying that
-    every cell is traceable and the grand total is not counted twice.
+    every cell is traceable, all 826 normalized rows keep `row_role=data`, and the
+    grand total is not counted twice.
+19. Cached formula value next to the preserved formula text.
+20. Print area, print titles and row page breaks.
+21. Temporal key column is never averaged.
+22. Secondary-column subtotal label is excluded from totals and group sums.
+23. Arabic-Indic digits and Arabic percent sign.
+24. Text inside a numeric measure is a warning, not a silent missing value.
+25. Mixed PDF text+image without OCR; text PDF table with page number.
+26. Word vertical merged cell is not repeated.
+27. Identifier-only row keeps `IDENTIFIER` role.
+28. Accident multi-section workbook; zones/passages and explicit indicators.
+29. A workbook with no detectable table is an extraction `FAIL`, never a successful
+    empty extraction; a blank PDF is also `FAIL`, while a readable incomplete CSV only
+    warns.
 
 Run in this sandbox:
 
 ```text
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
--> 451 passed, 3 skipped, 36 deselected
+-> 464 passed, 3 skipped, 36 deselected
 ```
 
 The 36 deselected tests require the non-public reference workbook and are not counted as
@@ -220,13 +258,14 @@ successes. They were not enabled because the private file is absent.
   unreadable instead of guessed.
 - Word placeholders inside hyperlinks, text boxes, footnotes and comments are outside the
   table/paragraph replacement pass (unchanged from earlier stages).
-- PowerPoint chart extraction records the embedded series; it does not follow external
-  workbook links.
+- PowerPoint chart extraction records the embedded workbook relationship when present
+  and always records the cached series; it does not follow external workbook links.
 - The header-window doubling is adaptive but still bounded by the content region. A table
   separated from its title by a large blank gap becomes a separate region by design.
 - Duplicate rows are reported, never removed.
 - A formula-only total without a cached value has no computed value; the formula text is
-  preserved and the value is marked missing.
+  preserved and the value is marked missing. Word/PowerPoint/PDF table sizes are still
+  capped by `max_rows_per_table`, but the cap is reported and never silent.
 
 ## 9. Owner acceptance command
 

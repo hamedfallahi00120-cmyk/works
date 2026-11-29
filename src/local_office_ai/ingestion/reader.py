@@ -685,12 +685,26 @@ def _pptx_chart_record(chart: Any, slide_number: int) -> dict[str, Any] | None:
         series = []
     if not series and not categories:
         return None
+    embedded_workbook = ""
+    relationship_id = ""
+    try:
+        for rel_id, relationship in getattr(getattr(chart, "part", None), "rels", {}).items():
+            target = str(getattr(relationship, "target_ref", "") or "")
+            if target.lower().endswith((".xlsx", ".xlsm")):
+                embedded_workbook = target
+                relationship_id = str(rel_id)
+                break
+    except Exception:  # noqa: BLE001 - optional package relationship
+        embedded_workbook = ""
     return {
         "slide": slide_number,
         "chart_type": chart_type,
         "categories": categories,
         "series": series,
         "source": "embedded_chart_workbook",
+        "embedded_workbook": embedded_workbook,
+        "relationship_id": relationship_id,
+        "data_link_status": "embedded_workbook" if embedded_workbook else "cached_series_only",
         "note": "مقادیر نمودار همان‌طور که در فایل ذخیره شده‌اند ثبت شده‌اند؛ محاسبه مجدد انجام نشد.",
     }
 
@@ -721,17 +735,26 @@ def _docx_table_rows(table: Any) -> tuple[list[list[str]], list[str]]:
     """
     rows: list[list[str]] = []
     merged: list[str] = []
+    seen_global: dict[str, tuple[int, int]] = {}
     for row_index, row in enumerate(table.rows, start=1):
-        seen: dict[int, int] = {}
+        seen: dict[str, int] = {}
         values: list[str] = []
         for column_index, cell in enumerate(row.cells, start=1):
-            identity = id(cell._tc)
+            identity = cell._tc.getroottree().getpath(cell._tc)
             if identity in seen:
                 merged.append(
-                    f"R{row_index}C{column_index} از R{row_index}C{seen[identity]} ادغام شده است"
+                    f"R{row_index}C{column_index} از R{row_index}C{seen[identity]} ادغام افقی شده است"
                 )
                 continue
             seen[identity] = column_index
+            if identity in seen_global:
+                origin_row, origin_col = seen_global[identity]
+                merged.append(
+                    f"R{row_index}C{column_index} از R{origin_row}C{origin_col} ادغام عمودی شده است"
+                )
+                values.append("")
+                continue
+            seen_global[identity] = (row_index, column_index)
             values.append(cell.text.strip())
         rows.append(values)
     return rows, merged

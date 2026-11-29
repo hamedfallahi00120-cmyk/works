@@ -357,13 +357,35 @@ class DataExtractor:
         self,
         grid: SheetGrid,
         table: TableCandidate,
-        limit: int = 500,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         """Raw + standardized value for every cell of the primary table."""
+        if limit is None:
+            limit = int(getattr(self.settings, "max_normalized_rows", 20_000) or 20_000)
+        limit = max(1, limit)
         rows: list[dict[str, Any]] = []
-        subtotal_rows = set(table.subtotal_rows)
+        from local_office_ai.excel.row_classification import (
+            ROW_FOOTER,
+            ROW_NOTE,
+            SUMMARY_ROLES,
+            classify_block_rows,
+        )
+
+        roles = classify_block_rows(
+            grid,
+            table,
+            list(table.header_rows or [table.header_row]),
+            block_end_row=table.block_end_row or table.last_data_row,
+        )
+        role_by_row = {item.row: item.role for item in roles}
+        structural_rows = {
+            item.row
+            for item in roles
+            if item.role in SUMMARY_ROLES or item.role in {ROW_NOTE, ROW_FOOTER}
+        }
+        structural_rows.update(table.subtotal_rows)
         for row in range(table.first_data_row, min(table.last_data_row, table.first_data_row + limit - 1) + 1):
-            if row in subtotal_rows:
+            if row in structural_rows:
                 continue
             cells: list[dict[str, Any]] = []
             for column in table.columns:
@@ -386,6 +408,7 @@ class DataExtractor:
                     "sheet": grid.sheet_name,
                     "row": row,
                     "source_row": f"{grid.sheet_name}!{get_column_letter(table.first_col)}{row}",
+                    "row_role": role_by_row.get(row, "data"),
                     "cells": cells,
                 }
             )

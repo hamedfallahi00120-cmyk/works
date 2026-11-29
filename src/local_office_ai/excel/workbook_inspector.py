@@ -101,6 +101,14 @@ def inspect_sheet(
                         error_cells.append(cell.coordinate)
 
     merged = len(list(values_ws.merged_cells.ranges))
+    print_area = str(getattr(values_ws, "print_area", "") or "")
+    print_titles = str(getattr(values_ws, "print_title_rows", "") or "")
+    row_page_breaks = len(
+        list(getattr(getattr(values_ws, "row_breaks", None), "brk", []) or [])
+    )
+    column_page_breaks = len(
+        list(getattr(getattr(values_ws, "col_breaks", None), "brk", []) or [])
+    )
     hidden_rows = _hidden_count(values_ws.row_dimensions, max(last_row, 1))
     hidden_cols = _hidden_count(values_ws.column_dimensions, max(last_col, 1))
     protected = bool(getattr(values_ws.protection, "sheet", False))
@@ -143,6 +151,10 @@ def inspect_sheet(
         protected=protected,
         formula_count=formula_count,
         error_cells=error_cells,
+        print_area=print_area,
+        print_titles=print_titles,
+        row_page_breaks=row_page_breaks,
+        column_page_breaks=column_page_breaks,
         suspicious=suspicious,
     )
 

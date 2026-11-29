@@ -211,7 +211,13 @@ def test_excel_multisheet_hidden_and_formula_are_extracted(settings, make_workbo
     report = build_excel_report(analysis, source_hash="test-hash")
     formula_records = [record for record in report.records if "SUM" in " ".join(record.notes)]
     assert formula_records, "formula should be recorded next to the extracted cell"
-    assert any(record.original_value == "۱٬۲۰۰" for record in report.records)
+    hidden_amount = [
+        record for record in report.records
+        if record.row_id == "R2" and record.column_id == "B"
+    ]
+    assert hidden_amount, "a hidden row/column cell must still be extracted"
+    assert hidden_amount[0].original_value == "۱٬۲۰۰"
+    assert hidden_amount[0].normalized_value == 1200
 
 
 # --------------------------------------------------------------------------- #
@@ -235,7 +241,8 @@ def _accident_workbook(path: Path) -> Path:
         "راننده", "سرنشین", "عابر",
         "تعداد", "مبلغ",
         "فوتی",
-        *[f"شاخص {index}" for index in range(1, 15)],
+        "تعداد تصادف فوتی", "تعداد تصادف جرحی", "تعداد افراد مجروح",
+        *[f"شاخص {index}" for index in range(4, 15)],
     ]
     assert len(headers) == 25
     for column, header in enumerate(headers, start=1):
@@ -287,8 +294,18 @@ def test_accident_five_month_workbook_is_structurally_extracted(settings, tmp_pa
     assert "fatality_count" in semantics.detected_kinds
     assert "injury_count" in semantics.detected_kinds
     assert "damage_accident_count" in semantics.detected_kinds
+    assert "fatal_accident_count" in semantics.detected_kinds
+    assert "injury_accident_count" in semantics.detected_kinds
     assert semantics.tables >= 1
 
+    assert semantics.zones == ["منطقه ۱", "منطقه ۲"]
+    assert "معبر الف" in semantics.passages and "معبر د" in semantics.passages
+    assert any(
+        finding.code == "geographic_scope_identified" for finding in semantics.findings
+    )
+    assert any(
+        finding.code == "zone_subtotal_rows_excluded" for finding in semantics.findings
+    )
     assert any(finding.code == "ambiguous_severity_label" for finding in semantics.findings)
     assert semantics.missing, "missing required casualty statistics must be named"
 
@@ -460,6 +477,8 @@ def test_pptx_extracts_text_table_chart_and_notes(settings, tmp_path: Path) -> N
     chart = document.charts[0]
     assert chart["categories"] == ["فروردین", "اردیبهشت"]
     assert [float(value) for value in chart["series"][0]["values"]] == [15.0, 20.0]
+    assert chart["data_link_status"] == "embedded_workbook"
+    assert chart["embedded_workbook"].lower().endswith(".xlsx")
     types = [item["type"] for item in document.block_sequence]
     assert "title" in types and "table" in types and "chart" in types and "notes" in types
     assert types.index("title") < types.index("chart")
@@ -495,6 +514,7 @@ def test_incomplete_data_is_recorded_not_invented(settings, tmp_path: Path) -> N
     empty_records = [record for record in report.records if record.data_type == "empty"]
     assert empty_records and all(record.normalized_value is None for record in empty_records)
     assert report.coverage < 1.0
+    assert not report.failed
 
 
 # --------------------------------------------------------------------------- #
@@ -654,6 +674,9 @@ def test_blank_pdf_page_is_unreadable_not_fabricated(settings, tmp_path: Path) -
     assert document.page_records[0]["unreadable"] is True
     assert document.text_blocks == []
     assert any("خوانا نبود" in warning for warning in document.warnings)
+    report = build_document_report(document)
+    assert report.failed
+    assert any(issue.kind == "no_table" for issue in report.issues)
 
 
 # --------------------------------------------------------------------------- #
@@ -720,3 +743,361 @@ def test_large_25_column_report_keeps_full_cell_traceability(settings, tmp_path:
     generic = {column.header: column for column in analysis.generic.columns}
     assert generic["شاخص 1"].total == total_first
     assert generic["شاخص 1"].count == 826
+    assert len(analysis.normalized_rows) == 826
+    assert all(row["row_role"] == "data" for row in analysis.normalized_rows)
+
+
+# --------------------------------------------------------------------------- #
+# Additional Phase 03 coverage: formulas, print layout, temporal keys,
+# secondary summary labels, Arabic digits, text-in-measure and mixed PDF.
+# --------------------------------------------------------------------------- #
+def _inject_cached_formula_value(path: Path, cell: str, formula: str, value: str) -> None:
+    """Add the cached value Excel would write next to a formula."""
+    target = "xl/worksheets/sheet1.xml"
+    with zipfile.ZipFile(path) as source:
+        members = [(info, source.read(info.filename)) for info in source.infolist()]
+    updated: list[tuple[zipfile.ZipInfo, bytes]] = []
+    replaced = False
+    for info, payload in members:
+        if info.filename == target:
+            text = payload.decode("utf-8")
+            old = f'<c r="{cell}"><f>{formula}</f><v></v></c>'
+            new = f'<c r="{cell}"><f>{formula}</f><v>{value}</v></c>'
+            assert old in text, text
+            payload = text.replace(old, new).encode("utf-8")
+            replaced = True
+        updated.append((info, payload))
+    assert replaced
+    temporary = path.with_suffix(".tmp.xlsx")
+    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+        for info, payload in updated:
+            archive.writestr(info, payload)
+    temporary.replace(path)
+
+
+def test_formula_text_and_cached_calculated_value_are_both_kept(
+    settings, make_workbook
+) -> None:
+    from decimal import Decimal
+
+    path = make_workbook(
+        "cached_formula.xlsx",
+        {
+            "داده": [
+                ["شاخص", "مبلغ"],
+                ["الف", 1000],
+                ["ب", 2000],
+                ["جمع", "=SUM(B2:B3)"],
+            ]
+        },
+    )
+    _inject_cached_formula_value(path, "B4", "SUM(B2:B3)", "3000")
+    analysis = _analyze(settings, path)
+    report = build_excel_report(analysis, source_hash="formula")
+    record = next(
+        item for item in report.records
+        if item.row_id == "R4" and item.column_id == "B"
+    )
+    assert "SUM(B2:B3)" in " ".join(record.notes)
+    assert Decimal(str(record.normalized_value)) == Decimal("3000")
+    assert record.original_value in (3000, "3000")
+
+
+def test_excel_print_area_page_breaks_and_print_titles_are_recorded(
+    settings, make_workbook
+) -> None:
+    from openpyxl.worksheet.pagebreak import Break
+
+    def post(workbook) -> None:
+        sheet = workbook["داده"]
+        sheet.print_area = "A1:B32"
+        sheet.print_title_rows = "1:1"
+        sheet.row_breaks.append(Break(id=16))
+
+    path = make_workbook(
+        "print_layout.xlsx",
+        {
+            "داده": [["شاخص", "تعداد"]]
+            + [[f"ردیف {index}", index] for index in range(1, 31)]
+        },
+        post,
+    )
+    analysis = _analyze(settings, path)
+    meta = next(sheet for sheet in analysis.meta.sheets if sheet.title == "داده")
+    assert "$A$1:$B$32" in meta.print_area
+    assert "$1:$1" in meta.print_titles
+    assert meta.row_page_breaks == 1
+    assert meta.column_page_breaks == 0
+    assert analysis.primary_table is not None
+    assert analysis.primary_table.row_count == 30
+
+
+def test_temporal_key_column_is_never_averaged(settings, make_workbook) -> None:
+    path = make_workbook(
+        "years.xlsx",
+        {
+            "داده": [
+                ["سال", "تعداد"],
+                [1403, 10],
+                [1404, 20],
+                [1405, 30],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    generic = {column.header: column for column in analysis.generic.columns}
+    assert generic["سال"].is_temporal_key is True
+    assert generic["سال"].total is None
+    assert generic["سال"].mean is None
+    assert generic["تعداد"].mean == 20
+
+
+def test_group_sum_ignores_subtotal_with_label_in_secondary_column(
+    settings, make_workbook
+) -> None:
+    path = make_workbook(
+        "secondary_subtotal.xlsx",
+        {
+            "داده": [
+                ["منطقه", "شرح", "مبلغ"],
+                ["منطقه ۱", "الف", 100],
+                ["منطقه ۱", "ب", 200],
+                ["منطقه ۱", "جمع", 300],
+                ["منطقه ۲", "ج", 400],
+                ["منطقه ۲", "د", 100],
+                ["جمع کل", None, 800],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    generic = {column.header: column for column in analysis.generic.columns}
+    assert generic["مبلغ"].total == 800
+    assert generic["مبلغ"].count == 4
+    group_sums = {
+        item.label: item.value for item in analysis.calculations
+        if item.name.startswith("group_sum::")
+    }
+    assert group_sums["جمع مبلغ برای «منطقه ۱»"] == 300
+    assert group_sums["جمع مبلغ برای «منطقه ۲»"] == 500
+
+
+def test_arabic_indic_digits_and_percent_are_normalized(settings, make_workbook) -> None:
+    from decimal import Decimal
+
+    path = make_workbook(
+        "arabic_digits.xlsx",
+        {
+            "داده": [
+                ["شاخص", "تعداد", "درصد"],
+                ["الف", "١٢٣", "٥٠٪"],
+                ["ب", "٢٤٦", "٥٠٪"],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    generic = {column.header: column for column in analysis.generic.columns}
+    assert generic["تعداد"].total == 369
+    report = build_excel_report(analysis, source_hash="arabic")
+    percent_records = [
+        record for record in report.records
+        if record.header == "درصد" and record.row_id != "header"
+    ]
+    assert percent_records[0].normalized_value == Decimal("0.5")
+    assert not any(
+        finding.code == "invalid_numeric" and finding.status.value == "FAIL"
+        for finding in analysis.quality.findings
+    )
+
+
+def test_text_inside_a_numeric_measure_is_flagged_not_silently_missing(
+    settings, tmp_path: Path
+) -> None:
+    source = tmp_path / "text_in_measure.csv"
+    source.write_text("شاخص,تعداد\nالف,abc\nب,۱۲\n", encoding="utf-8-sig")
+    document = DocumentReader(settings).read(source)
+    report = build_document_report(document)
+    record = next(
+        item for item in report.records
+        if item.header == "تعداد" and item.row_id == "R1"
+    )
+    assert record.data_type == "text"
+    assert record.normalized_value == "abc"
+    assert record.validation_status == "WARNING"
+    assert any(issue.kind == "normalization_warning" for issue in report.issues)
+
+
+def test_mixed_pdf_records_text_and_image_without_running_ocr(
+    settings, tmp_path: Path, monkeypatch
+) -> None:
+    pytest.importorskip("pdfplumber")
+    pytest.importorskip("PIL")
+    pytest.importorskip("reportlab.pdfgen.canvas")
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    image_path = tmp_path / "part.png"
+    Image.new("RGB", (300, 300), "white").save(image_path)
+    path = tmp_path / "mixed.pdf"
+    pdf = canvas.Canvas(str(path))
+    pdf.drawString(72, 750, "Administrative report with an embedded image 1405")
+    pdf.drawImage(ImageReader(str(image_path)), 72, 400, width=250, height=250)
+    pdf.save()
+
+    reader = DocumentReader(settings)
+
+    def fail_ocr(image):
+        raise AssertionError("a text layer means OCR is not needed")
+
+    monkeypatch.setattr(reader, "_ocr_pil_image", fail_ocr)
+    document = reader.read(path)
+    assert document.classification == "mixed_pdf"
+    assert document.page_records[0]["kind"] == "mixed"
+    assert document.page_records[0]["ocr_used"] is False
+    assert document.page_records[0]["image_quality"] in {"low", "high"}
+    assert "Administrative report" in document.compact_text()
+
+
+def test_text_pdf_tables_are_extracted_with_page_number(settings, tmp_path: Path) -> None:
+    pytest.importorskip("pdfplumber")
+    pytest.importorskip("reportlab")
+    from reportlab.lib import colors
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+
+    path = tmp_path / "table.pdf"
+    document_builder = SimpleDocTemplate(str(path))
+    table = Table(
+        [["Indicator", "Count"], ["A", "10"], ["B", "20"]],
+        colWidths=[120, 80],
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+            ]
+        )
+    )
+    document_builder.build([table])
+    document = DocumentReader(settings).read(path)
+    assert document.tables
+    assert document.tables[0].headers == ["Indicator", "Count"]
+    assert document.tables[0].rows[1] == ["B", "20"]
+    assert any(item["type"] == "table" and item["page"] == 1 for item in document.block_sequence)
+
+
+def test_accident_multiple_sections_are_all_detected_and_scoped(
+    settings, make_workbook
+) -> None:
+    path = make_workbook(
+        "accident_sections.xlsx",
+        {
+            "معابر": [
+                ["گزارش تصادفات - بخش اول"],
+                ["منطقه", "معبر", "فوتی", "جرحی", "خسارتی"],
+                ["منطقه ۱", "معبر الف", 1, 2, 3],
+                ["منطقه ۱", "معبر ب", 0, 1, 1],
+                ["جمع منطقه ۱", None, 1, 3, 4],
+                [None, None, None, None, None],
+                ["گزارش تصادفات - بخش دوم"],
+                ["منطقه", "معبر", "فوتی", "جرحی", "خسارتی"],
+                ["منطقه ۲", "معبر ج", 2, 1, 0],
+                ["منطقه ۲", "معبر د", 1, 0, 2],
+                ["جمع منطقه ۲", None, 3, 1, 2],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    assert len(analysis.tables) == 2
+    assert all(len(table.columns) == 5 for table in analysis.tables)
+    semantics = build_accident_semantics(analysis, source=path.name)
+    assert semantics.tables == 2
+    assert semantics.zones == ["منطقه ۱", "منطقه ۲"]
+    assert {"معبر الف", "معبر ب", "معبر ج", "معبر د"} <= set(semantics.passages)
+    assert any(
+        finding.code == "zone_subtotal_rows_excluded" for finding in semantics.findings
+    )
+
+
+def test_word_vertical_merged_cell_text_is_not_repeated(settings, tmp_path: Path) -> None:
+    docx = pytest.importorskip("docx")
+    path = tmp_path / "vertical_merge.docx"
+    document = docx.Document()
+    table = document.add_table(rows=3, cols=2)
+    table.cell(0, 0).merge(table.cell(1, 0))
+    table.cell(0, 0).text = "منطقه"
+    table.cell(0, 1).text = "تعداد"
+    table.cell(1, 1).text = "۱۰"
+    table.cell(2, 0).text = "ب"
+    table.cell(2, 1).text = "۲۰"
+    document.save(path)
+
+    word = DocumentReader(settings).read(path)
+    assert word.tables
+    table_document = word.tables[0]
+    flattened = list(table_document.headers) + [
+        cell for row in table_document.rows for cell in row
+    ]
+    assert flattened.count("منطقه") == 1
+    assert flattened.count("تعداد") == 1
+    assert any("ادغام عمودی" in item for item in table_document.merged_cells)
+
+
+def test_identifier_only_row_gets_identifier_role(settings, make_workbook) -> None:
+    path = make_workbook(
+        "identifier_row.xlsx",
+        {
+            "داده": [
+                ["پلاک", "مبلغ"],
+                [1234567890, 100],
+                [1234567891, None],
+                ["جمع", 100],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    roles = _roles(analysis)
+    assert roles[3] == RowRole.IDENTIFIER.value
+    assert roles[2] == RowRole.DATA.value
+
+
+def test_excel_text_inside_measure_column_is_flagged(settings, make_workbook) -> None:
+    path = make_workbook(
+        "excel_text_measure.xlsx",
+        {
+            "داده": [
+                ["شاخص", "تعداد", "مبلغ"],
+                ["الف", 10, 100],
+                ["ب", "abc", 200],
+                ["ج", 30, 300],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    report = build_excel_report(analysis, source_hash="text-measure")
+    record = next(
+        item for item in report.records
+        if item.row_id == "R3" and item.column_id == "B"
+    )
+    assert record.data_type == "text"
+    assert record.normalized_value == "abc"
+    assert record.validation_status == "WARNING"
+    assert any(issue.kind == "normalization_warning" for issue in report.issues)
+    assert any(
+        finding.code == "unexpected_text" and finding.status.value != "PASS"
+        for finding in analysis.quality.findings
+    )
+
+
+def test_excel_without_a_detectable_table_is_an_extraction_failure(
+    settings, make_workbook
+) -> None:
+    path = make_workbook(
+        "no_table.xlsx",
+        {"توضیحات": [["این برگه فقط یک یادداشت است."]]},
+    )
+    analysis = _analyze(settings, path)
+    assert not analysis.tables
+    report = build_excel_report(analysis, source_hash="no-table")
+    assert report.failed
+    assert any(issue.kind == "no_table" for issue in report.issues)

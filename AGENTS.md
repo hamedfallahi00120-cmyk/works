@@ -627,6 +627,9 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   `STRUCTURAL_ROLES` (header/subtotal/total/note/percentage/empty) never enter a sum,
   mean or group aggregate. A row whose numeric cells all belong to identifier columns is
   `IDENTIFIER`, never a measure.
+- `SheetMeta` also records `print_area`, `print_titles`, `row_page_breaks` and
+  `column_page_breaks`; `max_normalized_rows` (20 000) bounds the standardized-row view
+  without dropping structural rows from traceability.
 - `excel/units.py` reads units and scale words from the header only (`تومان`, `ریال`,
   `نفر`, `مورد`, `دستگاه`, `درصد`, `هزار/میلیون/میلیارد/همت`, English aliases). A
   percentage column keeps its mean but reports no arithmetic sum.
@@ -642,18 +645,23 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   validation status. Raw is never replaced by normalized. `ExtractionReport` adds
   coverage, duplicate rows, issues and JSON/Markdown writers. A no-table document is a
   warning when text/charts exist and a failure when nothing was extracted.
-- `ingestion/reader.py` extracts Word body order, headings, tables, merged cells
-  (deduplicated `w:tc`), headers/footers, footnotes and dates; PDF page classification
-  (`text`, `mixed`, `scanned`, `image`, `empty`), OCR fallback only when no text layer,
-  page numbers, image quality, OCR confidence and unreadable pages; PowerPoint text,
-  tables, charts, notes and slide order.
+- `ingestion/reader.py` extracts Word body order, headings, tables, horizontal and
+  vertical merged cells (deduplicated by stable XML path, not object id),
+  headers/footers, footnotes and dates; PDF page classification (`text`, `mixed`,
+  `scanned`, `image`, `empty`), OCR fallback only when no text layer, page numbers,
+  image quality, OCR confidence, unreadable pages and text tables; PowerPoint text,
+  tables, charts, notes, slide order and the embedded chart-workbook relationship.
 - Mixed-document reports add `گزارش استخراج` and `خطاها و داده ناقص`. Single-workbook
   runs attach `AnalysisResult.extraction_report` and write
   `<stem>_<hash>_extraction_report.json/.md` to `data/processed/`.
-- `tests/test_phase03_extraction.py` (24 tests) covers adaptive headers, merged headers,
+- `tests/test_phase03_extraction.py` (37 tests) covers adaptive headers, merged headers,
   row roles, hidden sheets/rows/columns, repeated headers, blank cells, a synthetic
-  25-column five-month accident workbook with zone subtotals, Word/PDF/PPTX extraction,
-  broken documents, incomplete CSV, units/percentages, duplicate rows and report files.
+  25-column five-month accident workbook with two zones, passage names, explicit
+  accident/casualty indicators and zone subtotals, an accident workbook with two stacked
+  sections, Word/PDF/PPTX extraction (including vertical merges, mixed PDF pages and PDF
+  tables), broken documents, incomplete CSV, units/percentages, cached formulas, print
+  areas/page breaks, Arabic digits, temporal-key protection, secondary-column subtotals,
+  text-in-measure warnings, identifier-only rows, duplicate rows and report files.
 - Real accident/workbook acceptance is owner-side. See
   `docs/PHASE_03_DOCUMENT_INGESTION.md` for the exact scope, limits and commands.
 

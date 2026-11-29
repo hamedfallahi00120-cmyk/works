@@ -70,6 +70,7 @@ class Settings:
     # Phase-03 traceability: 826 rows x 25 columns is ~20 650 cells in one
     # block, so the old 4 000-cell cap silently dropped most of a real report.
     extraction_max_cells_per_block: int = 50_000
+    max_normalized_rows: int = 20_000
     max_frequency_values: int = 40
     max_outliers: int = 120
     header_scan_rows: int = 25

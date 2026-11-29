@@ -322,6 +322,19 @@ def _identifier_header(header: str) -> bool:
     )
 
 
+def _numeric_header(header: str) -> bool:
+    lowered = str(header or "").casefold()
+    if not lowered or _identifier_header(lowered):
+        return False
+    return any(
+        word in lowered
+        for word in (
+            "تعداد", "عدد", "مبلغ", "مقدار", "درصد", "امتیاز", "نفر", "مورد",
+            "count", "number", "amount", "value", "total", "sum", "percent", "score",
+        )
+    )
+
+
 def _record_cell(
     *,
     source_file: str,
@@ -338,6 +351,7 @@ def _record_cell(
     unit: UnitInfo,
     extraction_method: str,
     confidence: float,
+    expected_numeric: bool = False,
 ) -> ExtractionRecord:
     if original is None or (isinstance(original, str) and not original.strip()):
         return ExtractionRecord(
@@ -351,6 +365,11 @@ def _record_cell(
     notes: list[str] = list(parsed.warnings)
     if parsed.kind is ValueKind.ERROR:
         status = ValidationStatus.FAIL.value
+    elif parsed.kind is ValueKind.TEXT and expected_numeric:
+        status = ValidationStatus.WARNING.value
+        notes.append(
+            "مقدار متنی در ستون عددی ثبت شد؛ به Missing یا صفر تبدیل نشد و نیاز به بررسی دارد."
+        )
     elif parsed.value is None:
         status = ValidationStatus.WARNING.value
     return ExtractionRecord(
@@ -464,6 +483,11 @@ def build_document_report(
                     unit=unit,
                     extraction_method="document_table_reader",
                     confidence=0.9,
+                    expected_numeric=(
+                        unit.unit != ""
+                        or unit.is_percentage
+                        or _numeric_header(header)
+                    ),
                 )
                 report.records.append(record)
                 if record.data_type == ValueKind.EMPTY.value:
@@ -649,6 +673,9 @@ def build_excel_report(
                     unit=unit,
                     extraction_method=method,
                     confidence=column.role_confidence,
+                    expected_numeric=(
+                        column.semantic_role in {"numeric_measure", "measure", "calculated"}
+                    ),
                 )
                 if cell.formula:
                     record.notes.append(f"فرمول: {cell.formula}")
@@ -662,6 +689,20 @@ def build_excel_report(
                     row_values.setdefault(cell.row, []).append(record.normalized_value)
                 if record.validation_status == ValidationStatus.FAIL.value:
                     invalid += 1
+                if (
+                    record.validation_status == ValidationStatus.WARNING.value
+                    and record.notes
+                    and record.data_type != ValueKind.EMPTY.value
+                    and len(report.issues) < 5000
+                ):
+                    report.issues.append(
+                        ExtractionIssue(
+                            report.source_file, block.sheet, table_id,
+                            "normalization_warning", record.notes[0],
+                            ValidationStatus.WARNING.value,
+                            record.row_id, record.column_id,
+                        )
+                    )
             for row, values in row_values.items():
                 if len(values) < 2:
                     continue

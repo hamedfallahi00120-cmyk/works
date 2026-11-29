@@ -458,6 +458,10 @@ class SheetMeta:
     formula_count: int = 0
     error_cells: list[str] = field(default_factory=list)
     table_count: int = 0
+    print_area: str = ""
+    print_titles: str = ""
+    row_page_breaks: int = 0
+    column_page_breaks: int = 0
     suspicious: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -475,6 +479,10 @@ class SheetMeta:
             "formula_count": self.formula_count,
             "error_cells": list(self.error_cells),
             "table_count": self.table_count,
+            "print_area": self.print_area,
+            "print_titles": self.print_titles,
+            "row_page_breaks": self.row_page_breaks,
+            "column_page_breaks": self.column_page_breaks,
             "suspicious": list(self.suspicious),
         }
 
