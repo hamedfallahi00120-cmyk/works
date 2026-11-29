@@ -235,6 +235,13 @@ def test_multi_source_word_is_pattern_not_data(settings, tmp_path: Path) -> None
     document.add_heading("الگوی گزارش تصادفات و تخلفات", level=1)
     document.add_paragraph("این سند فقط ساختار گزارش قبلی است و آمار جاری ندارد.")
     document.add_paragraph("سال 1402 و رقم نمونه 2500 در آن ذکر شده است.")
+    table = document.add_table(rows=3, cols=2)
+    table.cell(0, 0).text = "شاخص"
+    table.cell(0, 1).text = "مقدار"
+    table.cell(1, 0).text = "تعداد تصادفات"
+    table.cell(1, 1).text = "2500"
+    table.cell(2, 0).text = "سال"
+    table.cell(2, 1).text = "1402"
     document.save(word_path)
 
     analysis_a = _analysis(settings, accidents)
@@ -268,8 +275,11 @@ def test_multi_source_word_is_pattern_not_data(settings, tmp_path: Path) -> None
     assert roles["accidents.xlsx"] in {ROLE_PRIMARY, ROLE_SECONDARY}
     pattern = next(item for item in report.sources if item.name == "old-report.docx")
     assert pattern.is_report_pattern is True
+    assert pattern.has_tables is True
     assert pattern.metrics == []
     assert "منبع آمار جاری نیست" in " ".join(pattern.notes)
+    assert roles["accidents.xlsx"] != ROLE_PATTERN
+    assert roles["violations.xlsx"] != ROLE_PATTERN
     assert report.coverage_gaps or report.matches or report.comparisons
 
 
@@ -428,6 +438,21 @@ def test_folder_use_ai_on_really_invokes_the_analyzer(
     )
     assert any(call.get("request_id") == "REQ-04" for call in result.reasoning.model_calls)
     assert any(role.used for role in result.reasoning.qwen_roles)
+    roles = {role.role: role for role in result.reasoning.qwen_roles}
+    for expected in (
+        "understand_request",
+        "pattern_analysis",
+        "hypothesis_drafting",
+        "conflict_detection",
+        "professional_summary",
+    ):
+        assert roles[expected].used is True
+    qwen_claims = [
+        claim for claim in result.evidence.claims if claim.qwen_request_id == "REQ-04"
+    ]
+    assert qwen_claims
+    texts = [claim.claim_text for claim in qwen_claims]
+    assert len(texts) == len(set(texts)), "the model narrative was admitted twice"
 
 
 def test_reasoning_separates_every_output_type(settings, tmp_path: Path) -> None:
@@ -453,3 +478,251 @@ def test_reasoning_separates_every_output_type(settings, tmp_path: Path) -> None
         "recommendation",
         "unknown",
     }
+
+
+def test_shared_indicator_across_sources_is_compared_with_addresses(
+    settings, tmp_path: Path
+) -> None:
+    first = _annual_accidents(tmp_path / "first.xlsx", factor=1)
+    second = _annual_accidents(tmp_path / "second.xlsx", factor=2)
+    analysis_a = _analysis(settings, first)
+    analysis_b = _analysis(settings, second)
+    indicators = combine_indicator_periods(
+        [
+            build_indicator_periods(analysis_a, source="first.xlsx"),
+            build_indicator_periods(analysis_b, source="second.xlsx"),
+        ]
+    )
+    report = analyze_multi_source(
+        [("first.xlsx", analysis_a), ("second.xlsx", analysis_b)],
+        settings=settings,
+        indicator_periods=indicators,
+    )
+    shared = [
+        item
+        for item in report.comparisons
+        if item.kind == "shared_indicator" and item.indicator == "تعداد تصادفات"
+    ]
+    assert shared
+    assert {item.source_a for item in shared} == {"first.xlsx"}
+    assert {item.source_b for item in shared} == {"second.xlsx"}
+    assert any(
+        item.period_a == "1404" and item.value_a == Decimal("1000") and item.value_b == Decimal("2000")
+        for item in shared
+    )
+    conflict = next(item for item in report.conflicts if item.kind == "value_conflict")
+    assert len(conflict.addresses) == 2 and all(conflict.addresses)
+    evidence = EvidenceBuilder().from_multi_source(report)
+    claim = next(
+        item
+        for item in evidence.claims
+        if item.claim_type == FACT_CALCULATED and "first.xlsx ↔ second.xlsx" in item.source_file
+    )
+    assert len(claim.source_ids) == 2
+    assert {evidence.source(source_id).filename for source_id in claim.source_ids} == {
+        "first.xlsx",
+        "second.xlsx",
+    }
+
+
+def test_engine_surfaces_record_duplicates_and_grand_total_relation(
+    settings, tmp_path: Path
+) -> None:
+    records = _write(
+        tmp_path / "records.xlsx",
+        {
+            "پرونده‌ها": [
+                ["گزارش تیر 1403"],
+                [],
+                ["شعبه", "تعداد پرونده"],
+                ["الف", 10],
+                ["الف", 10],
+                ["ب", 20],
+            ]
+        },
+    )
+    totals = _write(
+        tmp_path / "totals.xlsx",
+        {
+            "جزئیات": [
+                ["گزارش تیر 1403"],
+                [],
+                ["شاخص", "تعداد"],
+                ["ناحیه شمال", 100],
+                ["ناحیه جنوب", 200],
+                ["جمع کل", 300],
+            ]
+        },
+    )
+    analyses = [("records.xlsx", _analysis(settings, records)), ("totals.xlsx", _analysis(settings, totals))]
+    control = DuplicateControlAnalyzer(settings).analyze_sources(analyses)
+    report = analyze_multi_source(analyses, settings=settings, duplicate_control=control)
+    assert any(item.kind == "record_identical" for item in report.duplicates)
+    assert any(
+        item["kind"] == "grand_total_of" and item["parent"] == "جمع کل"
+        for item in report.aggregation_relations
+    )
+    assert all(not item.safe_to_aggregate for item in report.duplicates)
+
+
+def test_engine_carries_configured_different_column_names_into_matches(
+    settings, tmp_path: Path
+) -> None:
+    settings.synonyms = {"دسته بزه": "نوع جرم"}
+    first = _write(
+        tmp_path / "first.xlsx",
+        {"گزارش": [["گزارش تیر 1403"], [], ["نوع جرم", "تعداد"], ["سرقت", 10], ["ضرب", 20]]},
+    )
+    second = _write(
+        tmp_path / "second.xlsx",
+        {"گزارش": [["گزارش تیر 1403"], [], ["دسته بزه", "تعداد"], ["سرقت", 12], ["ضرب", 22]]},
+    )
+    analysis_a = _analysis(settings, first)
+    analysis_b = _analysis(settings, second)
+    matching = match_across_sources(
+        settings, [("first.xlsx", analysis_a), ("second.xlsx", analysis_b)]
+    )
+    report = analyze_multi_source(
+        [("first.xlsx", analysis_a), ("second.xlsx", analysis_b)],
+        settings=settings,
+        matching=matching,
+    )
+    pairs = [
+        item
+        for item in report.matches
+        if {item.field_a, item.field_b} == {"نوع جرم", "دسته بزه"}
+        and item.source_a != item.source_b
+    ]
+    assert pairs, "configured synonym mapping did not reach the multi-source report"
+    assert pairs[0].decision == "matched"
+    assert pairs[0].comparable is True
+
+
+def test_missing_period_side_is_recorded_as_missing_not_zero(
+    settings, tmp_path: Path
+) -> None:
+    source = _write(
+        tmp_path / "missing.xlsx",
+        {
+            "شاخص": [
+                ["گزارش شاخص‌ها"],
+                [],
+                ["شاخص", "1404", "1405"],
+                ["تعداد پرونده", None, 50],
+                ["تعداد پرونده مختومه", 10, 20],
+            ]
+        },
+    )
+    analysis = _analysis(settings, source)
+    comparison = next(
+        item for item in analysis.indicator_periods.comparisons if item.indicator == "تعداد پرونده"
+    )
+    assert comparison.previous is None
+    assert comparison.current == Decimal("50")
+    assert comparison.percent is None
+    assert comparison.status == "previous_missing"
+    report = analyze_multi_source(
+        [("missing.xlsx", analysis)],
+        settings=settings,
+        indicator_periods=analysis.indicator_periods,
+    )
+    period_change = next(
+        item for item in report.comparisons if item.indicator == "تعداد پرونده"
+    )
+    assert period_change.kind == "period_change"
+    assert period_change.value_a is None
+    assert period_change.percent is None
+
+
+def test_document_domain_comes_from_word_evidence(settings, tmp_path: Path) -> None:
+    word_path = tmp_path / "pattern.docx"
+    document = Document()
+    document.add_heading("الگوی گزارش تصادفات", level=1)
+    document.add_paragraph("ساختار گزارش قبلی؛ داده جاری در این سند نیست.")
+    document.save(word_path)
+    extracted = DocumentReader(settings).read(word_path)
+    report = analyze_multi_source([], settings=settings, documents=[extracted])
+    source = report.sources[0]
+    assert source.is_report_pattern is True
+    assert source.domain == "accident"
+    assert source.domain_label == "تصادفات"
+
+
+def test_accident_and_violation_folder_report_is_grounded(
+    settings, tmp_path: Path
+) -> None:
+    accidents = _annual_accidents(tmp_path / "accidents.xlsx")
+    violations = _violations(tmp_path / "violations.xlsx")
+    word_path = tmp_path / "old.docx"
+    document = Document()
+    document.add_heading("الگوی گزارش تصادفات و تخلفات", level=1)
+    document.add_paragraph("این سند الگوی ساختار است و آمار جاری ندارد.")
+    document.save(word_path)
+    result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[accidents, violations, word_path],
+        request="وضعیت تصادفات و تخلفات، تفاوت‌ها و ارتباط احتمالی را تحلیل کن",
+        use_ai=False,
+        output=tmp_path / "out" / "accidents.docx",
+    )
+    assert result.status in {"completed", "completed_with_warnings"}
+    assert result.multi_source is not None
+    domains = {source.name: source.domain for source in result.multi_source.sources}
+    assert domains["accidents.xlsx"] == "accident"
+    assert domains["violations.xlsx"] == "violation"
+    assert domains["old.docx"] == "accident"
+    assert result.accident_semantics is not None and result.accident_semantics.tables
+    assert len(result.reasoning.recommendations) >= 10
+    assert all(
+        item.problem and item.evidence and item.analysis and item.action
+        and item.responsible_unit and item.success_metric
+        for item in result.reasoning.recommendations
+    )
+    assert any("علت‌ومعلول" in item for item in result.reasoning.limitations)
+    assert any(item.statement_type == "hypothesis" for item in result.reasoning.hypotheses)
+    assert any("هم‌بستگی" in item.text or "هم‌زمان" in item.text for item in result.reasoning.hypotheses)
+    from docx import Document as ReopenDocument
+
+    reopened = ReopenDocument(result.output_path)
+    text = "\n".join(paragraph.text for paragraph in reopened.paragraphs)
+    assert "پیشنهادهای مدیریتی" in text or "پیشنهاد" in text
+
+
+def test_domain_loan_isolation_from_accident_and_finance(
+    settings, tmp_path: Path
+) -> None:
+    loan = _write(
+        tmp_path / "loan.xlsx",
+        {
+            "وام": [
+                ["گزارش وام"],
+                [],
+                ["شعبه", "مبلغ وام", "قسط"],
+                ["الف", 1000, 100],
+                ["ب", 2000, 200],
+            ]
+        },
+    )
+    finance = _write(
+        tmp_path / "finance.xlsx",
+        {
+            "مالی": [
+                ["گزارش مالی"],
+                [],
+                ["شعبه", "هزینه"],
+                ["الف", 1000],
+                ["ب", 2000],
+            ]
+        },
+    )
+    accident = _annual_accidents(tmp_path / "accident.xlsx")
+    loan_domain = _analysis(settings, loan).domain
+    finance_domain = _analysis(settings, finance).domain
+    accident_domain = _analysis(settings, accident).domain
+    assert loan_domain.primary == "loan"
+    assert loan_domain.loan_allowed is True
+    assert finance_domain.primary == "finance"
+    assert finance_domain.loan_allowed is False
+    assert accident_domain.primary == "accident"
+    assert accident_domain.loan_allowed is False
+    assert "واژگان وام" in accident_domain.prompt_hint()

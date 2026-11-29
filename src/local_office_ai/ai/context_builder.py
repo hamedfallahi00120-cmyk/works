@@ -426,8 +426,15 @@ def _multi_source_facts(analysis: AnalysisResult) -> dict[str, Any] | None:
             {"source": getattr(item, "source", ""), "role": getattr(item, "label_fa", "")}
             for item in (getattr(report, "roles", None) or [])[:10]
         ],
+        "comparisons": [
+            item.to_dict() for item in (getattr(report, "comparisons", None) or [])[:20]
+        ],
         "conflicts": [item.to_dict() for item in (getattr(report, "conflicts", None) or [])[:10]],
         "coverage_gaps": [item.to_dict() for item in (getattr(report, "coverage_gaps", None) or [])[:10]],
+        "duplicates": [
+            item.to_dict() for item in (getattr(report, "duplicates", None) or [])[:10]
+        ],
+        "aggregation_relations": list(getattr(report, "aggregation_relations", None) or [])[:10],
         "matches": [
             {
                 "source_a": getattr(item, "source_a", ""),
@@ -949,8 +956,12 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
             "multi_source": (
                 {
                     "status": (facts.get("multi_source") or {}).get("status"),
+                    "sources": ((facts.get("multi_source") or {}).get("sources") or [])[:6],
+                    "roles": ((facts.get("multi_source") or {}).get("roles") or [])[:6],
+                    "comparisons": ((facts.get("multi_source") or {}).get("comparisons") or [])[:6],
                     "conflicts": ((facts.get("multi_source") or {}).get("conflicts") or [])[:4],
                     "coverage_gaps": ((facts.get("multi_source") or {}).get("coverage_gaps") or [])[:4],
+                    "duplicates": ((facts.get("multi_source") or {}).get("duplicates") or [])[:4],
                 }
                 if facts.get("multi_source")
                 else None

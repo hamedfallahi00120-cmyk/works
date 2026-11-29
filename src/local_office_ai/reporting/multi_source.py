@@ -478,15 +478,20 @@ def build_folder_content(
     evidence = getattr(result, "evidence", None)
     reasoning = getattr(result, "reasoning", None)
     if multi is not None:
+        roles = {
+            _text(getattr(item, "source", "")): _text(getattr(item, "label_fa", ""))
+            for item in (getattr(multi, "roles", []) or [])
+        }
         rows = []
         for source in list(getattr(multi, "sources", []) or [])[:20]:
+            source_name = _text(getattr(source, "name", ""))
             rows.append(
                 [
-                    _text(getattr(source, "name", "")),
+                    source_name,
                     _text(getattr(source, "domain_label", "")),
                     _text(len(getattr(source, "metrics", []) or [])),
                     "، ".join(list(getattr(source, "periods", []) or [])[:5]) or "—",
-                    _text(getattr(source, "role_label", "")),
+                    roles.get(source_name, "—"),
                 ]
             )
         sections.append(
@@ -529,15 +534,60 @@ def build_folder_content(
             tables.append(
                 ReportTable(
                     "شکاف پوشش شاخص‌ها",
-                    ["منبع", "شاخص‌های غایب"],
+                    ["منبع فاقد شاخص", "شاخص غایب", "منابع دارای شاخص"],
                     [
                         [
                             _text(getattr(item, "source", "")),
-                            "، ".join(getattr(item, "missing", []) or []) or "—",
+                            _text(getattr(item, "indicator", "")),
+                            "، ".join(getattr(item, "other_sources", []) or []) or "—",
                         ]
                         for item in list(getattr(multi, "coverage_gaps", []))[:30]
                     ],
                     caption="شاخص غایب صفر فرض نشد و در محدودیت نتیجه‌گیری ثبت شد.",
+                )
+            )
+        shared = [
+            item
+            for item in list(getattr(multi, "comparisons", []) or [])
+            if getattr(item, "kind", "") == "shared_indicator"
+        ]
+        if shared:
+            tables.append(
+                ReportTable(
+                    "مقایسه شاخص‌های مشترک بین منابع",
+                    ["شاخص", "دوره", "منبع اول", "مقدار اول", "منبع دوم", "مقدار دوم", "اختلاف", "وضعیت"],
+                    [
+                        [
+                            _text(getattr(item, "indicator", "")),
+                            _text(getattr(item, "period_a", "")),
+                            _text(getattr(item, "source_a", "")),
+                            _number(getattr(item, "value_a", None)),
+                            _text(getattr(item, "source_b", "")),
+                            _number(getattr(item, "value_b", None)),
+                            _number(getattr(item, "difference", None)),
+                            _text(getattr(item, "status", "")),
+                        ]
+                        for item in shared[:40]
+                    ],
+                    caption="همین شاخص و همین دوره در دو منبع جداگانه مقایسه شد؛ هیچ جمع بین منبعی ساخته نشد.",
+                    source_note="آدرس سلول هر دو سوی مقایسه در بسته شواهد ثبت است.",
+                )
+            )
+        if getattr(multi, "duplicates", None):
+            tables.append(
+                ReportTable(
+                    "تکرار و روابط تجمیع",
+                    ["نوع", "منابع", "توضیح", "تجمیع مجاز"],
+                    [
+                        [
+                            _text(getattr(item, "kind", "")),
+                            "، ".join(getattr(item, "sources", []) or []) or "—",
+                            _text(getattr(item, "detail", "")),
+                            "بله" if getattr(item, "safe_to_aggregate", False) else "خیر",
+                        ]
+                        for item in list(getattr(multi, "duplicates", []))[:30]
+                    ],
+                    caption="تکرار، جمع کل و زیرمجموعه بدون حذف داده ثبت می‌شوند؛ هیچ ردیفی با تصمیم مدل حذف نشد.",
                 )
             )
     if reasoning is not None:

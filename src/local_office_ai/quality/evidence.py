@@ -478,44 +478,77 @@ class EvidenceBuilder:
 
     def from_multi_source(self, report: Any, *, source_name: str = "") -> EvidencePackage:
         for comparison in getattr(report, "comparisons", None) or []:
+            source_a = str(getattr(comparison, "source_a", "") or source_name)
+            source_b = str(getattr(comparison, "source_b", "") or source_name)
             source_ids = []
-            for address in (getattr(comparison, "address_a", ""), getattr(comparison, "address_b", "")):
+            for filename, address in (
+                (source_a, getattr(comparison, "address_a", "")),
+                (source_b, getattr(comparison, "address_b", "")),
+            ):
                 if not address:
                     continue
-                source = self.add_source(
-                    filename=source_name or str(getattr(comparison, "source_a", "")),
-                    address=str(address),
-                )
+                source = self.add_source(filename=filename, address=str(address))
                 source_ids.append(source.source_id)
+            resource_label = source_a if source_a == source_b else f"{source_a} ↔ {source_b}"
             self.add_claim(
                 claim_text=(
-                    f"مقایسه بین منابع «{getattr(comparison, 'indicator', '')}»: "
-                    f"{getattr(comparison, 'period_a', '')} {_text(getattr(comparison, 'value_a', ''))} "
-                    f"در برابر {getattr(comparison, 'period_b', '')} {_text(getattr(comparison, 'value_b', ''))}"
+                    f"مقایسه «{getattr(comparison, 'indicator', '')}»: "
+                    f"{resource_label}، {getattr(comparison, 'period_a', '')} "
+                    f"{_text(getattr(comparison, 'value_a', ''))} در برابر "
+                    f"{getattr(comparison, 'period_b', '')} {_text(getattr(comparison, 'value_b', ''))}"
                 ),
                 claim_type=FACT_CALCULATED,
                 source_ids=source_ids,
-                source_file=source_name,
+                source_file=resource_label,
                 calculated_values={
                     "difference": getattr(comparison, "difference", ""),
                     "percent": getattr(comparison, "percent", ""),
                 },
-                method="تفاوت مقادیر دو منبع؛ Python مرجع محاسبه است.",
+                method="تفاوت مقادیر دو دوره/منبع؛ Python مرجع محاسبه است.",
                 confidence=1.0 if source_ids else 0.6,
                 limitations=(
                     [] if source_ids else ["آدرس سلول برای یکی از دو سوی مقایسه ثبت نشد."]
                 ),
             )
         for conflict in getattr(report, "conflicts", None) or []:
+            source_ids = []
+            source_names = list(getattr(conflict, "sources", None) or [])
+            addresses = list(getattr(conflict, "addresses", None) or [])
+            for index, filename in enumerate(source_names):
+                address = addresses[index] if index < len(addresses) else ""
+                if not filename or not address:
+                    continue
+                source = self.add_source(filename=str(filename), address=str(address))
+                source_ids.append(source.source_id)
             self.add_claim(
                 claim_text=str(getattr(conflict, "detail", "")),
                 claim_type=FACT_OBSERVED,
-                source_file=", ".join(getattr(conflict, "sources", None) or []),
+                source_ids=source_ids,
+                source_file=", ".join(source_names),
+                location="، ".join(addresses),
                 raw_values=dict(getattr(conflict, "values", None) or {}),
                 method="کنترل سازگاری منابع",
                 python_validation=VALIDATION_WARNING,
                 confidence=0.9,
                 limitations=["تعارض بین منابع است؛ هیچ مقداری حذف یا اصلاح نشد و به تأیید انسانی نیاز دارد."],
+            )
+        for gap in getattr(report, "coverage_gaps", None) or []:
+            self.add_claim(
+                claim_text=str(getattr(gap, "detail", "")),
+                claim_type=UNKNOWN,
+                source_file=str(getattr(gap, "source", "")),
+                method="مقایسه فهرست شاخص‌های منابع؛ مقدار غایب صفر فرض نشد.",
+                confidence=0.8,
+                limitations=["نبود شاخص در یک منبع، صفر بودن آن را ثابت نمی‌کند."],
+            )
+        for duplicate in getattr(report, "duplicates", None) or []:
+            self.add_claim(
+                claim_text=str(getattr(duplicate, "detail", "")),
+                claim_type=FACT_OBSERVED,
+                source_file=", ".join(getattr(duplicate, "sources", None) or []),
+                method="کنترل تکرار؛ هیچ ردیفی حذف یا پاسخ مدل جایگزین نشد.",
+                confidence=0.8,
+                limitations=["تکرار ثبت‌شده است و تصمیم نهایی به تأیید انسانی نیاز دارد."],
             )
         return self.finalize()
 
@@ -577,7 +610,7 @@ class EvidenceBuilder:
             unapproved = [value for value in numbers if value not in allowed_numbers]
             self.add_claim(
                 claim_text=str(text),
-                claim_type=RECOMMENDATION,
+                claim_type=RECOMMENDATION if not unapproved else UNKNOWN,
                 source_ids=source_ids,
                 qwen_request_id=request_id,
                 python_validation=VALIDATION_PASS if not unapproved else VALIDATION_FAIL,

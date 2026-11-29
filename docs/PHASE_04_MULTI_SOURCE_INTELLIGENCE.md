@@ -27,11 +27,13 @@ analysis primitives:
 - `excel/accident_semantics.py` — separate accident counts, fatal accidents,
   fatalities, injury accidents, injured people and damage.
 - `excel/multi_source_engine.py` — source profiles, primary/secondary/pattern
-  roles, field matches, cross-source comparisons, unit/period/value conflicts,
-  coverage gaps, geography differences and duplicate/total/subset evidence.
-  Word/PDF/PPTX/CSV/TXT/images are read through `ingestion.reader`; a Word
-  report pattern without numeric tables is `pattern_only` and never a data
-  source.
+  roles, field matches, within-source period changes, same-indicator comparisons
+  between two different sources, unit/period/value conflicts with cell
+  addresses, coverage gaps, geography differences and duplicate/total/subset
+  evidence (exact groups and record-level duplicates are separate kinds).
+  Word/PDF/PPTX/CSV/TXT/images are read through `ingestion.reader`; document
+  domain evidence comes from its title, text and table headers. A Word report
+  pattern without numeric tables is `pattern_only` and never a data source.
 - `quality/evidence.py` — one evidence package. Every claim has a claim ID,
   type (`observed_fact`, `calculated_fact`, `supported_interpretation`,
   `hypothesis`, `recommendation`, `unknown`), source IDs and locations, raw and
@@ -39,9 +41,12 @@ analysis primitives:
   limitations. Model text is admitted only when every quoted number is in the
   approved set; otherwise the claim becomes `unknown` with `FAIL`.
 - `reasoning/pipeline.py` — observed/calculated facts, supported
-  interpretations, hypotheses, recommendations, unknowns, limitations, causal
+  interpretations, hypotheses (including a non-causal relationship hypothesis
+  for a relationship request), recommendations, unknowns, limitations, causal
   answers and Qwen role usage (`requested`, `performed`, `used`,
-  `request_id`).
+  `request_id`). A narrative already admitted by the workflow is not admitted
+  twice, and every one of the fourteen Qwen roles is reported when a real model
+  response was used.
 - `app/workflow.py` / `app/folder_workflow.py` — single-file runs get
   indicator periods, accident semantics, domain, evidence and reasoning;
   folder runs build the multi-source report, evidence and reasoning after all
@@ -51,9 +56,12 @@ analysis primitives:
   approved-number allow-list. A too-large prompt is trimmed in stages; the
   `http_400_context_shrink` reason survives a second prompt fit.
 - `excel/report_writer.py`, `app/folder_workflow.py`, `reporting/multi_source.py`
-  — audit sheets «بسته شواهد» and «استدلال و پیشنهادها», and folder sheet
-  «هوشمندی چندمنبعی»; DOCX folder content gets source roles, conflicts, gaps,
-  fact/inference counts, recommendations and limitations.
+  — audit sheets «بسته شواهد» and «استدلال و پیشنهادها» (including Qwen roles
+  and per-call usage), and folder sheet «هوشمندی چندمنبعی» (source roles,
+  period/source comparisons, field matches, coverage gaps, duplicates,
+  geography, Qwen roles, recommendations and evidence). DOCX folder content
+  gets the same source roles, conflicts, shared-indicator comparisons, gaps,
+  duplicates, fact/inference counts, recommendations and limitations.
 
 ## Guarantees kept
 
@@ -71,17 +79,21 @@ analysis primitives:
 
 ```bash
 python -m pytest tests/test_phase04_multi_source.py -o addopts="" -q
-# 12 passed
+# 19 passed
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
-# 478 passed, 3 skipped, 36 deselected (PySide6/Ollama unavailable in the sandbox;
+# 485 passed, 3 skipped, 36 deselected (PySide6/Ollama unavailable in the sandbox;
 # 36 sample-workbook tests are opt-in)
 ```
 
 `tests/test_phase04_multi_source.py` covers single-file evidence/reasoning,
 annual two-period comparison, zero baseline, causal refusal, unapproved model
 numbers, Word pattern versus data, configured multi-source roles, different
-units as a conflict, duplicate groups blocking aggregation, folder AI off/on
-(call contract), third-document folder delivery and output-type separation.
+units as a conflict, duplicate groups and record duplicates blocking
+aggregation, grand-total relations, same-indicator comparison between two
+sources with both cell addresses, different column names mapped through a
+configured synonym, a missing period side kept as `None`/`previous_missing`,
+document domain evidence, folder AI off/on (call contract), no duplicate model
+narrative, all Qwen roles and third-document folder/DOCX delivery.
 
 ## Honest limits
 
@@ -96,6 +108,8 @@ units as a conflict, duplicate groups blocking aggregation, folder AI off/on
   ambiguous rather than guessed; add it to `config/synonyms.json` or the domain
   profile with evidence.
 - Multi-source matching is pairwise; very large folders can be slow.
-- Word/PDF/PPTX extracted tables are supporting evidence. When they contain
-  reliable numeric tables they become secondary sources, but no cross-file
-  total is allowed without the same aggregation checks.
+- Word is always a report pattern, and PDF/PPTX/other documents are supporting
+  evidence. A historical numeric table in any of them does not become a data
+  source; its values are not pooled into Excel totals.
+- The relationship hypothesis is a reviewable statement, not a correlation
+  test; no controlled design or statistical significance is claimed.

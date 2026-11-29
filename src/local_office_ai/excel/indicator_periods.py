@@ -508,11 +508,15 @@ def _collect_block(block: Any, report: IndicatorPeriodReport) -> None:
         label = labels.get(row, "")
         if not label:
             continue
+        row_values = []
         for column_index, period in period_by_column.items():
             cell = cells.get((row, column_index))
-            if cell is None:
-                continue
-            value = _decimal(cell.value)
+            row_values.append(
+                (column_index, period, cell, _decimal(cell.value) if cell is not None else None)
+            )
+        if not any(value is not None for _, _, _, value in row_values):
+            continue
+        for column_index, period, cell, value in row_values:
             measure = measures.get(column_index, "")
             indicator = label if not measure or measure == label else f"{label} - {measure}"
             report.observations.append(
@@ -524,7 +528,7 @@ def _collect_block(block: Any, report: IndicatorPeriodReport) -> None:
                     value=value,
                     sheet=getattr(block, "sheet", ""),
                     block=getattr(block, "block_id", ""),
-                    address=str(getattr(cell, "address", "")),
+                    address=str(getattr(cell, "address", "")) if cell is not None else "",
                     source=report.source,
                     role="total" if is_total else "data",
                 )

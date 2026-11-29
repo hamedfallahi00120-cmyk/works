@@ -42,6 +42,9 @@ _CAUSAL = re.compile(
     re.IGNORECASE,
 )
 _CONTROLLED_HINTS = ("آزمون کنترل", "گروه کنترل", "کارآزمایی", "experiment", "control group")
+_RELATIONSHIP = re.compile(
+    r"(ارتباط|رابطه|همبستگی|هم‌تغییری|correlation|relationship)", re.IGNORECASE
+)
 
 
 def _text(value: Any) -> str:
@@ -86,6 +89,7 @@ class ReasoningPipeline:
         self._statements(output, evidence)
         self._limitations(output, analysis, multi_source, evidence)
         self._causal(output, request, analysis)
+        self._relationship(output, request, evidence)
         self._qwen_roles(output, analysis, multi_source, ai_outcome)
         output.recommendations = self._recommendations(analysis, multi_source, evidence, output)
         output.evidence_status = evidence.status
@@ -116,7 +120,15 @@ class ReasoningPipeline:
             if isinstance(item, dict)
         ]
         request_id = next((item for item in request_ids if item), "")
-        model_claims = _find_claims(evidence, INTERPRETATION, UNKNOWN, RECOMMENDATION)
+        already_admitted = (
+            any(claim.qwen_request_id == request_id for claim in evidence.claims)
+            if request_id
+            else any(claim.qwen_request_id for claim in evidence.claims)
+        )
+        if already_admitted:
+            # The workflow already admitted this narrative into the evidence
+            # package; adding it again would duplicate every model claim.
+            return
         builder.package = evidence
         builder.add_narrative(
             response,
@@ -221,6 +233,29 @@ class ReasoningPipeline:
             )
         )
 
+    def _relationship(
+        self, output: ReasoningOutput, request: str, evidence: EvidencePackage
+    ) -> None:
+        if output.causal_request or not _RELATIONSHIP.search(str(request or "")):
+            return
+        calculated = _find_claims(evidence, FACT_CALCULATED)
+        if len(calculated) < 2 and len(output.calculated_facts) < 2:
+            return
+        output.hypotheses.append(
+            ReasoningStatement(
+                statement_id=f"RSN-{len(output.statements) + 1:04d}",
+                text=(
+                    "فرضیه قابل بررسی: تغییر هم‌زمان دو شاخص ممکن است با یک عامل مشترک "
+                    "همراه باشد؛ هم‌بستگی مشاهده‌شده علت‌ومعلول را اثبات نمی‌کند."
+                ),
+                statement_type=HYPOTHESIS,
+                claim_ids=_claim_ids(calculated, 4),
+                validation=VALIDATION_WARNING,
+                confidence=0.3,
+                limitations=["برای بررسی رابطه علّی به طرح کنترل‌شده یا داده مداخله نیاز است."],
+            )
+        )
+
     def _qwen_roles(
         self, output: ReasoningOutput, analysis: Any, multi_source: Any, ai_outcome: Any
     ) -> None:
@@ -235,10 +270,13 @@ class ReasoningPipeline:
         performed: dict[str, str] = {}
         if model_used:
             performed = {
+                "understand_request": "فهم هدف درخواست از متن کاربر",
                 "semantic_interpretation": "تفسیر متن و یافته‌ها بر پایه بسته داده",
+                "pattern_analysis": "توصیف الگوهای مشاهده‌شده در داده",
                 "trend_review": "توصیف روند دوره‌ها",
                 "conflict_detection": "بیان تعارض‌های ثبت‌شده",
                 "anomaly_identification": "توصیف موارد نیازمند بررسی",
+                "hypothesis_drafting": "تدوین فرضیه قابل بررسی",
                 "statistical_interpretation": "تفسیر شاخص‌های محاسبه‌شده",
                 "limitation_assessment": "اعلام محدودیت نتیجه‌گیری",
                 "management_action": "پیشنهاد اقدام مدیریتی",
@@ -271,8 +309,18 @@ class ReasoningPipeline:
                 item for item in telemetry if isinstance(item, dict)
             )
             for call in output.model_calls:
-                if not call.get("used_in_output"):
-                    call["used_in_output"] = model_used
+                if "used_in_output" in call:
+                    continue
+                content = call.get("content_chars")
+                call["used_in_output"] = bool(
+                    model_used
+                    and call.get("completion_status") in {
+                        "AI_ANALYSIS_COMPLETED",
+                        "AI_ANALYSIS_PARTIAL",
+                    }
+                    and isinstance(content, (int, float))
+                    and content > 0
+                )
 
     # ------------------------------------------------------------------ #
     def _recommendations(

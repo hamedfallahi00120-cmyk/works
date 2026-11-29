@@ -423,6 +423,11 @@ class FolderWorkflow:
             result.warnings.append(
                 "تحلیل مدل خاموش است؛ خروجی فقط بر پایه محاسبات و قواعد Python است."
             )
+        elif primary_outcome is None:
+            result.warnings.append(
+                "تحلیل مدل اجرا نشد: هیچ فایل Excel با جدول قابل تحلیل در منابع نبود؛ "
+                "اسناد بدون جدول عددی منبع آمار نیستند."
+            )
         result.evidence = builder.finalize()
         result.reasoning = ReasoningPipeline(self.settings).build(
             analysis=primary_outcome.analysis if primary_outcome is not None else None,
@@ -431,6 +436,8 @@ class FolderWorkflow:
             ai_outcome=ai,
             request=request or "",
         )
+        if result.reasoning.causal_request:
+            result.warnings.append(result.reasoning.causal_answer)
 
         specification = None
         generation = None
@@ -830,6 +837,112 @@ class FolderReportWriter(ExcelReportWriter):
                 self._value_cell(ws, row, 4, "بله" if getattr(conflict, "review_required", True) else "خیر")
                 row += 1
             self._body(ws, row - len(report.conflicts), row - 1, 1, 4)
+
+        if report is not None and getattr(report, "comparisons", None):
+            row += 2
+            self._section(ws, row, "مقایسه شاخص‌ها بین دوره‌ها و منابع", 10)
+            row += 1
+            self._header(
+                ws,
+                row,
+                ["نوع", "شاخص", "منبع اول", "منبع دوم", "دوره اول", "دوره دوم", "مقدار اول", "مقدار دوم", "اختلاف", "وضعیت"],
+            )
+            row += 1
+            for item in report.comparisons:
+                self._value_cell(ws, row, 1, getattr(item, "kind", ""))
+                self._value_cell(ws, row, 2, getattr(item, "indicator", ""))
+                self._value_cell(ws, row, 3, getattr(item, "source_a", ""))
+                self._value_cell(ws, row, 4, getattr(item, "source_b", ""))
+                self._value_cell(ws, row, 5, getattr(item, "period_a", ""))
+                self._value_cell(ws, row, 6, getattr(item, "period_b", ""))
+                self._value_cell(ws, row, 7, getattr(item, "value_a", None))
+                self._value_cell(ws, row, 8, getattr(item, "value_b", None))
+                self._value_cell(ws, row, 9, getattr(item, "difference", None))
+                self._value_cell(ws, row, 10, getattr(item, "status", ""))
+                row += 1
+            self._body(ws, row - len(report.comparisons), row - 1, 1, 10)
+
+        if report is not None and getattr(report, "matches", None):
+            row += 2
+            self._section(ws, row, "تطبیق معنایی ستون‌ها بین منابع", 10)
+            row += 1
+            self._header(
+                ws,
+                row,
+                ["وضعیت", "منبع اول", "ستون اول", "منبع دوم", "ستون دوم", "قابل مقایسه", "دلیل"],
+            )
+            row += 1
+            for item in report.matches:
+                self._value_cell(ws, row, 1, getattr(item, "decision", ""))
+                self._value_cell(ws, row, 2, getattr(item, "source_a", ""))
+                self._value_cell(ws, row, 3, getattr(item, "field_a", ""))
+                self._value_cell(ws, row, 4, getattr(item, "source_b", ""))
+                self._value_cell(ws, row, 5, getattr(item, "field_b", ""))
+                self._value_cell(ws, row, 6, "بله" if getattr(item, "comparable", False) else "خیر")
+                self._value_cell(ws, row, 7, "؛ ".join(getattr(item, "reasons", []) or []))
+                row += 1
+            self._body(ws, row - len(report.matches), row - 1, 1, 7)
+
+        if report is not None and getattr(report, "coverage_gaps", None):
+            row += 2
+            self._section(ws, row, "شکاف پوشش شاخص‌ها", 10)
+            row += 1
+            self._header(ws, row, ["منبع فاقد شاخص", "شاخص غایب", "منابعی که شاخص را دارند", "توضیح"])
+            row += 1
+            for item in report.coverage_gaps:
+                self._value_cell(ws, row, 1, getattr(item, "source", ""))
+                self._value_cell(ws, row, 2, getattr(item, "indicator", ""))
+                self._value_cell(ws, row, 3, "، ".join(getattr(item, "other_sources", []) or []))
+                self._value_cell(ws, row, 4, getattr(item, "detail", ""))
+                row += 1
+            self._body(ws, row - len(report.coverage_gaps), row - 1, 1, 4)
+
+        if report is not None and getattr(report, "duplicates", None):
+            row += 2
+            self._section(ws, row, "تکرار و روابط تجمیع", 10)
+            row += 1
+            self._header(ws, row, ["نوع", "منابع", "توضیح", "تجمیع مجاز"])
+            row += 1
+            for item in report.duplicates:
+                self._value_cell(ws, row, 1, getattr(item, "kind", ""))
+                self._value_cell(ws, row, 2, "، ".join(getattr(item, "sources", []) or []))
+                self._value_cell(ws, row, 3, getattr(item, "detail", ""))
+                self._value_cell(ws, row, 4, "بله" if getattr(item, "safe_to_aggregate", False) else "خیر")
+                row += 1
+            self._body(ws, row - len(report.duplicates), row - 1, 1, 4)
+
+        if report is not None and getattr(report, "geography", None):
+            row += 2
+            self._section(ws, row, "تفاوت محدوده جغرافیایی", 10)
+            row += 1
+            self._header(ws, row, ["بعد", "منبع اول", "منبع دوم", "مشترک", "فقط اول", "فقط دوم"])
+            row += 1
+            for item in report.geography:
+                self._value_cell(ws, row, 1, getattr(item, "dimension", ""))
+                self._value_cell(ws, row, 2, getattr(item, "source_a", ""))
+                self._value_cell(ws, row, 3, getattr(item, "source_b", ""))
+                self._value_cell(ws, row, 4, "، ".join(getattr(item, "common", []) or []) or "—")
+                self._value_cell(ws, row, 5, "، ".join(getattr(item, "only_a", []) or []) or "—")
+                self._value_cell(ws, row, 6, "، ".join(getattr(item, "only_b", []) or []) or "—")
+                row += 1
+            self._body(ws, row - len(report.geography), row - 1, 1, 6)
+
+        if reasoning is not None and getattr(reasoning, "qwen_roles", None):
+            row += 2
+            self._section(ws, row, "نقش Qwen و میزان استفاده از پاسخ", 10)
+            row += 1
+            self._header(ws, row, ["نقش", "برچسب", "درخواست", "استفاده", "وضعیت", "شناسه درخواست", "سهم"])
+            row += 1
+            for role in reasoning.qwen_roles:
+                self._value_cell(ws, row, 1, getattr(role, "role", ""))
+                self._value_cell(ws, row, 2, getattr(role, "label", ""))
+                self._value_cell(ws, row, 3, "بله" if getattr(role, "requested", False) else "خیر")
+                self._value_cell(ws, row, 4, "بله" if getattr(role, "used", False) else "خیر")
+                self._value_cell(ws, row, 5, getattr(role, "status", ""))
+                self._value_cell(ws, row, 6, "، ".join(getattr(role, "request_ids", []) or []) or "—")
+                self._value_cell(ws, row, 7, getattr(role, "contribution", ""))
+                row += 1
+            self._body(ws, row - len(reasoning.qwen_roles), row - 1, 1, 7)
 
         if reasoning is not None and getattr(reasoning, "recommendations", None):
             row += 2

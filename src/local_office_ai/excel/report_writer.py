@@ -2126,6 +2126,38 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=10)
             self._value_cell(ws, row, 2, "• " + item)
             row += 1
+
+        row += 2
+        self._section(ws, row, "نقش Qwen و میزان استفاده از پاسخ", 10)
+        row += 1
+        self._header(ws, row, ["نقش", "برچسب", "درخواست", "استفاده", "وضعیت", "شناسه درخواست", "سهم"])
+        row += 1
+        roles = list(getattr(reasoning, "qwen_roles", []) or []) if reasoning is not None else []
+        for role in roles:
+            self._value_cell(ws, row, 1, getattr(role, "role", ""))
+            self._value_cell(ws, row, 2, getattr(role, "label", ""))
+            self._value_cell(ws, row, 3, "بله" if getattr(role, "requested", False) else "خیر")
+            self._value_cell(ws, row, 4, "بله" if getattr(role, "used", False) else "خیر")
+            self._value_cell(ws, row, 5, getattr(role, "status", ""))
+            self._value_cell(ws, row, 6, "، ".join(getattr(role, "request_ids", []) or []) or "—")
+            self._value_cell(ws, row, 7, getattr(role, "contribution", ""))
+            row += 1
+        if not roles:
+            ws.cell(row, 1, "هیچ نقش مدلی ثبت نشده است.")
+            row += 1
+        calls = list(getattr(reasoning, "model_calls", []) or []) if reasoning is not None else []
+        row += 1
+        self._header(ws, row, ["شناسه درخواست", "مدل", "استفاده در خروجی", "توکن خروجی"])
+        row += 1
+        for call in calls:
+            self._value_cell(ws, row, 1, call.get("request_id") or call.get("conversation_id") or "—")
+            self._value_cell(ws, row, 2, call.get("model") or "—")
+            self._value_cell(ws, row, 3, "بله" if call.get("used_in_output") else "خیر")
+            self._value_cell(ws, row, 4, call.get("output_tokens") if call.get("output_tokens") is not None else "Unavailable")
+            row += 1
+        if not calls:
+            ws.cell(row, 1, "فراخوانی مدلی در این اجرا ثبت نشد.")
+            row += 1
         self._widths(
             ws,
             {

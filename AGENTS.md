@@ -315,7 +315,7 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   duplicate control is excluded from the automatic component sum, so a parent is never
   added to its children. A matching result with a probable relation is `WARNING`, not
   `PASS`, and its explanation names the excluded parent rows.
-- `tests/test_duplicate_control.py` (18 tests) uses real openpyxl workbooks and covers
+- `tests/test_duplicate_control.py` (19 tests) uses real openpyxl workbooks and covers
   exact duplicate tables in different worksheets, copied summaries across workbooks,
   formula-based summary sheets, parent/child categories, subtotal and grand-total
   duplication, overlapping administrative classifications, independent sources with the
@@ -680,21 +680,29 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   `None`; a zero baseline yields `percent=None`.
 - `excel/multi_source_engine.py` — `SourceProfile`, `SourceRole`
   (primary/secondary/pattern/supporting/unknown), `FieldMatch`,
-  `CrossSourceComparison`, `SourceConflict`, `CoverageGap`,
-  `GeographicDifference`, `DuplicateEvidence` and `MultiSourceReport`. It reads
-  existing analyzers only and never recalculates. `analyze_multi_source`
-  accepts analyzed workbooks plus `documents` read by `ingestion.reader`. A Word
-  pattern without numeric tables is `pattern_only` and never a data source.
+  `CrossSourceComparison` (`kind="period_change"` or `"shared_indicator"`),
+  `SourceConflict` (with cell addresses), `CoverageGap`,
+  `GeographicDifference`, `DuplicateEvidence` (exact groups and record-level
+  duplicates as separate kinds) and `MultiSourceReport`. It reads existing
+  analyzers only and never recalculates. `analyze_multi_source` accepts analyzed
+  workbooks plus `documents` read by `ingestion.reader`; document domain
+  evidence comes from the title, text and table headers. Word is always
+  `pattern_only`, even with historical numeric tables; other non-Excel
+  documents are `supporting_document`; neither is a current-data source.
 - `quality/evidence.py` — `EvidenceSource`, `EvidenceClaim`, `EvidencePackage`
   and `EvidenceBuilder`. Claims are `observed_fact`, `calculated_fact`,
   `supported_interpretation`, `hypothesis`, `recommendation` and `unknown`,
   each with source IDs/locations, raw and calculated values, method, Qwen
   request ID, Python validation, confidence and limitations. A model number
   outside the approved set becomes `unknown`/`FAIL`; it is never accepted.
-- `reasoning/pipeline.py` — build facts, supported interpretations, hypotheses,
-  unknowns, at least ten recommendations (problem, evidence, analysis, action,
-  responsible unit, success metric), limitations, causal-request refusal and
-  Qwen role accounting (`requested`, `performed`, `used`, `request_id`).
+- `reasoning/pipeline.py` — build facts, supported interpretations, hypotheses
+  (including a non-causal relationship hypothesis), unknowns, at least ten
+  recommendations (problem, evidence, analysis, action, responsible unit,
+  success metric), limitations, causal-request refusal and Qwen role accounting
+  (`requested`, `performed`, `used`, `request_id`). A model narrative already
+  admitted by the workflow is not added twice; all fourteen Qwen roles are
+  reported when the model response was used, and `used_in_output` reflects a
+  successful non-empty call instead of being forced true.
 - `app/workflow.py` attaches indicator periods, accident semantics, domain,
   evidence and reasoning to every single-file result. `app/folder_workflow.py`
   builds `multi_source`, evidence and reasoning after all files; selected
@@ -704,20 +712,28 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   reasoning facts and add their values to `allowed_numbers`. The analyzer keeps
   `trim_reasons` across a second prompt fit, so a genuine HTTP 400 shrink stays
   visible.
-- Excel audit profile writes «بسته شواهد» and «استدلال و پیشنهادها»; folder
-  XLSX writes «هوشمندی چندمنبعی»; folder DOCX content includes source roles,
-  conflicts, gaps, fact/inference counts, recommendations and limitations.
-- `tests/test_phase04_multi_source.py` (12 tests) uses real openpyxl workbooks
+- Excel audit profile writes «بسته شواهد» and «استدلال و پیشنهادها» with Qwen
+  roles and per-call usage; folder XLSX writes «هوشمندی چندمنبعی» with source
+  roles, comparisons, field matches, gaps, duplicates, geography and Qwen
+  roles; folder DOCX content includes the same source roles, conflicts,
+  shared-indicator comparisons, gaps, duplicates, fact/inference counts,
+  recommendations and limitations.
+- `tests/test_phase04_multi_source.py` (19 tests) uses real openpyxl workbooks
   and real DOCX packages. It covers evidence IDs/source resolution, annual
   comparison, zero baseline, causal refusal, unapproved model numbers, Word
-  pattern separation, different units, duplicate groups, folder AI off/on and
-  third-document delivery. The sandbox has no Ollama model, so the `use_ai=True`
-  case asserts the analyzer call contract with a real `AIOutcome`; the owner
-  must verify real Qwen narrative on Windows.
+  pattern separation, different units, duplicate groups and record duplicates,
+  grand-total relations, shared-indicator comparison between sources with both
+  cell addresses, different column names mapped through a synonym, missing
+  period sides kept as `None`, document domain evidence, folder AI off/on,
+  third-document folder/DOCX delivery and no duplicate model narrative. The
+  sandbox has no Ollama model, so the `use_ai=True` case asserts the analyzer
+  call contract with a real `AIOutcome`; the owner must verify real Qwen
+  narrative on Windows.
 - Known limits: the owner's real files are not in the repository; matching is
   pairwise; an unknown synonym is ambiguous rather than guessed; extracted
-  document tables are supporting evidence and still need the aggregation
-  checks of `duplicate_control` / `statistical_reconciliation`.
+  document tables are supporting evidence and their values are not pooled into
+  Excel totals; the relationship statement is a hypothesis, not a correlation
+  test.
 
 
 ### Instructions for the next AI agent

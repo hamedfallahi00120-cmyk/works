@@ -172,6 +172,9 @@ class CrossSourceComparison:
     address_b: str = ""
     status: str = ""
     note: str = ""
+    # ``period_change`` is the within-source previous/current change;
+    # ``shared_indicator`` compares the same indicator in two sources.
+    kind: str = "period_change"
 
     @property
     def direction(self) -> str:
@@ -199,6 +202,7 @@ class CrossSourceComparison:
             "address_b": self.address_b,
             "status": self.status,
             "note": self.note,
+            "kind": self.kind,
         }
 
 
@@ -210,6 +214,7 @@ class SourceConflict:
     severity: str = STATUS_WARNING
     values: dict[str, Any] = field(default_factory=dict)
     review_required: bool = True
+    addresses: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -219,6 +224,7 @@ class SourceConflict:
             "severity": self.severity,
             "values": {key: _text(value) for key, value in self.values.items()},
             "review_required": self.review_required,
+            "addresses": list(self.addresses),
         }
 
 
@@ -408,19 +414,45 @@ class MultiSourceEngine:
                 if any(_decimal(value) is not None for value in row if value not in (None, "")):
                     numeric_rows += 1
         has_numeric_tables = numeric_rows > 0
-        is_pattern = file_type in {"docx", "word", "doc"} and not has_numeric_tables
+        # Word is a report pattern/supporting document even when it contains
+        # historical numeric tables.  Its figures are never current data.
+        is_pattern = file_type in {"docx", "word", "doc"}
         notes: list[str] = []
-        if is_pattern:
+        if is_pattern and tables:
+            notes.append(
+                "سند Word جدول دارد اما فقط الگو/سند پشتیبان است؛ اعداد آن "
+                "منبع آمار جاری نیست."
+            )
+        elif is_pattern:
             notes.append("سند Word الگوی ساختار گزارش است و منبع آمار جاری نیست.")
         elif not has_numeric_tables:
             notes.append("متن سند خوانده شد؛ جدول عددی معتبری برای آمار پیدا نشد.")
+
+        from local_office_ai.excel.domain_profiles import detect_domain_from_texts
+
+        title = str(getattr(document, "title", "") or "")
+        text_blocks = list(getattr(document, "text_blocks", None) or [])
+        evidence_items: list[tuple[Any, str, str, bool]] = []
+        if title:
+            evidence_items.append((title, "title", str(name), False))
+        for location, text in text_blocks[:20]:
+            if text:
+                evidence_items.append((text[:4000], "content", str(location), False))
+        for table in tables:
+            header_text = "، ".join(str(item) for item in table.headers if item)
+            if header_text:
+                evidence_items.append((header_text, "header", str(table.title or table.location), True))
+        detected = detect_domain_from_texts(evidence_items)
         return SourceProfile(
             name=str(name),
             path=str(source or getattr(document, "path", "") or ""),
             file_type=file_type,
+            domain=detected.primary if detected.status != "not_detected" else "",
+            domain_label=detected.label_fa if detected.status != "not_detected" else "",
+            rows=numeric_rows,
             has_tables=bool(tables),
             is_report_pattern=is_pattern,
-            status="pattern" if is_pattern else "read",
+            status="pattern" if is_pattern else "supporting",
             notes=notes,
         )
 
@@ -441,10 +473,13 @@ class MultiSourceEngine:
         for index, (score, source) in enumerate(scored):
             if source.is_report_pattern:
                 role = ROLE_PATTERN
-                reasons = list(source.notes) or ["فایل Word بدون جدول عددی؛ فقط الگوی گزارش."]
+                reasons = list(source.notes) or ["فایل Word؛ فقط الگوی گزارش و نه منبع آمار جاری."]
+            elif source.file_type not in {"xlsx", "xlsm"}:
+                role = ROLE_SUPPORTING
+                reasons = ["سند پشتیبان غیر Excel؛ برای زمینه/الگو استفاده می‌شود و منبع آمار جاری نیست."]
             elif index == 0 and source.has_tables:
                 role = ROLE_PRIMARY
-                reasons = ["بیشترین شاخص/دوره و جدول قابل تحلیل در میان منابع."]
+                reasons = ["بیشترین شاخص/دوره و جدول قابل تحلیل در میان منابع داده Excel."]
             elif source.has_tables:
                 role = ROLE_SECONDARY
                 reasons = ["منبع داده دوم؛ برای مقایسه و تطبیق استفاده می‌شود."]
@@ -522,8 +557,75 @@ class MultiSourceEngine:
                     address_b=getattr(item, "current_address", ""),
                     status=getattr(item, "status", ""),
                     note=getattr(item, "note", ""),
+                    kind="period_change",
                 )
             )
+        self._shared_indicator_comparisons(report, indicators)
+
+    @staticmethod
+    def _indicator_key(value: Any) -> str:
+        from local_office_ai.excel.normalization import normalize_digits, normalize_text
+
+        return normalize_text(normalize_digits(str(value or ""))).strip()
+
+    def _shared_indicator_comparisons(self, report: MultiSourceReport, indicators: Any) -> None:
+        """Compare the same row indicator when two different sources carry it.
+
+        This consumes the observations Python already extracted.  It never
+        re-reads a cell and never pools two files into one total.
+        """
+
+        observations = list(getattr(indicators, "observations", None) or [])
+        grouped: dict[tuple[str, str], list[Any]] = {}
+        for item in observations:
+            key = self._indicator_key(getattr(item, "indicator", "") or getattr(item, "row_label", ""))
+            period = str(getattr(item, "period", "") or "")
+            value = _decimal(getattr(item, "value", None))
+            source = str(getattr(item, "source", "") or "")
+            if not key or not period or value is None or not source:
+                continue
+            grouped.setdefault((key, period), []).append(item)
+        seen_pairs: set[tuple[str, str, str, str]] = set()
+        for (key, period), items in grouped.items():
+            for index, first in enumerate(items):
+                for second in items[index + 1:]:
+                    source_a = str(getattr(first, "source", "") or "")
+                    source_b = str(getattr(second, "source", "") or "")
+                    if source_a == source_b:
+                        continue
+                    pair_key = tuple(sorted((source_a, source_b))) + (key, period)
+                    if pair_key in seen_pairs:
+                        continue
+                    seen_pairs.add(pair_key)
+                    value_a = _decimal(getattr(first, "value", None))
+                    value_b = _decimal(getattr(second, "value", None))
+                    if value_a is None or value_b is None:
+                        continue
+                    difference = value_b - value_a
+                    status = "same_value" if difference == 0 else "different_value"
+                    note = (
+                        "هر دو منبع همین شاخص را در همین دوره ثبت کرده‌اند."
+                        if difference == 0
+                        else "مقدار ثبت‌شده دو منبع برای همین شاخص و دوره یکسان نیست."
+                    )
+                    report.comparisons.append(
+                        CrossSourceComparison(
+                            indicator=str(getattr(first, "indicator", "") or getattr(first, "row_label", "")),
+                            source_a=source_a,
+                            source_b=source_b,
+                            period_a=period,
+                            period_b=period,
+                            value_a=value_a,
+                            value_b=value_b,
+                            difference=difference,
+                            percent=None,
+                            address_a=str(getattr(first, "address", "") or ""),
+                            address_b=str(getattr(second, "address", "") or ""),
+                            status=status,
+                            note=note,
+                            kind="shared_indicator",
+                        )
+                    )
 
     def _conflicts(
         self, report: MultiSourceReport, data_sources: list[tuple[str, Any]], matching: Any
@@ -592,6 +694,7 @@ class MultiSourceEngine:
                         ),
                         severity=STATUS_FAIL,
                         values={"period": period, "value_a": other_value, "value_b": value},
+                        addresses=[other_address, address],
                     )
                 )
         # Documented periods that do not agree across sources.
@@ -709,6 +812,27 @@ class MultiSourceEngine:
                     safe_to_aggregate=bool(getattr(group, "safe_to_aggregate", False)),
                 )
             )
+        for record in getattr(duplicate_control, "record_duplicates", None) or []:
+            keys = "، ".join(getattr(record, "key_values", None) or [])
+            rows = "، ".join(str(item) for item in (getattr(record, "row_numbers", None) or []))
+            kind = str(getattr(record, "kind", "identical"))
+            report.duplicates.append(
+                DuplicateEvidence(
+                    kind=f"record_{kind}",
+                    detail=(
+                        f"رکورد تکراری در «{getattr(record, 'source', '')}/{getattr(record, 'sheet', '')}» "
+                        f"با کلید {keys or '—'} در ردیف‌های {rows or '—'}؛ هیچ ردیفی حذف نشد."
+                    ),
+                    sources=[str(getattr(record, "source", ""))] if getattr(record, "source", "") else [],
+                    status=STATUS_REVIEW,
+                    safe_to_aggregate=False,
+                )
+            )
+            if kind != "identical":
+                report.review_items.append(
+                    f"رکورد مشابه با کلید {keys or '—'} در «{getattr(record, 'source', '')}» "
+                    "تکراری قطعی نیست و به تأیید انسانی نیاز دارد."
+                )
         for relation in getattr(duplicate_control, "category_relations", None) or []:
             kind = getattr(relation, "kind", "")
             report.aggregation_relations.append(
