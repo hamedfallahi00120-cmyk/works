@@ -73,9 +73,14 @@ def test_textonly_workbook_is_not_a_valid_report(settings, make_workbook, tmp_pa
     assert gate.is_publishable is False
     assert gate.is_diagnostic_only is True
     assert gate.validity is not None
+    assert gate.validity.file_opened is True
+    assert gate.validity.data_extracted is False
     assert gate.validity.usable_dataset is False
     assert gate.validity.usable_blocks == 0
     assert gate.validity.usable_records == 0
+    assert gate.validity.numerical_analysis is False
+    assert gate.validity.request_fulfilled is True
+    assert gate.validity.output_generated is True
     assert gate.validity.state is DatasetState.NO_EXTRACTION
 
     # The diagnostic artifact exists but is clearly labelled non-analytical.
