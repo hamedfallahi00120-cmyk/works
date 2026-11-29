@@ -24,6 +24,7 @@ from typing import Any, Iterable
 from local_office_ai.core.models import DataRole
 from local_office_ai.excel.normalization import normalize_digits, normalize_text
 from local_office_ai.excel.row_classification import ROW_TOTAL
+from local_office_ai.excel.sheet_analyzer import summary_label_role
 
 KIND_ACCIDENT_COUNT = "accident_count"
 KIND_FATAL_ACCIDENT = "fatal_accident_count"
@@ -57,6 +58,14 @@ _PERSON_WORDS = ("افراد", "نفر", "نفرات", "اشخاص", "شده", "
 _VEHICLE_WORDS = ("وسیله", "خودرو", "موتور", "vehicle")
 _OVERLAP_WORDS = ("سایر", "other", "متفرقه")
 _TOTAL_WORDS = ("جمع", "کل", "total", "مجموع")
+_ZONE_WORDS = (
+    "منطقه", "ناحیه", "محدوده", "حوزه", "شهرستان", "شهر", "استان", "بخش",
+    "zone", "region", "district", "city", "province", "area",
+)
+_PASSAGE_WORDS = (
+    "معبر", "خیابان", "جاده", "مسیر", "محور", "بلوار", "کوچه", "بزرگراه",
+    "passage", "street", "road", "route", "corridor", "highway", "avenue",
+)
 
 _REQUIRED = {
     KIND_ACCIDENT_COUNT: "تعداد کل تصادفات",
@@ -164,6 +173,33 @@ class AccidentFinding:
 
 
 @dataclass
+class AccidentPlace:
+    kind: str
+    label: str
+    sheet: str = ""
+    block: str = ""
+    row: int = 0
+    address: str = ""
+    evidence: str = ""
+
+    @property
+    def kind_label(self) -> str:
+        return "منطقه" if self.kind == "zone" else "معبر"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "kind_label": self.kind_label,
+            "label": self.label,
+            "sheet": self.sheet,
+            "block": self.block,
+            "row": self.row,
+            "address": self.address,
+            "evidence": self.evidence,
+        }
+
+
+@dataclass
 class AccidentMetric:
     sheet: str
     block: str
@@ -191,8 +227,17 @@ class AccidentSemanticReport:
     source: str = ""
     tables: int = 0
     metrics: list[AccidentMetric] = field(default_factory=list)
+    places: list[AccidentPlace] = field(default_factory=list)
     findings: list[AccidentFinding] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+
+    @property
+    def zones(self) -> list[str]:
+        return list(dict.fromkeys(item.label for item in self.places if item.kind == "zone"))
+
+    @property
+    def passages(self) -> list[str]:
+        return list(dict.fromkeys(item.label for item in self.places if item.kind == "passage"))
 
     @property
     def detected_kinds(self) -> set[str]:
@@ -216,6 +261,9 @@ class AccidentSemanticReport:
             "tables": self.tables,
             "status": self.status,
             "metrics": [item.to_dict() for item in self.metrics],
+            "zones": self.zones,
+            "passages": self.passages,
+            "places": [item.to_dict() for item in self.places],
             "findings": [item.to_dict() for item in self.findings],
             "missing": list(self.missing),
         }
@@ -331,6 +379,32 @@ def build_accident_semantics(analysis: Any, *, source: str = "") -> AccidentSema
             _inspect_block(block, report)
 
     report.tables = len(accident_blocks)
+    if report.tables and report.places:
+        report.findings.append(
+            AccidentFinding(
+                code="geographic_scope_identified",
+                status=STATUS_PASS,
+                message=(
+                    f"{len(report.zones)} منطقه و {len(report.passages)} معبر از ستون‌های "
+                    "ساختاری جدول شناسایی شد؛ مقادیر فقط ثبت شده‌اند و تجمیع نشدند."
+                ),
+                evidence={
+                    "zones": report.zones[:40],
+                    "passages": report.passages[:80],
+                },
+            )
+        )
+    if report.tables and not report.places:
+        report.findings.append(
+            AccidentFinding(
+                code="geography_not_identified",
+                status=STATUS_WARNING,
+                message=(
+                    "ستون یا برچسب منطقه/معبر در جدول تصادفات پیدا نشد؛ محدوده جغرافیایی "
+                    "حدس زده نمی‌شود و باید با فایل مرجع تأیید شود."
+                ),
+            )
+        )
     for metric in report.metrics:
         if metric.kind not in {KIND_FATALITY, KIND_INJURY}:
             continue
@@ -448,6 +522,8 @@ def _inspect_block(block: Any, report: AccidentSemanticReport) -> None:
             )
         )
 
+    _inspect_geography(block, report)
+
     if measure_columns and labels:
         if overlap_labels:
             report.findings.append(
@@ -465,6 +541,96 @@ def _inspect_block(block: Any, report: AccidentSemanticReport) -> None:
             )
         else:
             _check_declared_total(block, cells, measure_columns, total_rows, report)
+
+
+def _place_kind(header: str) -> str:
+    text = _normalize(header)
+    if not text:
+        return ""
+    if any(word in text for word in _PASSAGE_WORDS):
+        return "passage"
+    if any(word in text for word in _ZONE_WORDS):
+        return "zone"
+    return ""
+
+
+def _inspect_geography(block: Any, report: AccidentSemanticReport) -> None:
+    """Record zone/passage values and prove zone subtotals are not treated as data."""
+    from local_office_ai.excel.indicator_periods import _cells_by_address
+
+    roles = {
+        int(item.get("row")): str(item.get("role"))
+        for item in getattr(block, "standard_row_roles", []) or []
+        if isinstance(item, dict)
+    }
+    structural = {
+        row
+        for row, role in roles.items()
+        if role in {
+            "header", "subheader", "title", "subtotal", "total", "note",
+            "percentage", "empty", "blank",
+        }
+    }
+    boundaries = getattr(block, "boundaries", {}) or {}
+    first_data_row = int(boundaries.get("first_data_row") or 1)
+    cells = _cells_by_address(block)
+    seen: set[tuple[str, str]] = set()
+    for column in getattr(block, "columns", []) or []:
+        kind = _place_kind(getattr(column, "header", "") or "")
+        if not kind:
+            continue
+        if len(report.places) >= 500:
+            break
+        for (row, column_index), cell in sorted(cells.items()):
+            if column_index != column.index or row < first_data_row or row in structural:
+                continue
+            value = str(getattr(cell, "value", "") or "").strip()
+            if not value or len(value) > 160:
+                continue
+            if summary_label_role(value) is not None:
+                continue
+            key = (kind, value)
+            if key in seen:
+                continue
+            seen.add(key)
+            report.places.append(
+                AccidentPlace(
+                    kind=kind,
+                    label=value,
+                    sheet=getattr(block, "sheet", ""),
+                    block=getattr(block, "block_id", ""),
+                    row=row,
+                    address=str(getattr(cell, "address", "") or ""),
+                    evidence=f"ستون «{getattr(column, 'header', '')}»",
+                )
+            )
+            if len(report.places) >= 500:
+                break
+    zone_summary_rows = [
+        row
+        for row, role in roles.items()
+        if role in {"subtotal", "total"}
+        and any(
+            word in _normalize(str(getattr(cells.get((row, column.index)), "value", "")))
+            for column in getattr(block, "columns", []) or []
+            if _place_kind(getattr(column, "header", "") or "") == "zone"
+            for word in _TOTAL_WORDS
+        )
+    ]
+    if zone_summary_rows:
+        report.findings.append(
+            AccidentFinding(
+                code="zone_subtotal_rows_excluded",
+                status=STATUS_PASS,
+                message=(
+                    "ردیف‌های جمع منطقه به‌عنوان ردیف داده دوباره شمرده نشدند؛ فقط "
+                    "ردیف‌های تفصیلی وارد مجموع شدند."
+                ),
+                sheet=getattr(block, "sheet", ""),
+                block=getattr(block, "block_id", ""),
+                evidence={"rows": sorted(zone_summary_rows)},
+            )
+        )
 
 
 def _check_declared_total(

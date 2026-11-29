@@ -437,6 +437,11 @@ class ExcelIntelligenceWorkflow:
             structures=sheet_structures,
             intelligence=analysis.intelligence,
         )
+        from local_office_ai.ingestion.records import build_excel_report
+
+        analysis.extraction_report = build_excel_report(
+            analysis, source_hash=bundle.sha256
+        )
         # Repeated content, copied summaries, formula-derived sheets and
         # overlapping categories are recorded before any cross-source total.
         analysis.duplicate_control = DuplicateControlAnalyzer(self.settings).analyze(analysis)
@@ -626,18 +631,34 @@ class ExcelIntelligenceWorkflow:
             and len(table.columns) >= 2
             and not is_report_sheet(table.sheet)
         ]
+        allow_report_sheets = False
+        if not usable:
+            # A workbook whose only real table lives on a sheet named «گزارش»
+            # or «خلاصه» still has a primary table; refusing it would turn a
+            # valid report into "no data table".  Prefer non-report sheets,
+            # but never discard the only candidate.
+            usable = [
+                table
+                for table in candidates
+                if table.row_count >= 2 and len(table.columns) >= 2
+            ]
+            allow_report_sheets = True
         if not usable:
             return None
-        return ExcelIntelligenceWorkflow.select_best(usable)
+        return ExcelIntelligenceWorkflow.select_best(
+            usable, allow_report_sheets=allow_report_sheets
+        )
 
     @staticmethod
-    def select_best(tables: list[TableCandidate]) -> TableCandidate | None:
+    def select_best(
+        tables: list[TableCandidate], *, allow_report_sheets: bool = False
+    ) -> TableCandidate | None:
         usable = [
             table
             for table in tables
             if table.row_count >= 2
             and len(table.columns) >= 2
-            and not is_report_sheet(table.sheet)
+            and (allow_report_sheets or not is_report_sheet(table.sheet))
         ]
         if not usable:
             return None
@@ -876,6 +897,14 @@ class ExcelIntelligenceWorkflow:
             )
         except OSError as exc:
             LOGGER.warning("could not write sidecar json: %s", exc)
+        report = getattr(analysis, "extraction_report", None)
+        if report is not None:
+            try:
+                from local_office_ai.ingestion.records import write_extraction_reports
+
+                write_extraction_reports(report, self.settings.processed_dir)
+            except OSError as exc:
+                LOGGER.warning("could not write extraction report: %s", exc)
 
 
 def _json_default(value: Any) -> str:

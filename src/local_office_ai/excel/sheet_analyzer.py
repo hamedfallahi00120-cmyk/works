@@ -725,8 +725,32 @@ class SheetAnalyzer:
         region_end: int,
         scan_limit: int | None = None,
     ) -> HeaderCandidate | None:
-        """Best header row at or after ``start_row``; skips title rows."""
-        limit = scan_limit or self.settings.header_scan_rows
+        """Best header row at or after ``start_row``; skips title rows.
+
+        The probe window is adaptive.  A fixed 20/25-row cap silently missed a
+        table after a long introduction, so the window starts at the configured
+        probe size and doubles until the region ends.  Each pass still returns
+        the first acceptable header, which keeps the semantics of a sheet with
+        stacked tables: the first table is found before the second one.
+        """
+        if scan_limit is not None:
+            return self._find_header_in(start_row, region_end, max(1, int(scan_limit)))
+        probe = max(1, int(getattr(self.settings, "header_scan_rows", 25) or 25))
+        window = probe
+        while True:
+            candidate = self._find_header_in(start_row, region_end, window)
+            if candidate is not None:
+                return candidate
+            if start_row + window - 1 >= region_end:
+                return None
+            window *= 2
+
+    def _find_header_in(
+        self,
+        start_row: int,
+        region_end: int,
+        limit: int,
+    ) -> HeaderCandidate | None:
         for row in range(start_row, min(region_end, start_row + limit - 1) + 1):
             best: HeaderCandidate | None = None
             for group_first, group_last in self.column_groups(row, region_end=region_end):
@@ -751,16 +775,33 @@ class SheetAnalyzer:
         (merged cells or repeated labels) keeps ordinary flat headers intact.
         """
         rows = [header.row]
+        first_col, last_col = header.first_col, header.last_col
         limit = max(1, int(getattr(self.settings, "max_header_rows", 3)))
-        while len(rows) < limit:
+
+        # A merged parent row above the first acceptable header row is part of
+        # the same header band.  Without this, a wide merge such as
+        # ``اطلاعات راننده`` over three child columns becomes its own candidate
+        # and the sheet is reported as two overlapping tables.
+        while len(rows) < limit + 1 and rows[0] - 1 >= 1:
+            parent_row = rows[0] - 1
+            expanded = self._expand_merged_span(parent_row, first_col, last_col)
+            if not self._row_is_merged_parent(parent_row, expanded[0], expanded[1]):
+                break
+            first_col, last_col = min(first_col, expanded[0]), max(last_col, expanded[1])
+            rows.insert(0, parent_row)
+        if rows[0] != header.row:
+            header.row = rows[0]
+            header.first_col, header.last_col = first_col, last_col
+
+        while len(rows) < limit + 1:
             candidate_row = rows[-1] + 1
             if candidate_row > region_end:
                 break
-            if not self._row_is_subheader(candidate_row, header.first_col, header.last_col, region_end):
+            if not self._row_is_subheader(candidate_row, first_col, last_col, region_end):
                 break
             rows.append(candidate_row)
 
-        first_col, last_col = header.first_col, header.last_col
+        header.first_col, header.last_col = first_col, last_col
         band = HeaderBand(
             top_row=header.row,
             bottom_row=rows[-1],
@@ -834,6 +875,35 @@ class SheetAnalyzer:
             )
         band.groups.sort(key=lambda item: column_index_from_string(item["first_col"]))
         return band
+
+    def _row_is_merged_parent(self, row: int, first_col: int, last_col: int) -> bool:
+        """A text-only row whose horizontal merges form the header's parent level."""
+        cells = [
+            cell
+            for col in range(first_col, last_col + 1)
+            if (cell := self.grid.get(row, col)) is not None and not cell.is_empty
+        ]
+        if not cells:
+            return False
+        for cell in cells:
+            value = cell.value
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return False
+            if isinstance(value, str) and (looks_like_number(value) or looks_like_date(value)):
+                return False
+        merges = [
+            (min_col, max_col)
+            for min_row, min_col, max_row, max_col in self.grid.merged_ranges
+            if min_row == row == max_row and min_col <= last_col and max_col >= first_col
+            and max_col - min_col >= 1
+        ]
+        if not merges:
+            return False
+        if len(merges) == 1 and merges[0][0] <= first_col and merges[0][1] >= last_col:
+            # One merge across the whole span is a title, not a parent header.
+            return False
+        covered = sum(max_col - min_col + 1 for min_col, max_col in merges)
+        return covered >= 2
 
     def _row_is_subheader(self, row: int, first_col: int, last_col: int, region_end: int) -> bool:
         cells = [
@@ -1223,7 +1293,9 @@ class SheetAnalyzer:
         if any(not float(value).is_integer() for value in values):
             return False
         ordered = [int(value) for value in values]
-        return ordered == list(range(ordered[0], ordered[0] + len(ordered)))
+        # A sequence that starts at 4 or 20 is a measure, not a row number.
+        # Only 0..n / 1..n is evidence of a generated row identifier.
+        return ordered[0] in (0, 1) and ordered == list(range(ordered[0], ordered[0] + len(ordered)))
 
     @staticmethod
     def _institution_token_ratio(samples: Iterable[str]) -> float:

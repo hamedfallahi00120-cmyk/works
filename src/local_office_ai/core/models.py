@@ -458,6 +458,10 @@ class SheetMeta:
     formula_count: int = 0
     error_cells: list[str] = field(default_factory=list)
     table_count: int = 0
+    print_area: str = ""
+    print_titles: str = ""
+    row_page_breaks: int = 0
+    column_page_breaks: int = 0
     suspicious: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -475,6 +479,10 @@ class SheetMeta:
             "formula_count": self.formula_count,
             "error_cells": list(self.error_cells),
             "table_count": self.table_count,
+            "print_area": self.print_area,
+            "print_titles": self.print_titles,
+            "row_page_breaks": self.row_page_breaks,
+            "column_page_breaks": self.column_page_breaks,
             "suspicious": list(self.suspicious),
         }
 
@@ -557,6 +565,9 @@ class AnalysisResult:
     # columns/cells/period evidence).  Typed as Any to avoid a models <-> excel
     # import cycle; the object implements ``to_dict``.
     extraction: Any = None
+    # Phase-03 extraction report: per-cell provenance records, coverage,
+    # duplicate rows, and every incomplete/error finding.
+    extraction_report: Any = None
     # Explicit semantic roles per extracted field and recorded data-quality
     # findings.  Both are produced before statistical conclusions are drawn.
     semantics: Any = None
@@ -622,6 +633,11 @@ class AnalysisResult:
                 self.extraction.to_dict()
                 if hasattr(self.extraction, "to_dict")
                 else self.extraction
+            ),
+            "extraction_report": (
+                self.extraction_report.to_dict()
+                if hasattr(self.extraction_report, "to_dict")
+                else self.extraction_report
             ),
             "semantics": (
                 self.semantics.to_dict()

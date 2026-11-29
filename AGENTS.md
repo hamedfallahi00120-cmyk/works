@@ -620,6 +620,53 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 - See `docs/PHASE_02_AI_OLLAMA_RELIABILITY.md` for the full comparison, remaining limits,
   rollback and the owner acceptance command.
 
+### Phase 03 document ingestion and structured extraction
+
+- `excel/row_roles.py` is the stable public row-role contract: `HEADER`, `DATA`,
+  `SUBTOTAL`, `TOTAL`, `NOTE`, `PERCENTAGE`, `IDENTIFIER`, `EMPTY`, `UNKNOWN`.
+  `STRUCTURAL_ROLES` (header/subtotal/total/note/percentage/empty) never enter a sum,
+  mean or group aggregate. A row whose numeric cells all belong to identifier columns is
+  `IDENTIFIER`, never a measure.
+- `SheetMeta` also records `print_area`, `print_titles`, `row_page_breaks` and
+  `column_page_breaks`; `max_normalized_rows` (20 000) bounds the standardized-row view
+  without dropping structural rows from traceability.
+- `excel/units.py` reads units and scale words from the header only (`تومان`, `ریال`,
+  `نفر`, `مورد`, `دستگاه`, `درصد`, `هزار/میلیون/میلیارد/همت`, English aliases). A
+  percentage column keeps its mean but reports no arithmetic sum.
+- `sheet_analyzer.find_header` is adaptive: it probes `header_scan_rows`, then doubles
+  the window until the region ends. Never reintroduce a fixed 20/25-row cap.
+  `detect_header_band` expands upward into a merged parent row, and
+  `TableDetector._drop_merge_overlaps` keeps one table per merged header band.
+- `ExtractionModelBuilder` stores `standard_row_roles` and `standard_summary_rows` on
+  every block, plus column unit/percentage fields.
+- `ingestion/records.py` is the intermediate record standard. `ExtractionRecord` keeps
+  source file/hash, sheet/page/slide, table/row/column IDs, cell range, raw value,
+  normalized value, data type, row role, unit, extraction method, confidence and
+  validation status. Raw is never replaced by normalized. `ExtractionReport` adds
+  coverage, duplicate rows, issues and JSON/Markdown writers. A no-table document is a
+  warning when text/charts exist and a failure when nothing was extracted.
+- `ingestion/reader.py` extracts Word body order, headings, tables, horizontal and
+  vertical merged cells (deduplicated by stable XML path, not object id),
+  headers/footers, footnotes and dates; PDF page classification (`text`, `mixed`,
+  `scanned`, `image`, `empty`), OCR fallback only when no text layer, page numbers,
+  image quality, OCR confidence, unreadable pages and text tables; PowerPoint text,
+  tables, charts, notes, slide order, the embedded chart-workbook relationship and each
+  series' data references.
+- Mixed-document reports add `گزارش استخراج` and `خطاها و داده ناقص`. Single-workbook
+  runs attach `AnalysisResult.extraction_report` and write
+  `<stem>_<hash>_extraction_report.json/.md` to `data/processed/`.
+- `tests/test_phase03_extraction.py` (39 tests) covers adaptive headers, merged headers,
+  row roles, hidden sheets/rows/columns, repeated headers, blank cells, a synthetic
+  25-column five-month accident workbook with two zones, passage names, explicit
+  accident/casualty indicators and zone subtotals, an accident workbook with two stacked
+  sections, Word/PDF/PPTX extraction (including vertical merges, mixed PDF pages and PDF
+  tables), broken documents, incomplete CSV, units/percentages, cached formulas, print
+  areas/page breaks, Arabic digits, temporal-key protection, secondary-column subtotals,
+  text-in-measure warnings, identifier-only rows, direct image OCR evidence, duplicate
+  rows and report files.
+- Real accident/workbook acceptance is owner-side. See
+  `docs/PHASE_03_DOCUMENT_INGESTION.md` for the exact scope, limits and commands.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
@@ -639,11 +686,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    (**Output Format Routing and Word Template Architecture**), Prompt 04B
    (**DOCX Report Writer and Persian RTL Rendering**), Prompt 05A
    (**Quality Gate Architecture and Data Provenance**) and Prompt 05B
-   (**End-to-End Acceptance Testing and False-Success Prevention**) are implemented.
-   Do not repeat them or substitute audit Phase 1a for them. The release-stabilization
-   stage added documentation corrections, deployment hardening and the release package;
-   it did not re-implement anything. The next engineering action starts only after the
-   owner accepts the current state.
+   (**End-to-End Acceptance Testing and False-Success Prevention**) and Phase 03
+   (**Document Ingestion and Structured Extraction**) are implemented. Do not repeat
+   them or substitute audit Phase 1a for them. The release-stabilization stage added
+   documentation corrections, deployment hardening and the release package; it did not
+   re-implement anything. The next engineering action starts only after the owner
+   accepts the current state.
 6. Follow the supplied shared execution contract: one dedicated branch per stage,
    focused tests, actual evidence, no merge/push to `main`, no rewrite of project
    architecture, Python as the numeric source of truth, and Qwen for narrative only.
@@ -678,6 +726,8 @@ from the CI gate with `-m "not requires_sample"`; they are not counted as succes
   `accident_semantics.py` separates accident counts from casualties.
   `statistical_analysis.py` is the general engine; `generic_report.py` holds the generic
   report sheets as a mixin. `validation.py` holds the 9-check quality checklist.
+- `src/local_office_ai/ingestion/` — multi-format readers (`reader.py`), bounded table
+  profiling (`statistics.py`) and the Phase-03 record/report standard (`records.py`).
 - `src/local_office_ai/ai/` — Ollama client, context builder, prompts, response validator,
   analyzer (model + deterministic fallback), ComfyUI image studio.
 - `src/local_office_ai/quality/` — the central gate and evidence layer:
@@ -723,6 +773,7 @@ from the CI gate with `-m "not requires_sample"`; they are not counted as succes
 ```bash
 python -m pip install -r requirements.txt -r requirements-documents.txt -r requirements-dev.txt
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"   # public gate (CI): private workbook not shipped
+python -m pytest tests/test_phase03_extraction.py -o addopts="" -q     # Phase 03 focused acceptance
 python -m pytest tests -o addopts="" -q -ra          # full suite; only when data/input/Book2_AI_V4_2_Monitored.xlsx exists
 Run_Tests.bat                                        # Windows: same public gate in venv; --all for the full suite
 Build_Release.bat                                    # build the integrated release zip in dist/

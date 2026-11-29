@@ -24,6 +24,7 @@ from local_office_ai.excel.normalization import (
     parse_value,
 )
 from local_office_ai.excel.sheet_analyzer import SheetGrid, summary_label_role
+from local_office_ai.excel.row_roles import classify_standard_rows
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
@@ -43,6 +44,9 @@ class ColumnStats:
     coverage: float
     is_identifier: bool = False
     is_temporal_key: bool = False
+    is_percentage: bool = False
+    unit: str = ""
+    unit_dimension: str = ""
     total: Decimal | None = None
     mean: Decimal | None = None
     median: Decimal | None = None
@@ -86,6 +90,9 @@ class ColumnStats:
             "coverage": round(self.coverage, 4),
             "is_identifier": self.is_identifier,
             "is_temporal_key": self.is_temporal_key,
+            "is_percentage": self.is_percentage,
+            "unit": self.unit,
+            "unit_dimension": self.unit_dimension,
             "total": _d(self.total),
             "mean": _d(self.mean),
             "median": _d(self.median),
@@ -557,6 +564,9 @@ class StatisticalAnalyzer:
         else:
             kind = ValueKind.TEXT if non_empty else ValueKind.EMPTY
 
+        from local_office_ai.excel.units import detect_unit
+
+        unit = detect_unit(column.header)
         identifier = self._is_identifier(column, values, texts, numbers, kind)
         temporal = column.statistical_role is DataRole.TEMPORAL_KEY
         if temporal:
@@ -574,10 +584,20 @@ class StatisticalAnalyzer:
             coverage=non_empty / max(1, len(channel.rows)),
             is_identifier=identifier,
             is_temporal_key=temporal,
+            is_percentage=unit.is_percentage,
+            unit=unit.canonical,
+            unit_dimension=unit.dimension,
         )
 
-        if kind is ValueKind.NUMBER and numbers and not temporal:
+        if kind is ValueKind.NUMBER and numbers and not temporal and not identifier:
             self._fill_numeric(stats, numbers)
+            if unit.is_percentage:
+                # A percentage is a ratio: its mean is meaningful, its arithmetic
+                # sum is not a count.  Keep the values and drop the misleading total.
+                stats.total = None
+                stats.warnings.append("ستون درصد است؛ مجموع حسابی آن به‌عنوان شمارش گزارش نشد.")
+            elif unit.unit:
+                stats.warnings.append(f"واحد ستون از عنوان: {unit.canonical}")
         elif kind is ValueKind.DATE and dates:
             methods = channel.date_methods.get(column.index, Counter())
             jalali_count = sum(count for method, count in methods.items() if method.startswith("jalali"))
@@ -642,6 +662,8 @@ class StatisticalAnalyzer:
             stats.cv_percent = (stats.std_sample / abs(mean) * HUNDRED).quantize(Decimal("0.01"))
 
     def _is_identifier(self, column, values, texts, numbers, kind) -> bool:
+        if column.statistical_role is DataRole.IDENTIFIER:
+            return True
         if column.role is ColumnRole.ID:
             return True
         if not values:
@@ -1182,8 +1204,15 @@ class _TableChannel:
         self.truncated = table.row_count > max_rows
         last_row = min(table.last_data_row, table.first_data_row + max_rows - 1)
         subtotal_rows = set(table.subtotal_rows)
+        standard_roles = classify_standard_rows(
+            grid,
+            table,
+            list(table.header_rows or [table.header_row]),
+            block_end_row=table.block_end_row or table.last_data_row,
+        )
+        structural_rows = {record.row for record in standard_roles if record.is_structural}
         for row in range(table.first_data_row, last_row + 1):
-            if row in subtotal_rows:
+            if row in subtotal_rows or row in structural_rows:
                 continue
             parsed_cells: list[tuple[Any, Any, str]] = []
             total_row = False

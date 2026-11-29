@@ -7,6 +7,8 @@ from statistics import median
 from typing import Any
 
 from local_office_ai.excel.normalization import parse_number
+from local_office_ai.excel.semantic_vocabulary import identifier_evidence
+from local_office_ai.excel.units import detect_unit
 
 _IDENTIFIER_WORDS = ("شناسه", "کد", "ردیف", "شماره", "سریال", "پلاک", "کدپستی", "id", "identifier", "serial", "code", "index", "no.")
 _TEMPORAL_WORDS = ("تاریخ", "روز", "ماه", "سال", "زمان", "ساعت", "date", "day", "month", "year", "time")
@@ -31,6 +33,14 @@ def profile_table(source: str, location: str, title: str, headers: list[str], ro
         values = [row[index] if index < len(row) else None for row in rows]
         nonempty = [value for value in values if value is not None and str(value).strip()]
         if not nonempty:
+            continue
+        unit = detect_unit(header)
+        numeric_values = []
+        for value in nonempty:
+            parsed = parse_number(value, numeric_context=True)
+            if parsed.value is not None and isinstance(parsed.value, Decimal):
+                numeric_values.append(float(parsed.value))
+        if identifier_evidence(header, numeric_values, [str(value) for value in nonempty]):
             continue
         parsed: list[Decimal] = []
         for value in nonempty:
@@ -63,7 +73,10 @@ def profile_table(source: str, location: str, title: str, headers: list[str], ro
                 "std_sample": std,
                 "min": min(ordered),
                 "max": max(ordered),
-                "sum": sum(ordered, Decimal(0)),
+                "sum": None if unit.is_percentage else sum(ordered, Decimal(0)),
+                "unit": unit.canonical,
+                "unit_dimension": unit.dimension,
+                "is_percentage": unit.is_percentage,
             }
         )
     return profiles
@@ -93,6 +106,9 @@ def profile_excel_analysis(source: str, analysis: Any) -> list[dict[str, Any]]:
                 "min": getattr(column, "minimum", None),
                 "max": getattr(column, "maximum", None),
                 "sum": getattr(column, "total", None),
+                "unit": getattr(column, "unit", ""),
+                "unit_dimension": getattr(column, "unit_dimension", ""),
+                "is_percentage": getattr(column, "is_percentage", False),
             }
         )
     return profiles

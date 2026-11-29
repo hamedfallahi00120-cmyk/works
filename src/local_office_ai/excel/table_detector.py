@@ -22,6 +22,8 @@ from local_office_ai.excel.sheet_analyzer import (
     HeaderCandidate,
     SheetAnalyzer,
     SheetGrid,
+    is_grand_total_label,
+    is_subtotal_label,
     is_total_label,
     summary_label_role,
 )
@@ -74,7 +76,7 @@ class TableDetector:
                 for candidate in candidates:
                     if candidate.band is None:
                         candidate.band = analyzer.detect_header_band(candidate, region.end)
-                    table, data_end = self._build_table(analyzer, grid, candidate, region.end)
+                    table, data_end = self._build_table(analyzer, grid, candidate, region.end, region.start)
                     last_row = max(last_row, data_end)
                     if table is not None:
                         has_numbers = any(column.numeric_ratio >= 0.3 for column in table.columns)
@@ -83,6 +85,9 @@ class TableDetector:
                 position = max(last_row, header.row) + 1
 
             structure.tables = self._dedupe_tables(structure.tables)
+            structure.tables = self._drop_merge_overlaps(
+                structure.tables, max(1, int(getattr(self.settings, "max_header_rows", 3)))
+            )
             for key_value in self._detect_key_value(analyzer, grid, region.start, region.end, structure.tables):
                 structure.key_value_tables.append(key_value)
         LOGGER.info(
@@ -123,6 +128,61 @@ class TableDetector:
             kept.append(table)
         return kept
 
+    @staticmethod
+    def _drop_merge_overlaps(
+        tables: list[TableCandidate], header_window: int
+    ) -> list[TableCandidate]:
+        """Never report merge-generated header variants as independent tables.
+
+        Candidates that overlap in columns, start within a header band of each
+        other and cover the same data rows are one table.  The wider column
+        span (or the earlier header row when spans are equal) wins.  Genuine
+        side-by-side tables have disjoint column spans and are untouched.
+        """
+        ordered = sorted(
+            tables,
+            key=lambda item: (item.header_row, -(item.last_col - item.first_col)),
+        )
+        kept: list[TableCandidate] = []
+        for table in ordered:
+            overlapping = None
+            for other in kept:
+                if other.sheet != table.sheet:
+                    continue
+                if abs(other.header_row - table.header_row) > header_window + 1:
+                    continue
+                if other.last_col < table.first_col or table.last_col < other.first_col:
+                    continue
+                if (
+                    other.last_data_row < table.first_data_row
+                    or table.last_data_row < other.first_data_row
+                ):
+                    continue
+                width_other = other.last_col - other.first_col
+                width_table = table.last_col - table.first_col
+                if width_other >= width_table:
+                    overlapping = other
+                    break
+                overlapping = table
+                break
+            if overlapping is None:
+                kept.append(table)
+            elif overlapping is table:
+                kept = [
+                    item
+                    for item in kept
+                    if not (
+                        item.sheet == table.sheet
+                        and item.last_col >= table.first_col
+                        and table.last_col >= item.first_col
+                        and abs(item.header_row - table.header_row) <= header_window + 1
+                        and item.last_data_row >= table.first_data_row
+                        and table.last_data_row >= item.first_data_row
+                    )
+                ]
+                kept.append(table)
+        return kept
+
     # ------------------------------------------------------------------ #
     def _build_table(
         self,
@@ -130,6 +190,7 @@ class TableDetector:
         grid: SheetGrid,
         header: HeaderCandidate,
         region_end: int,
+        region_start: int = 1,
     ) -> tuple[TableCandidate | None, int]:
         first_col, last_col = header.first_col, header.last_col
         width = last_col - first_col + 1
@@ -213,7 +274,7 @@ class TableDetector:
                 )
 
         kind, confidence, reasons = self._classify(profiles, row_count, grid, data_start, last_data)
-        title_cell = self._find_title(grid, header.row)
+        title_cell = self._find_title(grid, header.row, region_start)
         table = TableCandidate(
             sheet=grid.sheet_name,
             header_row=header.row,
@@ -247,8 +308,13 @@ class TableDetector:
         )
         return table, block_end
 
-    def _find_title(self, grid: SheetGrid, header_row: int) -> str:
-        for row in range(header_row - 1, max(header_row - 4, 0), -1):
+    def _find_title(self, grid: SheetGrid, header_row: int, region_start: int = 1) -> str:
+        """Nearest single-text title row above the header, anywhere in the region.
+
+        Long introductions are common in administrative workbooks.  The title
+        search therefore follows the region instead of a fixed four-row window.
+        """
+        for row in range(header_row - 1, max(region_start - 1, 0), -1):
             cells = [cell for cell in grid.row_cells(row) if not cell.is_empty]
             if len(cells) == 1 and isinstance(cells[0].value, str) and len(cells[0].value.strip()) > 3:
                 return cells[0].value.strip()[:120]
@@ -341,6 +407,20 @@ class TableDetector:
             ):
                 return False
             if self._row_is_total(grid, candidate, first_col, last_col):
+                current_text = self._first_text(grid, row, first_col, last_col)
+                current_is_grand = bool(
+                    current_text is not None and is_grand_total_label(current_text.value)
+                )
+                candidate_text = self._first_text(grid, candidate, first_col, last_col)
+                candidate_is_grand = bool(
+                    candidate_text is not None and is_grand_total_label(candidate_text.value)
+                )
+                if not current_is_grand and (candidate_is_grand or is_subtotal_label(
+                    candidate_text.value if candidate_text is not None else ""
+                )):
+                    # A zone/subtotal row followed by another subtotal or by the
+                    # grand total is still a subtotal, not the end of the block.
+                    return True
                 if any(
                     self._row_is_total(grid, later, first_col, last_col)
                     for later in range(candidate + 1, region_end + 1)

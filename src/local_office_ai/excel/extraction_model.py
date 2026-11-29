@@ -59,6 +59,11 @@ from local_office_ai.excel.row_classification import (
     classify_block_rows,
     summary_rows_from_roles,
 )
+from local_office_ai.excel.row_roles import (
+    classify_standard_rows,
+    standard_summary_rows,
+)
+from local_office_ai.excel.units import detect_unit
 from local_office_ai.excel.sheet_analyzer import SheetGrid, summary_label_role
 
 DEFAULT_MAX_CELLS_PER_BLOCK = 4000
@@ -173,6 +178,10 @@ class ColumnModel:
     empty_ratio: float = 0.0
     samples: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    unit: str = ""
+    unit_dimension: str = ""
+    unit_scale: int = 1
+    is_percentage: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -193,6 +202,10 @@ class ColumnModel:
             "empty_ratio": round(self.empty_ratio, 4),
             "samples": list(self.samples),
             "notes": list(self.notes),
+            "unit": self.unit,
+            "unit_dimension": self.unit_dimension,
+            "unit_scale": self.unit_scale,
+            "is_percentage": self.is_percentage,
         }
 
 
@@ -217,6 +230,8 @@ class BlockModel:
     cells_truncated: bool = False
     row_roles: list[dict[str, Any]] = field(default_factory=list)
     summary_rows: dict[str, list[int]] = field(default_factory=dict)
+    standard_row_roles: list[dict[str, Any]] = field(default_factory=list)
+    standard_summary_rows: dict[str, list[int]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -232,6 +247,10 @@ class BlockModel:
             "cells_truncated": self.cells_truncated,
             "row_roles": list(self.row_roles),
             "summary_rows": {key: list(value) for key, value in self.summary_rows.items()},
+            "standard_row_roles": list(self.standard_row_roles),
+            "standard_summary_rows": {
+                key: list(value) for key, value in self.standard_summary_rows.items()
+            },
             "periods": list(self.periods),
             "period_evidence": list(self.period_evidence),
             "period_status": self.period_status,
@@ -322,8 +341,18 @@ class ExtractionModelBuilder:
         grids: dict[str, SheetGrid],
         structures: dict[str, Any],
         intelligence: Any = None,
-        max_cells_per_block: int = DEFAULT_MAX_CELLS_PER_BLOCK,
+        max_cells_per_block: int | None = None,
     ) -> WorkbookModel:
+        if max_cells_per_block is None:
+            max_cells_per_block = int(
+                getattr(
+                    self.settings,
+                    "extraction_max_cells_per_block",
+                    DEFAULT_MAX_CELLS_PER_BLOCK,
+                )
+                or DEFAULT_MAX_CELLS_PER_BLOCK
+            )
+        max_cells_per_block = max(1, max_cells_per_block)
         path = Path(source_path)
         sheets: list[SheetModel] = []
         workbook_sources: list[PeriodSource] = [
@@ -579,11 +608,19 @@ class ExtractionModelBuilder:
                 empty_ratio=column.empty_ratio,
                 samples=list(column.samples),
                 notes=list(column.notes),
+                unit=unit.unit,
+                unit_dimension=unit.dimension,
+                unit_scale=unit.scale,
+                is_percentage=unit.is_percentage,
             )
             for column in table.columns
+            for unit in (detect_unit(column.header),)
         ]
         block_end = table.block_end
         row_roles = classify_block_rows(
+            grid, table, header_rows, block_end_row=block_end
+        )
+        standard_roles = classify_standard_rows(
             grid, table, header_rows, block_end_row=block_end
         )
         cells, truncated = self._cells(grid, table, header_rows, max_cells)
@@ -629,6 +666,8 @@ class ExtractionModelBuilder:
             cells_truncated=truncated,
             row_roles=[record.to_dict() for record in row_roles],
             summary_rows=summary_rows_from_roles(row_roles),
+            standard_row_roles=[record.to_dict() for record in standard_roles],
+            standard_summary_rows=standard_summary_rows(standard_roles),
         )
         return block, own_sources
 

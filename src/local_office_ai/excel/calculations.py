@@ -27,7 +27,9 @@ from local_office_ai.core.models import (
     ValueKind,
 )
 from local_office_ai.core.settings import Settings
-from local_office_ai.excel.sheet_analyzer import SheetGrid, is_total_label
+from local_office_ai.excel.row_classification import row_summary_label, structural_summary_role
+from local_office_ai.excel.sheet_analyzer import SheetGrid, summary_label_role
+from local_office_ai.excel.units import detect_unit
 
 LOGGER = get_logger(__name__)
 
@@ -444,12 +446,32 @@ class FinancialCalculator:
 
         calculations: list[Calculation] = []
         rows = range(table.first_data_row, min(table.last_data_row, table.first_data_row + limit_rows - 1) + 1)
+        structural_rows = set(table.subtotal_rows) | set(table.grand_total_rows)
+        for row in rows:
+            if row in structural_rows:
+                continue
+            label = ""
+            for col in range(table.first_col, min(table.last_col, table.first_col + 4) + 1):
+                cell = grid.get(row, col)
+                if cell is not None and isinstance(cell.value, str) and cell.value.strip():
+                    label = cell.value.strip()
+                    break
+            extra_role, _ = row_summary_label(
+                grid, row, table.first_col, table.last_col
+            )
+            if extra_role or (label and summary_label_role(label)):
+                structural_rows.add(row)
         for column in table.columns:
             if column.data_type is ValueKind.NUMBER:
                 if column.statistical_role in {DataRole.IDENTIFIER, DataRole.TEMPORAL_KEY}:
                     continue
+                header_text = str(column.header or "")
+                if "%" in header_text or "٪" in header_text or "درصد" in header_text:
+                    continue
                 numbers: list[Decimal] = []
                 for row in rows:
+                    if row in structural_rows:
+                        continue
                     cell = grid.get(row, column.index)
                     if cell is None or cell.is_empty:
                         continue
@@ -518,7 +540,7 @@ class FinancialCalculator:
                             [],
                         )
                     )
-        calculations.extend(self._group_sums(grid, table, rows))
+        calculations.extend(self._group_sums(grid, table, rows, structural_rows))
         return calculations
 
     def _group_sums(
@@ -526,23 +548,38 @@ class FinancialCalculator:
         grid: SheetGrid,
         table: TableCandidate,
         rows: range,
+        structural_rows: set[int] | None = None,
         max_groups: int = 12,
     ) -> list[Calculation]:
         """Group the table by its most descriptive text column and sum the measure.
 
         The grouping column is chosen from the data, never from a fixed letter: a
-        text column with 2..12 distinct values that is not an identifier.
+        text column with 2..12 distinct values that is not an identifier.  Summary
+        rows are excluded before grouping, so a zone subtotal is never added to the
+        zone's own components.  The summary label may be in a secondary column, so
+        the whole leading row is checked, not only the leftmost label.
         """
         from local_office_ai.excel.normalization import parse_value
 
+        structural = set(structural_rows or ())
+
+        def _usable_measure(column: Any) -> bool:
+            if column.data_type is not ValueKind.NUMBER:
+                return False
+            if column.statistical_role in {DataRole.IDENTIFIER, DataRole.TEMPORAL_KEY}:
+                return False
+            header = str(column.header or "")
+            return not any(token in header for token in ("%", "٪", "درصد", "percent"))
+
         measure = None
         for role in (ColumnRole.AMOUNT, ColumnRole.INSTALLMENT, ColumnRole.PRINCIPAL):
-            measure = table.column_by_role(role)
-            if measure is not None:
+            candidate = table.column_by_role(role)
+            if candidate is not None and _usable_measure(candidate):
+                measure = candidate
                 break
         if measure is None:
             measure = next(
-                (column for column in table.columns if column.data_type is ValueKind.NUMBER),
+                (column for column in table.columns if _usable_measure(column)),
                 None,
             )
         if measure is None:
@@ -556,12 +593,19 @@ class FinancialCalculator:
                 continue
             groups: dict[str, Decimal] = {}
             for row in rows:
+                if row in structural:
+                    continue
+                extra_role, _ = row_summary_label(
+                    grid, row, table.first_col, table.last_col
+                )
+                if extra_role is not None:
+                    continue
                 key_cell = grid.get(row, column.index)
                 value_cell = grid.get(row, measure.index)
                 if key_cell is None or key_cell.is_empty or value_cell is None or value_cell.is_empty:
                     continue
                 key = str(key_cell.value).strip()
-                if not key or is_total_label(key):
+                if not key or structural_summary_role(key, allow_note=True):
                     continue
                 parsed = parse_value(value_cell.value, kind_hint=ValueKind.NUMBER)
                 if not isinstance(parsed.value, Decimal):
@@ -574,6 +618,7 @@ class FinancialCalculator:
 
         _, group_column, groups = best
         total = _sum(groups.values())
+        unit = detect_unit(measure.header).canonical
         prefix = f"{group_column.letter}:{group_column.header or 'بدون عنوان'}"
         results: list[Calculation] = [
             self._calc(
@@ -596,7 +641,7 @@ class FinancialCalculator:
                     f"group_sum::{prefix}::{name}",
                     f"جمع {measure.header or measure.letter} برای «{name}»",
                     amount,
-                    "",
+                    unit,
                     f"فیلتر ردیف‌های «{group_column.header}» = «{name}» و جمع ستون "
                     f"«{measure.header or measure.letter}»",
                     [],

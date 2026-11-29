@@ -38,6 +38,8 @@ class MixedReportWriter:
             self._tables(workbook, result)
         if result.extracted_text:
             self._text(workbook, result)
+        if getattr(result, "extraction_reports", None):
+            self._extraction_report(workbook, result)
         workbook.properties.title = "Local Office AI - گزارش ترکیبی اسناد"
         workbook.properties.creator = "Local Office AI"
         workbook.properties.subject = "تحلیل داده و اسناد اداری"
@@ -217,6 +219,63 @@ class MixedReportWriter:
         self._body(ws, 4, row - 1, 1, 6)
         self._widths(ws, {"A": 34, "B": 18, "C": 28, "D": 10, "E": 65, "F": 90})
         ws.auto_filter.ref = f"A3:F{max(3, row - 1)}"
+
+    def _extraction_report(self, wb: Workbook, result: Any) -> None:
+        reports = list(getattr(result, "extraction_reports", []) or [])
+        ws = wb.create_sheet("گزارش استخراج")
+        self._base(ws, "پوشش، دقت و ردیابی استخراج هر منبع", 10)
+        headers = [
+            "فایل", "نوع", "هش فایل", "جدول", "رکورد سلولی", "پوشش سلول",
+            "پوشش نرمال‌سازی", "ردیف تکراری", "خطا/هشدار", "وضعیت",
+        ]
+        self._header(ws, 3, headers)
+        for row, report in enumerate(reports, start=4):
+            values = [
+                report.source_file,
+                report.kind,
+                (report.source_hash or "")[:12],
+                report.table_count,
+                report.record_count,
+                f"{report.coverage:.1%}",
+                f"{report.normalization_coverage:.1%}",
+                sum(len(group.row_numbers) for group in report.duplicates),
+                len(report.issues),
+                "ناموفق" if report.failed else "قابل استفاده با هشدار",
+            ]
+            for col, value in enumerate(values, start=1):
+                ws.cell(row, col, self._value(value))
+            ws.cell(row, 10).fill = PatternFill("solid", fgColor=RED if report.failed else GREEN)
+        last = 3 + len(reports)
+        self._body(ws, 4, last, 1, len(headers))
+        self._widths(ws, {"A": 36, "B": 14, "C": 16, "D": 10, "E": 14, "F": 14, "G": 18, "H": 14, "I": 12, "J": 26})
+        if reports:
+            ws.auto_filter.ref = f"A3:J{last}"
+
+        issues_ws = wb.create_sheet("خطاها و داده ناقص")
+        self._base(issues_ws, "خطاها، داده ناقص و ردیف‌های تکراری", 7)
+        issue_headers = ["فایل", "محل", "جدول", "ردیف", "ستون", "نوع", "پیام"]
+        self._header(issues_ws, 3, issue_headers)
+        row = 4
+        for report in reports:
+            for issue in report.issues:
+                values = [
+                    report.source_file, issue.location, issue.table_id, issue.row_id,
+                    issue.column_id, issue.kind, issue.message,
+                ]
+                for col, value in enumerate(values, start=1):
+                    issues_ws.cell(row, col, self._value(value))
+                severity = issue.severity
+                issues_ws.cell(row, 6).fill = PatternFill(
+                    "solid", fgColor=RED if severity == "FAIL" else YELLOW
+                )
+                row += 1
+                if row > 5004:
+                    break
+            if row > 5004:
+                break
+        self._body(issues_ws, 4, row - 1, 1, len(issue_headers))
+        self._widths(issues_ws, {"A": 32, "B": 18, "C": 24, "D": 10, "E": 10, "F": 20, "G": 90})
+        issues_ws.auto_filter.ref = f"A3:G{max(3, row - 1)}"
 
     def _text(self, wb: Workbook, result: Any) -> None:
         ws = wb.create_sheet("متن استخراج‌شده")

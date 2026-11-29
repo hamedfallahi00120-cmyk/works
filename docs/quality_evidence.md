@@ -29,6 +29,8 @@ this file; it is never presented as the result of a later run.
 | Open prompt stages | None. 01A–05B are merged; the next stage starts only after owner acceptance |
 | Production source fixes in the preparation baseline | None; Prompts 01A–05B add the production changes described below |
 | Release-stabilization changes | Documentation, deployment hardening, release builder and tests only; no analysis, calculation, report or UI behaviour changed |
+| Phase 03 implementation | `feat/phase-03-document-ingestion`; adaptive headers, merge consolidation, row roles, intermediate records, Word/PDF/PPTX extraction and extraction reports |
+| Phase 03 sandbox evidence | 466 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -m "not requires_sample"`) |
 
 ## Evidence labels
 
@@ -36,6 +38,57 @@ this file; it is never presented as the result of a later run.
 - `[GHA-WIN]`: GitHub-hosted Windows Actions runner. This is CI evidence, not the user's local installation.
 - `[WIN-TARGET]`: the actual user environment at `F:\Local-Office-AI`, Python 3.14.7. Not accessed or validated from this session.
 
+
+## Phase 03 evidence (document ingestion and structured extraction)
+
+### Implemented in the sandbox [SBX]
+
+- Adaptive header search replaces the fixed 20/25-row cap; the 20/30/45-row probe
+  scenario finds the header.
+- Merged parent headers produce one table with `header_rows=[2, 3]`, not overlapping
+  candidates.
+- `excel/row_roles.py` publishes `HEADER/DATA/SUBTOTAL/TOTAL/NOTE/PERCENTAGE/IDENTIFIER/
+  EMPTY/UNKNOWN`; structural rows never enter an aggregate.
+- Identifier columns are no longer summed (a plaque column with 12345/23456/34567 keeps
+  its count but no total), and a sequential measure starting at 4 is not treated as a
+  row number.
+- Percentage columns keep mean/median and report no arithmetic sum.
+- `ingestion/records.py` keeps a per-cell record with source, hash, location, IDs, cell
+  range, raw value, normalized value, data type, row role, unit, extraction method,
+  confidence and validation status.
+- Word/PDF/PPTX extraction covers body order, merged cells, header/footer, footnotes,
+  dates, page classification, OCR fallback, unreadable pages, charts and speaker notes.
+- Mixed reports add `گزارش استخراج` and `خطاها و داده ناقص`.
+- `tests/test_phase03_extraction.py` adds 39 tests, including a synthetic 25-column
+  five-month accident workbook with two zones, passage names, explicit accident/casualty
+  indicators, zone subtotals and a grand total; an 826-row × 25-column workbook whose
+  826 normalized rows keep `row_role=data`; cached formula values; print areas and page
+  breaks; temporal-key protection; secondary-column subtotals; Arabic-Indic digits;
+  text-in-measure warnings; mixed/text PDF pages and tables; vertical Word merges;
+  identifier-only rows; direct image OCR evidence (readable and unreadable); and an
+  accident workbook with two stacked sections.
+
+### Test run [SBX]
+
+```text
+python -m pytest tests -o addopts="" -q -m "not requires_sample"
+-> 466 passed, 3 skipped, 36 deselected (exit 0)
+```
+
+The 36 `requires_sample` tests still require the non-public reference workbook and were
+not counted as successes. The real accident workbook and the old Word reference are not
+in the repository; their acceptance is **NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE
+REQUIRED** (`docs/PHASE_03_DOCUMENT_INGESTION.md`).
+
+### Known Phase 03 limits [SBX]
+
+- Real-file acceptance is owner-side.
+- PDF tables depend on the PDF layout; complex layouts may need OCR or review.
+- OCR needs Tesseract and `fas.traineddata`; without them a page is marked unreadable.
+- PowerPoint charts record embedded series only; external links are not followed.
+- Duplicate rows are reported, never deleted.
+- A formula-only total without a cached value keeps the formula and marks the value
+  missing.
 
 ## Phase-1a preparation evidence (before original Prompt 01A)
 

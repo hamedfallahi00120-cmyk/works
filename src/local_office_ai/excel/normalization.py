@@ -675,7 +675,7 @@ def looks_like_number(text: Any) -> bool:
     value = strip_invisible(normalize_digits(text)).strip()
     if not value or value.upper() in EXCEL_ERRORS or not re.search(r"\d", value):
         return False
-    letters = re.sub(r"[\d\s.,٬٫'’_%()\[\]+*/\-−–—]", "", value)
+    letters = re.sub(r"[\d\s.,٬٫'’_%٪()\[\]+*/\-−–—]", "", value)
     if letters:
         lowered = value.lower()
         for token in CURRENCY_TOKENS:
@@ -684,7 +684,7 @@ def looks_like_number(text: Any) -> bool:
             lowered = lowered.replace(token.lower(), " ")
         for token in ("حدود", "تقریبا", "تقریباً", "بالغ"):
             lowered = lowered.replace(token, " ")
-        letters = re.sub(r"[\d\s.,٬٫'’_%()\[\]+*/\-−–—]", "", lowered)
+        letters = re.sub(r"[\d\s.,٬٫'’_%٪()\[\]+*/\-−–—]", "", lowered)
         return not letters
     return True
 
