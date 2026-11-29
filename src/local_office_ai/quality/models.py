@@ -78,7 +78,13 @@ def worst_status(statuses: Iterable[GateStatus | str | None]) -> GateStatus:
 
 
 class GateStage(str, Enum):
-    """The thirteen stages named by the quality-gate contract."""
+    """Every stage the quality-gate contract evaluates.
+
+    The first eleven stages plus request fulfillment are evidence available
+    before the writer runs.  ``AI_PARTICIPATION`` is added once the model has
+    run.  ``OUTPUT_FORMAT`` and ``DOCUMENT_INTEGRITY`` are only evaluated after
+    a real writer produced a real file.
+    """
 
     SOURCE_AVAILABILITY = "source_availability"
     FILE_READABILITY = "file_readability"
@@ -91,6 +97,8 @@ class GateStage(str, Enum):
     DUPLICATE_DETECTION = "duplicate_detection"
     CROSS_SOURCE_RECONCILIATION = "cross_source_reconciliation"
     PROVENANCE_COMPLETENESS = "provenance_completeness"
+    AI_PARTICIPATION = "ai_participation"
+    REQUEST_FULFILLMENT = "request_fulfillment"
     OUTPUT_FORMAT = "output_format"
     DOCUMENT_INTEGRITY = "document_integrity"
 
@@ -111,6 +119,8 @@ STAGE_LABELS_FA = {
     GateStage.DUPLICATE_DETECTION: "تشخیص تکرار و هم‌پوشانی",
     GateStage.CROSS_SOURCE_RECONCILIATION: "تطبیق بین منابع",
     GateStage.PROVENANCE_COMPLETENESS: "کامل بودن ردیابی منبع",
+    GateStage.AI_PARTICIPATION: "مشارکت هوش مصنوعی",
+    GateStage.REQUEST_FULFILLMENT: "تکمیل درخواست کاربر",
     GateStage.OUTPUT_FORMAT: "درستی قالب خروجی",
     GateStage.DOCUMENT_INTEGRITY: "یکپارچگی سند نهایی",
 }
@@ -408,6 +418,10 @@ class QualityGateReport:
     output_path: str = ""
     generated_at: str = ""
     finalized: bool = False
+    # The pre-production gate (stages 1-11) is kept beside the final gate so the
+    # delivery claim can be traced back to the evidence that allowed writing.
+    pre_production: dict[str, Any] | None = None
+    run_status: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def stage(self, stage: GateStage) -> GateStageResult | None:
@@ -480,10 +494,12 @@ class QualityGateReport:
             "source": self.source,
             "output_path": self.output_path,
             "generated_at": self.generated_at,
+            "run_status": self.run_status,
             "counts": self.counts(),
             "missing_stages": [stage.value for stage in self.missing_stages],
             "blocking_stages": [item.stage.value for item in self.blocking_failures],
             "stages": [item.to_dict() for item in self.stages],
+            "pre_production": self.pre_production,
             "provenance": self.provenance.to_dict() if self.provenance else None,
             "metadata": dict(self.metadata),
         }

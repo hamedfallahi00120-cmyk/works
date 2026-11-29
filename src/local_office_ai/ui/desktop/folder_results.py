@@ -141,8 +141,10 @@ class FolderResultsView(Card):
         status = str(getattr(result, "status", ""))
         if status == "completed":
             status_label, status_tone = "تکمیل شد", "success"
-        elif status == "failed":
+        elif status in {"failed", "blocked"}:
             status_label, status_tone = "ناموفق — گزارش معتبر نیست", "danger"
+        elif status == "partially_completed":
+            status_label, status_tone = "جزئی — گزارش معتبر کامل نیست", "danger"
         elif status == "no_files":
             status_label, status_tone = "فایلی پیدا نشد", "danger"
         else:

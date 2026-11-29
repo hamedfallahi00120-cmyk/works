@@ -9,14 +9,15 @@ state of the integrated release, not a stage that is still in progress.
 | :--- | :--- |
 | Repository | `hamedfallahi00120-cmyk/works` (visibility: public) |
 | Default branch | `main` |
-| Accepted `main` commit | `cae8c32` (merge of Phase 04, PR #17) |
+| Accepted `main` commit | `e129bc5` (merge of Phase 05, PR #18) |
 | Phase-0 audit base | `6df625659c97c0b7da1f78f33fa5fc37864a7580` |
-| Phase 05 branch | `phase-05-professional-reporting` (PR #18, implemented, owner acceptance pending) |
+| Phase 05 branch | merged to `main` as `e129bc5` (PR #18) |
+| Phase 06 branch | `phase-06-quality-gates-acceptance` (implemented, owner acceptance pending) |
 | Release-stabilization branch | `chore/release-stabilization-and-package` |
 | Windows install path | `F:\Local-Office-AI` |
 | Windows interpreter | `F:\Local-Office-AI\venv\Scripts\python.exe` (CPython 3.14.7) |
 
-Prompts 01A–05B, Phase 03, Phase 04 and Phase 05 are implemented. Verify the current
+Prompts 01A–05B, Phase 03, Phase 04, Phase 05 and Phase 06 are implemented. Verify the current
 branch and evidence yourself before working:
 
 ```bash
@@ -41,7 +42,8 @@ GitHub API. The recorded merge commits are:
 | 05B | End-to-end acceptance and false-success prevention | #13 | `9784d31d3f2256964a268828cfd29181d59cb14f` |
 | Phase 03 | Document ingestion and structured extraction | — | merged |
 | Phase 04 | Multi-source intelligence and domain reasoning | #17 | `cae8c32` |
-| Phase 05 | Professional reporting and document generation | #18 | `phase-05-professional-reporting` (open) |
+| Phase 05 | Professional reporting and document generation | #18 | `e129bc5` |
+| Phase 06 | Quality gates, regression and end-to-end acceptance | — | `phase-06-quality-gates-acceptance` (open) |
 
 The release-stabilization stage adds documentation corrections, a safer deployment
 script, the release builder and its tests. It changes no analysis, calculation, report
@@ -67,12 +69,12 @@ input documents
   -> duplicate / derived control       excel/duplicate_control.py
   -> safe aggregation decisions        excel/duplicate_control.py
   -> provenance ledger                 quality/provenance.py
-  -> quality gate (stages 1-11)        quality/gate.py
+  -> pre-production gate (1-11+request) quality/gate.py
   -> report specification              reporting/formats.py, reporting/specification.py
   -> chart model                       reporting/charts.py
   -> XLSX / DOCX writers               excel/report_writer.py, reporting/xlsx_report.py,
                                        reporting/docx_report_writer.py, reporting/docx_charts.py
-  -> output validation (stages 12-13)  quality/gate.py, reporting/docx_validation.py
+  -> final gate (AI/output/integrity)  quality/gate.py, reporting/docx_validation.py
   -> end-to-end acceptance             quality/acceptance.py
 ```
 
@@ -119,8 +121,8 @@ Run_Tests.bat
 
 - The CI interpreter is CPython **3.14.7** (`windows-latest`), see
   `.github/workflows/python-ci.yml`.
-- 36 tests need the owner's private workbook and are marked `requires_sample`. They are
-  deselected, not passed. `Run_Tests.bat --all` runs the full suite only when
+- 38 tests need the owner's private workbook/environment and are marked
+  `requires_sample`. They are deselected, not passed. `Run_Tests.bat --all` runs the full suite only when
   `data/input/Book2_AI_V4_2_Monitored.xlsx` really exists.
 - Always quote the number from the run you actually executed. Do not reuse an older
   count.
@@ -144,7 +146,7 @@ stage -> backup -> copy -> verify -> report, with rollback on failure and no del
 1. The owner's real administrative workbooks and the old Word reference are not in the
    repository. Real-file acceptance is **NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE
    REQUIRED** (`docs/PROMPT_05B_ACCEPTANCE.md`).
-2. The private reference workbook is not shipped; the 36 `requires_sample` tests never
+2. The private reference workbook is not shipped; the 38 `requires_sample` tests never
    run in the public gate.
 3. PDF output is recognised but not generated. Folder reports support XLSX and DOCX.
 4. Windows-only surfaces (GPU counters, LibreHardwareMonitor, Tk window, PySide6
@@ -159,7 +161,8 @@ stage -> backup -> copy -> verify -> report, with rollback on failure and no del
 
 ## 6. What not to do again
 
-- Do not re-implement, re-audit or re-merge stages 01A–05B, Phase 03, Phase 04 or Phase 05.
+- Do not re-implement, re-audit or re-merge stages 01A–05B, Phase 03, Phase 04, Phase 05
+  or Phase 06.
 - Do not repeat Phase 0 (`PHASE0_BASELINE_AUDIT.md` is the accepted baseline).
 - Do not work on `main` directly, do not force-push and do not rewrite history.
 - Do not create a new venv, install/upgrade Python, install packages automatically, or
@@ -177,6 +180,8 @@ stage -> backup -> copy -> verify -> report, with rollback on failure and no del
   `[WIN-TARGET]`.
 - `docs/PHASE_05_PROFESSIONAL_REPORTING.md` — shared content model, Word/Excel
   renderers, native charts, font fallback and template rewrite.
+- `docs/PHASE_06_QUALITY_GATES.md` — fifteen-stage gate, delivery statuses, exit
+  codes, request fulfillment, AI participation and owner acceptance.
 - `docs/RELEASE_STABILIZATION_AUDIT.md` — the integration audit of this release.
 - `MASTER_PROJECT_HANDOVER_PUBLIC.txt`, `PHASE0_BASELINE_AUDIT.md` — accepted baseline.
 - `DEPLOY.md` — deployment policy and rollback.

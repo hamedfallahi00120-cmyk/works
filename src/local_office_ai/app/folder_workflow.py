@@ -45,7 +45,12 @@ from local_office_ai.excel.period_integration import PeriodIntegration
 from local_office_ai.excel.report_writer import ExcelReportWriter
 from local_office_ai.excel.semantic_matching import match_across_sources
 from local_office_ai.ingestion.reader import DocumentReader
-from local_office_ai.quality import GateStatus, QualityGate
+from local_office_ai.quality import (
+    QualityGate,
+    RunStatus,
+    request_requires_ai,
+    run_status_from_gate,
+)
 from local_office_ai.quality.evidence import EvidenceBuilder
 from local_office_ai.reasoning.pipeline import ReasoningPipeline
 from local_office_ai.reporting.formats import (
@@ -215,6 +220,7 @@ class FolderWorkflow:
         request: str | None = None,
         model: str | None = None,
         use_ai: bool = True,
+        require_ai: bool = False,
         output: Path | str | None = None,
         output_format: str | None = None,
         profile: str = "clean",
@@ -263,6 +269,7 @@ class FolderWorkflow:
                 "قالب با قالب خروجی انتخاب‌شده هم‌خوان نیست."
             )
         result = FolderResult(folder=str(source), request=(request or "").strip())
+        ai_required = bool(require_ai or request_requires_ai(request))
         if not files and not documents_paths:
             result.status = "no_files"
             result.warnings.append("در این پوشه فایل Excel یا سند قابل پردازش پیدا نشد.")
@@ -444,6 +451,24 @@ class FolderWorkflow:
         if result.reasoning.causal_request:
             result.warnings.append(result.reasoning.causal_answer)
 
+        # Pre-production gate: stages 1-13 over every analyzed file.  A blocked
+        # gate stops the run before any report is written.
+        pre_gate = QualityGate().evaluate_folder(
+            result,
+            ai=ai,
+            ai_requested=use_ai,
+            ai_required=ai_required,
+            request=request or "",
+        )
+        result.quality_gate = pre_gate
+        if pre_gate.blocked:
+            result.status = RunStatus.BLOCKED.value
+            result.warnings.append(
+                "دروازه پیش‌تولید پوشه مسدود است؛ گزارش معتبر تولید نشد. مراحل مسدودکننده: "
+                + "، ".join(item.stage.label_fa for item in pre_gate.blocking_failures)
+            )
+            return result
+
         specification = None
         generation = None
         if intent.output_format is OutputFormat.DOCX:
@@ -460,7 +485,6 @@ class FolderWorkflow:
                 generated_at=report_date,
             )
             specification.validate()
-            QualityGate().evaluate_folder(result)
             content = build_folder_content(
                 result,
                 request=request or "",
@@ -490,7 +514,6 @@ class FolderWorkflow:
                     generated_at=report_date,
                 )
                 specification.validate()
-                QualityGate().evaluate_folder(result)
                 content = build_folder_content(
                     result,
                     request=request or "",
@@ -519,25 +542,60 @@ class FolderWorkflow:
             else:
                 writer = FolderReportWriter(self.settings)
                 result.output_path = str(writer.build_folder(result, merged, output_path))
+        # The classic clean/audit workbook has no ReportGenerator contract.  A
+        # minimal specification and generation summary still let the final gate
+        # check the real suffix and reopen the real XLSX package.
+        if specification is None:
+            specification = ReportSpecification(
+                output_format=OutputFormat.XLSX,
+                output_path=Path(result.output_path),
+                profile=profile,
+                request=request or "",
+                evidence=intent.evidence,
+                generated_at=report_date,
+            )
+        if generation is None:
+            generation = ReportGenerationResult(
+                output_path=Path(result.output_path),
+                output_format=OutputFormat.XLSX,
+                writer="",
+            )
         quality_gate = QualityGate().evaluate_folder(
-            result, specification=specification, generation=generation
+            result,
+            specification=specification,
+            generation=generation,
+            ai=ai,
+            ai_requested=use_ai,
+            ai_required=ai_required,
+            request=request or "",
+            pre_production=pre_gate,
         )
+        failed_files = [
+            item
+            for item in result.files
+            if item.status not in {"تحلیل شد", "خوانده شد"}
+        ]
+        status = run_status_from_gate(
+            quality_gate,
+            input_unchanged=True,
+            output_present=bool(result.output_path) and Path(result.output_path).is_file(),
+            partial=bool(failed_files),
+        )
+        quality_gate.run_status = status.value
+        result.status = status.value
         if quality_gate.blocked:
-            result.status = "failed"
             result.warnings.append(
                 "دروازه کیفیت: گزارش پوشه معتبر نیست؛ مراحل مسدودکننده: "
                 + "، ".join(item.stage.label_fa for item in quality_gate.blocking_failures)
             )
-        elif quality_gate.status is GateStatus.PASS and all(
-            item.status == "تحلیل شد" for item in result.files
-        ):
-            result.status = "completed"
-        else:
-            result.status = "completed_with_warnings"
-            if quality_gate.status is GateStatus.WARNING:
-                result.warnings.append(
-                    "دروازه کیفیت پوشه هشدار دارد؛ موفقیت کامل گزارش نمی‌شود."
-                )
+        elif status is RunStatus.COMPLETED_WITH_WARNINGS:
+            result.warnings.append(
+                "دروازه کیفیت پوشه هشدار دارد؛ موفقیت کامل گزارش نمی‌شود."
+            )
+        elif status is RunStatus.PARTIALLY_COMPLETED:
+            result.warnings.append(
+                "اجرای پوشه جزئی است؛ گزارش معتبر کامل نیست."
+            )
         return result
 
     # ------------------------------------------------------------------ #

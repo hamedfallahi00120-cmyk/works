@@ -35,7 +35,17 @@ from local_office_ai.ingestion.records import (
     build_excel_report,
     write_extraction_reports,
 )
-from local_office_ai.reporting.formats import ensure_xlsx_delivery
+from local_office_ai.reporting.formats import ensure_xlsx_delivery, OutputFormat
+from local_office_ai.reporting.specification import (
+    ReportGenerationResult,
+    ReportSpecification,
+)
+from local_office_ai.quality import (
+    QualityGate,
+    RunStatus,
+    request_requires_ai,
+    run_status_from_gate,
+)
 
 LOGGER = get_logger(__name__)
 _SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "output", "outputs", "processed", "temp", "tmp", "logs", "reports", "reference", "legacy", "tools"}
@@ -82,6 +92,7 @@ class DocumentSetResult:
     extracted_text: list[tuple[str, str, str]] = field(default_factory=list)
     extraction_reports: list[ExtractionReport] = field(default_factory=list)
     extraction_report_paths: dict[str, str] = field(default_factory=dict)
+    quality_gate: Any = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -101,6 +112,11 @@ class DocumentSetResult:
             "statistics": list(self.statistics),
             "extraction_reports": [report.to_dict() for report in self.extraction_reports],
             "extraction_report_paths": dict(self.extraction_report_paths),
+            "quality_gate": (
+                self.quality_gate.to_dict()
+                if hasattr(self.quality_gate, "to_dict")
+                else self.quality_gate
+            ),
         }
 
 
@@ -148,6 +164,7 @@ class DocumentSetWorkflow:
         request: str | None = None,
         model: str | None = None,
         use_ai: bool = True,
+        require_ai: bool = False,
         output: Path | str | None = None,
         output_format: str | None = None,
         label: str | None = None,
@@ -173,6 +190,7 @@ class DocumentSetWorkflow:
             raise EngineError("در هر نوبت حداکثر ۱۰۰ فایل قابل پردازش است. فایل‌ها را در چند دسته جدا کنید.")
 
         result = DocumentSetResult(folder=source_label, request=(request or "").strip())
+        ai_required = bool(require_ai or request_requires_ai(request))
         contexts: list[str] = []
         content_hashes: dict[str, str] = {}
         excel_workflow = None
@@ -297,6 +315,26 @@ class DocumentSetWorkflow:
         elif not use_ai:
             result.ai_mode = "offline"
             result.ai_status = OFFLINE_RULE_BASED_ANALYSIS
+
+        # Pre-production gate: a blocked gate stops the run before any report is
+        # written.  No valid report is delivered from blocked evidence.
+        pre_gate = QualityGate().evaluate_folder(
+            result,
+            ai_status=result.ai_status,
+            ai_mode=result.ai_mode,
+            ai_requested=use_ai,
+            ai_required=ai_required,
+            request=result.request,
+        )
+        result.quality_gate = pre_gate
+        if pre_gate.blocked:
+            result.status = RunStatus.BLOCKED.value
+            result.warnings.append(
+                "دروازه پیش‌تولید مجموعه اسناد مسدود است؛ گزارش معتبر تولید نشد. مراحل مسدودکننده: "
+                + "، ".join(item.stage.label_fa for item in pre_gate.blocking_failures)
+            )
+            return result
+
         output_path = ensure_xlsx_delivery(
             output_path=output,
             default_output_path=self._default_output(),
@@ -307,6 +345,17 @@ class DocumentSetWorkflow:
         from local_office_ai.excel.mixed_report_writer import MixedReportWriter
 
         result.output_path = str(MixedReportWriter().build(result, output_path))
+        specification = ReportSpecification(
+            output_format=OutputFormat.XLSX,
+            output_path=Path(result.output_path),
+            profile="clean",
+            request=result.request,
+        )
+        generation = ReportGenerationResult(
+            output_path=Path(result.output_path),
+            output_format=OutputFormat.XLSX,
+            writer="",
+        )
         if getattr(self.settings, "keep_intermediate_json", True):
             for report in result.extraction_reports:
                 try:
@@ -314,10 +363,39 @@ class DocumentSetWorkflow:
                     result.extraction_report_paths[report.source_file] = paths["markdown"]
                 except OSError as exc:  # noqa: BLE001 - reporting must not lose the analysis
                     result.warnings.append(f"نوشتن گزارش استخراج {report.source_file} ناموفق بود: {exc}")
-        if successful and any(item.status == "استخراج ناقص" for item in result.files):
-            result.status = "completed_with_warnings"
-        else:
-            result.status = "completed" if successful and len(successful) == len(result.files) and not result.warnings else ("completed_with_warnings" if successful else "failed")
+        quality_gate = QualityGate().evaluate_folder(
+            result,
+            specification=specification,
+            generation=generation,
+            ai_status=result.ai_status,
+            ai_mode=result.ai_mode,
+            ai_requested=use_ai,
+            ai_required=ai_required,
+            request=result.request,
+            pre_production=pre_gate,
+        )
+        failed_files = [
+            item
+            for item in result.files
+            if item.status not in {"تحلیل شد", "خوانده شد"}
+        ]
+        status = run_status_from_gate(
+            quality_gate,
+            input_unchanged=True,
+            output_present=bool(result.output_path) and Path(result.output_path).is_file(),
+            partial=bool(failed_files) or not successful,
+        )
+        quality_gate.run_status = status.value
+        result.status = status.value
+        if quality_gate.blocked:
+            result.warnings.append(
+                "دروازه کیفیت: گزارش مجموعه اسناد معتبر نیست؛ مراحل مسدودکننده: "
+                + "، ".join(item.stage.label_fa for item in quality_gate.blocking_failures)
+            )
+        elif status is RunStatus.PARTIALLY_COMPLETED:
+            result.warnings.append(
+                "اجرای مجموعه اسناد جزئی است؛ گزارش معتبر کامل نیست."
+            )
         LOGGER.info("document-set run completed files=%d successful=%d elapsed=%.2fs", len(result.files), len(successful), time.perf_counter() - start)
         self.progress(f"خروجی ساخته شد: {result.output_path}")
         return result

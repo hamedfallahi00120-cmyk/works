@@ -1,9 +1,11 @@
-# STATUS NOTE — 2026-11-28
+# STATUS NOTE — 2026-11-29
 # This file is the HISTORICAL Phase-0 handover (problem statement and mission), not the
-# current release state. Stages 01A to 05B are implemented and merged to `main`
-# (final merge: PR #13, `9784d31d3f2256964a268828cfd29181d59cb14f`). For the current
+# current release state. Stages 01A to 05B and Phases 03, 04 and 05 are implemented and
+# merged to `main` (latest merge: PR #18, `e129bc5`). Phase 06 (quality gates,
+# regression and end-to-end acceptance) is implemented on
+# `phase-06-quality-gates-acceptance` and awaits owner acceptance. For the current
 # state read `docs/NEXT_AGENT_START_HERE.md`; for evidence read `docs/quality_evidence.md`;
-# for this release read `docs/RELEASE_STABILIZATION_AUDIT.md`.
+# for Phase 06 read `docs/PHASE_06_QUALITY_GATES.md`.
 # Real-file acceptance is still NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE REQUIRED.
 # ---------------------------------------------------------------------------------------
 

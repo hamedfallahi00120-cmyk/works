@@ -17,11 +17,11 @@ restart the project from scratch.** The sanitized project handover is
 
 GitHub reports the repository as **public** (some older documents call it private).
 The preparation baseline was on `fix/multisource-extraction-integrity`. `main` is at
-`cae8c32` (Phase 04, PR #17) and contains **all** stages 01A to 05B plus Phase 03 and
-Phase 04: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
-#9 `18fb3d4`, #10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`, #17 `cae8c32`.
-Phase 05 is implemented on `phase-05-professional-reporting` (PR #18); owner acceptance
-and merge are pending. Never work directly on `main`.
+`e129bc5` (Phase 05, PR #18) and contains **all** stages 01A to 05B plus Phases 03,
+04 and 05: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
+#9 `18fb3d4`, #10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`, #17 `cae8c32`,
+#18 `e129bc5`. Phase 06 is implemented on `phase-06-quality-gates-acceptance`; owner
+acceptance and merge are pending. Never work directly on `main`.
 
 The Phase-1a preparation baseline (isolated sandbox evidence, four focused tests
 T2/T3/T4/T9, the quality ledger, the Phase 0 audit and the sanitized handover) is
@@ -462,11 +462,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 
 ### Prompt 05A quality gate and data provenance
 
-- `quality/models.py` — one `PASS` / `WARNING` / `FAIL` model for all thirteen stages:
-  source availability, file readability, extraction completeness, block detection,
-  period identification, semantic classification, data quality, statistical validity,
-  duplicate/overlap detection, cross-source reconciliation, provenance completeness,
-  output-format correctness and final document integrity. `GateFinding`,
+- `quality/models.py` — one `PASS` / `WARNING` / `FAIL` model for all fifteen stages
+  introduced by 05A: source availability, file readability, extraction completeness,
+  block detection, period identification, semantic classification, data quality,
+  statistical validity, duplicate/overlap detection, cross-source reconciliation,
+  provenance completeness, output-format correctness and final document integrity.
+  Phase 06 adds AI participation and request fulfillment for fifteen stages. `GateFinding`,
   `GateStageResult` and `QualityGateReport` carry status, checks, evidence, blocking
   failures and the provenance ledger. A warning never sets
   `QualityGateReport.is_complete_success`; a blocking `FAIL` sets `blocked=True` and
@@ -484,9 +485,11 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 - `quality/gate.py` — `QualityGate.evaluate` reuses the existing `DataQualityAnalyzer`,
   `StatisticalReconciliation`, `DuplicateControlAnalyzer`, extraction model, semantics,
   period evidence and `ProvenanceLedger`; it does not create a second validator.
-  `QualityGate.evaluate_folder` applies the same thirteen stages to multi-file reports,
-  merges per-file ledgers and refuses unsafe cross-file totals. Stages 1–11 are evaluated
-  before the writer reads the analysis; stages 12–13 after generation.
+  `QualityGate.evaluate_folder` applies the same stages to multi-file reports,
+  merges per-file ledgers and refuses unsafe cross-file totals. Stages 1–11 and request
+  fulfillment are evaluated before the writer reads the analysis; AI participation is
+  evaluated once the model ran; output format and document integrity only after
+  generation.
 - `core/models.py` — `AnalysisResult.provenance`, `AnalysisResult.quality_gate`,
   `RunResult.quality_gate`; all serialize into the processed JSON. `FolderResult` carries
   the folder gate. `RunResult.status` is `failed` for a blocking gate failure, `completed`
@@ -794,6 +797,46 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   assembled from per-file validated `ReportContent`; it never pools raw figures into a
   new cross-file total. PDF is still unsupported.
 
+### Phase 06 quality gates, delivery status and acceptance
+
+- `quality/models.py` defines the fixed fifteen-stage `GateStage` order: source
+  availability, readability, extraction completeness, block detection, period
+  identification, semantic classification, data quality, statistical validity,
+  duplicate detection, cross-source reconciliation, provenance completeness, AI
+  participation, request fulfillment, output format and document integrity.
+  `QualityGateReport` keeps the pre-production report inside the final report and
+  exposes `missing_stages`; `OUTPUT_FORMAT` and `DOCUMENT_INTEGRITY` are only
+  evaluated after a real writer produced a real file.
+- `quality/status.py` is the delivery contract: `RunStatus` (`COMPLETED`,
+  `COMPLETED_WITH_WARNINGS`, `PARTIALLY_COMPLETED`, `FAILED`, `BLOCKED`),
+  `run_status_from_gate`, `exit_code_for_run_status`, `request_requires_ai`,
+  `resolve_ai_status` and the Persian labels. CLI exit codes are 0/0/3/4/5 and
+  `USAGE` stays 2. An unknown status is never success.
+- A critical-stage failure blocks the pre-production gate. The single-file,
+  folder and document-set workflows check it before the writer; a blocked run
+  returns `BLOCKED`, writes no report and never calls the generator.
+- `AI_PARTICIPATION` records `AI_COMPLETED`, `AI_PARTIAL`, `AI_FAILED`,
+  `AI_OFFLINE_ONLY` or `AI_NOT_REQUESTED`. A requested model that failed, was
+  partial or stayed offline is never presented as a successful intelligent
+  analysis. A required-AI failure makes the run `PARTIALLY_COMPLETED`; it does
+  not block the report but never returns exit code 0.
+- `REQUEST_FULFILLMENT` reads the real intent and real `request_answers`,
+  `indicator_periods` and `multi_source` comparisons. A requested comparison
+  with no produced comparison is `FAIL`; ranking/trend gaps are `WARNING`.
+- `app/workflow.py`, `app/folder_workflow.py`, `app/document_set_workflow.py`,
+  `quality/acceptance.py` and `ui/cli.py` share the same gate and statuses.
+  `--require-ai` is an explicit requirement; `--acceptance` returns 0/3/4/5.
+- The desktop result, folder result, banner and composer hint show blocked and
+  partially completed runs as invalid/partial, never as an ordinary warning.
+- `tests/test_phase06_quality_gates.py` (15 tests) covers the status vocabulary,
+  exit codes, blocked pre-gate stop (no output file), the final fifteen-stage
+  report, AI status mapping, required-AI failure, request comparison fulfillment
+  and non-fulfillment, document-set gating and the CLI `--require-ai` switch.
+- Verified in this sandbox: public gate `527 passed, 2 skipped, 37 deselected`;
+  the 38 `requires_sample` tests are 35 errors, 1 failure and 2 skips because the
+  private workbook is not shipped. Real Qwen and real owner files remain
+  owner-side. See `docs/PHASE_06_QUALITY_GATES.md`.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
@@ -816,7 +859,9 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    (**End-to-End Acceptance Testing and False-Success Prevention**), Phase 03
    (**Document Ingestion and Structured Extraction**), Phase 04
    (**Multi-Source Intelligence and Domain Reasoning**) and Phase 05
-   (**Professional Reporting and Document Generation**) are implemented. Do not repeat
+   (**Professional Reporting and Document Generation**) are implemented. Phase 06
+   (**Quality Gates, Regression and End-to-End Acceptance**) is implemented on
+   `phase-06-quality-gates-acceptance` and awaits owner acceptance. Do not repeat
    them or substitute audit Phase 1a for them. The release-stabilization stage added
    documentation corrections, deployment hardening and the release package; it did not
    re-implement anything. The next engineering action starts only after the owner
@@ -860,8 +905,9 @@ from the CI gate with `-m "not requires_sample"`; they are not counted as succes
 - `src/local_office_ai/ai/` — Ollama client, context builder, prompts, response validator,
   analyzer (model + deterministic fallback), ComfyUI image studio.
 - `src/local_office_ai/quality/` — the central gate and evidence layer:
-  `models.py` (`PASS`/`WARNING`/`FAIL`, thirteen stages, gate report, provenance
-  records), `provenance.py` (ledger built from existing values and cells),
+  `models.py` (`PASS`/`WARNING`/`FAIL`, fifteen stages, gate report, provenance
+  records), `status.py` (delivery statuses and CLI exit codes),
+  `provenance.py` (ledger built from existing values and cells),
   `gate.py` (`QualityGate.evaluate` / `evaluate_folder`, reusing the existing analyzers)
   and `acceptance.py` (`AcceptanceRunner`, checkpoints, fifteen-section audit).
 - `src/local_office_ai/reporting/` — output-format decision layer and DOCX template

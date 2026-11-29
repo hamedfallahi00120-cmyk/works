@@ -963,7 +963,7 @@ in review.
 
 - `src/local_office_ai/quality/models.py` (new): one status model for every stage —
   `GateStatus.PASS`, `GateStatus.WARNING`, `GateStatus.FAIL`; `GateStage` with the
-  thirteen required stages; `GateFinding`; `GateStageResult`; and `QualityGateReport`.
+  thirteen required stages at Phase 05A (fifteen after Phase 06); `GateFinding`; `GateStageResult`; and `QualityGateReport`.
   A warning can never be reported as complete success (`is_complete_success == False`).
   A blocking `FAIL` sets `blocked=True` and `can_claim_valid_report=False`. The report
   exposes `missing_stages`, stage lookup, counts, Persian labels, serialization and the
@@ -984,7 +984,7 @@ in review.
   format correctness and final document integrity. It reuses `DataQualityAnalyzer`,
   `StatisticalReconciliation`, `DuplicateControlAnalyzer`, `AnalysisResult.extraction`,
   `AnalysisResult.semantics` and `ProvenanceLedger`; there is no second validator.
-  `QualityGate.evaluate_folder` applies the same thirteen stages to multi-file reports and
+  `QualityGate.evaluate_folder` applies the same stages to multi-file reports (thirteen at Phase 05A, fifteen after Phase 06) and
   merges the per-file provenance ledger.
 - `src/local_office_ai/core/models.py`: `AnalysisResult.provenance`,
   `AnalysisResult.quality_gate`, `RunResult.quality_gate`; all serialize into the processed
@@ -1260,3 +1260,45 @@ no local service at `127.0.0.1:11434` and no Qwen model. The acceptance conditio
 "at least one real Qwen analysis with execution evidence" is therefore **not met in
 this environment**. The opt-in test and `scripts/phase02_real_ollama_check.py` exist so
 the owner can produce that evidence on the target without changing the installed app.
+
+## Phase 06 — Quality gates, regression and acceptance
+
+### Verified in this sandbox [SBX]
+
+```bash
+python -m pytest tests/test_phase06_quality_gates.py -o addopts="" -q
+-> 15 passed in 2.59s (exit 0)
+
+python -m pytest tests/test_phase06_quality_gates.py tests/test_quality_gate.py \
+  tests/test_end_to_end_acceptance.py tests/test_cli.py \
+  -o addopts="" -q -m "not requires_sample and not requires_ollama"
+-> 54 passed, 3 deselected in 20.16s (exit 0)
+
+python -m pytest tests -o addopts="" -q -m "not requires_sample and not requires_ollama"
+-> 527 passed, 2 skipped, 37 deselected in 135.73s (exit 0)
+```
+
+The two skips are `tests/test_floating_monitor.py` and `tests/test_modern_ui.py`
+(PySide6 cannot load `libEGL.so.1` in this sandbox). The opt-in real-Ollama module
+is excluded by `-m "not requires_ollama"`. Neither skip is counted as a pass.
+
+### Sample-dependent tests
+
+```bash
+python -m pytest tests -o addopts="" -q -m "requires_sample"
+-> 1 failed, 2 skipped, 35 errors in 3.29s
+```
+
+All 35 errors are the missing `data/input/Book2_AI_V4_2_Monitored.xlsx` fixture.
+The single failure is `test_packaging.py::test_sample_workbook_lives_in_data_input`
+because the private workbook is not shipped. These 38 tests are **not** counted as
+successful; the owner must run them on Windows.
+
+### Not verified here
+
+- Real owner workbooks and the old Word report are not in the repository.
+- Real Qwen/Ollama execution: no service or model in this sandbox.
+- Microsoft Word rendering, Persian font availability and the PySide6 UI on Windows.
+
+See `docs/PHASE_06_QUALITY_GATES.md` for the full gate design, exit-code contract,
+end-to-end evidence and the owner acceptance command.

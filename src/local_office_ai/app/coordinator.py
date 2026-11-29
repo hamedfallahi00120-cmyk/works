@@ -41,6 +41,7 @@ class Coordinator:
         *,
         model: str | None = None,
         use_ai: bool = True,
+        require_ai: bool = False,
         task: str = "general_analysis",
         question: str | None = None,
         goal: str | None = None,
@@ -67,6 +68,7 @@ class Coordinator:
                 source=Path(source),
                 model=model,
                 use_ai=use_ai,
+                require_ai=require_ai,
                 task=task,
                 question=question,
                 goal=goal or question,
@@ -136,7 +138,9 @@ class Coordinator:
         status_labels = {
             "completed": "تکمیل شد",
             "completed_with_warnings": "با هشدار تکمیل شد",
+            "partially_completed": "جزئی — تکمیل کامل نیست",
             "failed": "ناموفق — گزارش معتبر نیست",
+            "blocked": "مسدود — گزارش معتبر تولید نشد",
         }
         lines.append(f"وضعیت: {status_labels.get(result.status, result.status)}")
         lines.append(f"خروجی: {result.output_path}")

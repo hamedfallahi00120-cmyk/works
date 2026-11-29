@@ -62,7 +62,10 @@ from local_office_ai.monitoring.resource_monitor import ResourceMonitor
 from local_office_ai.quality import (
     GateStatus,
     QualityGate,
+    RunStatus,
     build_provenance_ledger,
+    request_requires_ai,
+    run_status_from_gate,
 )
 from local_office_ai.quality.evidence import EvidenceBuilder
 from local_office_ai.reasoning.pipeline import ReasoningPipeline
@@ -85,6 +88,7 @@ class WorkflowOptions:
     source: Path
     model: str | None = None
     use_ai: bool = True
+    require_ai: bool = False
     task: str = "general_analysis"
     question: str | None = None
     goal: str | None = None
@@ -135,6 +139,8 @@ class ExcelIntelligenceWorkflow:
         budget = float(self.settings.max_processing_seconds or 0)
         self._deadline = (run_started + budget) if budget > 0 else None
         profile = options.report_profile or self.settings.report_profile or "clean"
+        request_text = options.request or options.goal or options.question or ""
+        ai_required = bool(options.require_ai or request_requires_ai(request_text))
 
         bundle = None
         try:
@@ -156,6 +162,30 @@ class ExcelIntelligenceWorkflow:
                     request=options.request or options.goal or options.question,
                 )
             self._check_abort()
+
+            # The pre-production gate covers stages 1-12.  A blocking failure
+            # here means no valid report may be written at all.
+            pre_gate = getattr(analysis, "quality_gate", None)
+            if pre_gate is not None and pre_gate.blocked:
+                blocking = "، ".join(
+                    item.stage.label_fa for item in pre_gate.blocking_failures
+                )
+                message = (
+                    "دروازه پیش‌تولید مسدود است؛ گزارش معتبر تولید نشد. "
+                    f"مراحل مسدودکننده: {blocking}."
+                )
+                errors.append(message)
+                analysis.warnings.append(message)
+                return RunResult(
+                    output_path="",
+                    status=RunStatus.BLOCKED.value,
+                    input_sha256=bundle.sha256,
+                    input_unchanged=bundle.verify_unchanged(),
+                    analysis=analysis,
+                    errors=errors,
+                    report=None,
+                    quality_gate=pre_gate,
+                )
 
             if options.confirm_structure is not None and not options.confirm_structure(analysis):
                 raise ProcessingAborted("کاربر ادامه پردازش را تأیید نکرد.")
@@ -289,6 +319,11 @@ class ExcelIntelligenceWorkflow:
                 specification=specification,
                 generation=generation,
                 provenance=analysis.provenance,
+                ai=ai,
+                ai_requested=options.use_ai,
+                ai_required=ai_required,
+                request=request_text,
+                pre_production=pre_gate,
             )
             analysis.quality_gate = quality_gate
             if quality_gate.blocked:
@@ -314,17 +349,18 @@ class ExcelIntelligenceWorkflow:
                 analysis.warnings.append(errors[-1])
                 LOGGER.error("input file changed during processing: %s", source)
 
-            if quality_gate.blocked:
-                status = "failed"
-            elif quality_gate.status is GateStatus.PASS and not errors and input_unchanged:
-                status = "completed"
-            else:
-                status = "completed_with_warnings"
+            status = run_status_from_gate(
+                quality_gate,
+                errors=errors,
+                input_unchanged=input_unchanged,
+                output_present=Path(output_path).is_file(),
+            )
+            quality_gate.run_status = status.value
             self._write_sidecar(analysis, performance, output_path, source)
             self.progress(f"خروجی ساخته شد: {output_path}")
             return RunResult(
                 output_path=str(output_path),
-                status=status,
+                status=status.value,
                 input_sha256=bundle.sha256,
                 input_unchanged=input_unchanged,
                 analysis=analysis,
@@ -635,6 +671,7 @@ class ExcelIntelligenceWorkflow:
             analysis,
             source_path=bundle.path,
             provenance=analysis.provenance,
+            request=request,
         )
         return analysis
 

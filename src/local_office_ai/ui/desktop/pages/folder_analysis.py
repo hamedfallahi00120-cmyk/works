@@ -409,13 +409,18 @@ class FolderAnalysisPage(Page):
         self.progress_card.setVisible(False)
         self.show_result(result)
         status = str(getattr(result, "status", ""))
-        if status == "failed":
+        if status in {"failed", "blocked"}:
             self.composer.set_hint(
                 "تحلیل پوشه انجام شد اما دروازه کیفیت گزارش را معتبر نمی‌داند.",
                 "danger",
             )
         elif status == "completed":
             self.composer.set_hint("تحلیل پوشه کامل شد.", "success")
+        elif status == "partially_completed":
+            self.composer.set_hint(
+                "تحلیل پوشه جزئی است؛ گزارش معتبر کامل نیست و باید بازبینی شود.",
+                "danger",
+            )
         else:
             self.composer.set_hint("تحلیل پوشه با هشدار کامل شد؛ جزئیات را بررسی کنید.", "warning")
 
