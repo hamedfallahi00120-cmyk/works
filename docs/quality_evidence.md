@@ -1344,7 +1344,7 @@ python -m pytest tests/test_phase07_hardware_ux.py -o addopts="" -q
 # 15 passed, 1 skipped (PySide6 preview test skipped: libEGL.so.1 absent)
 
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
-# 548 passed, 4 skipped, 36 deselected in 143.40s
+# 548 passed, 4 skipped, 36 deselected in 143.65s
 ```
 
 Skipped in the public gate:
