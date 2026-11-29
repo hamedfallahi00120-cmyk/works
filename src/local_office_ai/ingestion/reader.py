@@ -585,6 +585,7 @@ class DocumentReader:
             with Image.open(source) as original:
                 image = ImageOps.exif_transpose(original).convert("RGB")
                 image.thumbnail((3000, 3000))
+                max_image_size = max(0, max(image.size))
                 text = self._ocr_pil_image(image)
         except EngineError:
             raise
@@ -593,13 +594,45 @@ class DocumentReader:
         warnings = []
         if not text.strip():
             warnings.append("متنی از تصویر استخراج نشد؛ کیفیت تصویر یا زبان OCR را بررسی کنید.")
-        confidence = _ocr_confidence(text, max(0, max(image.size))) if text.strip() else 0.0
+        confidence = _ocr_confidence(text, max_image_size) if text.strip() else 0.0
+        image_quality = "low" if max_image_size and max_image_size < 600 else "high"
+        page_record = {
+            "page": 1,
+            "kind": "image",
+            "text_characters": len(text),
+            "table_count": 0,
+            "image_count": 1,
+            "image_area_ratio": 1.0,
+            "image_quality": image_quality,
+            "ocr_used": True,
+            "ocr_confidence": confidence if text.strip() else None,
+            "unreadable": not bool(text.strip()),
+            "warnings": list(warnings),
+        }
+        sequence = (
+            [
+                {
+                    "order": 1,
+                    "type": "paragraph",
+                    "location": "OCR تصویر",
+                    "text": text,
+                }
+            ]
+            if text.strip()
+            else []
+        )
         return ExtractedDocument(
             source=source,
             kind="image_ocr",
             title=source.stem,
-            text_blocks=[("OCR تصویر", text)],
+            text_blocks=[("OCR تصویر", text)] if text.strip() else [],
             warnings=warnings,
+            metadata={
+                "image_quality": image_quality,
+                "ocr_confidence": confidence if text.strip() else None,
+            },
+            block_sequence=sequence,
+            page_records=[page_record],
             classification="image",
             extraction_method="tesseract_ocr",
             confidence=confidence,

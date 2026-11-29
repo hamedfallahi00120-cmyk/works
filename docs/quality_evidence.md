@@ -30,7 +30,7 @@ this file; it is never presented as the result of a later run.
 | Production source fixes in the preparation baseline | None; Prompts 01A–05B add the production changes described below |
 | Release-stabilization changes | Documentation, deployment hardening, release builder and tests only; no analysis, calculation, report or UI behaviour changed |
 | Phase 03 implementation | `feat/phase-03-document-ingestion`; adaptive headers, merge consolidation, row roles, intermediate records, Word/PDF/PPTX extraction and extraction reports |
-| Phase 03 sandbox evidence | 464 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -m "not requires_sample"`) |
+| Phase 03 sandbox evidence | 466 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -m "not requires_sample"`) |
 
 ## Evidence labels
 
@@ -59,19 +59,20 @@ this file; it is never presented as the result of a later run.
 - Word/PDF/PPTX extraction covers body order, merged cells, header/footer, footnotes,
   dates, page classification, OCR fallback, unreadable pages, charts and speaker notes.
 - Mixed reports add `گزارش استخراج` and `خطاها و داده ناقص`.
-- `tests/test_phase03_extraction.py` adds 37 tests, including a synthetic 25-column
+- `tests/test_phase03_extraction.py` adds 39 tests, including a synthetic 25-column
   five-month accident workbook with two zones, passage names, explicit accident/casualty
   indicators, zone subtotals and a grand total; an 826-row × 25-column workbook whose
   826 normalized rows keep `row_role=data`; cached formula values; print areas and page
   breaks; temporal-key protection; secondary-column subtotals; Arabic-Indic digits;
   text-in-measure warnings; mixed/text PDF pages and tables; vertical Word merges;
-  identifier-only rows; and an accident workbook with two stacked sections.
+  identifier-only rows; direct image OCR evidence (readable and unreadable); and an
+  accident workbook with two stacked sections.
 
 ### Test run [SBX]
 
 ```text
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
--> 464 passed, 3 skipped, 36 deselected (exit 0)
+-> 466 passed, 3 skipped, 36 deselected (exit 0)
 ```
 
 The 36 `requires_sample` tests still require the non-public reference workbook and were

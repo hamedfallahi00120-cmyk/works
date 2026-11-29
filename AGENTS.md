@@ -654,14 +654,15 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 - Mixed-document reports add `گزارش استخراج` and `خطاها و داده ناقص`. Single-workbook
   runs attach `AnalysisResult.extraction_report` and write
   `<stem>_<hash>_extraction_report.json/.md` to `data/processed/`.
-- `tests/test_phase03_extraction.py` (37 tests) covers adaptive headers, merged headers,
+- `tests/test_phase03_extraction.py` (39 tests) covers adaptive headers, merged headers,
   row roles, hidden sheets/rows/columns, repeated headers, blank cells, a synthetic
   25-column five-month accident workbook with two zones, passage names, explicit
   accident/casualty indicators and zone subtotals, an accident workbook with two stacked
   sections, Word/PDF/PPTX extraction (including vertical merges, mixed PDF pages and PDF
   tables), broken documents, incomplete CSV, units/percentages, cached formulas, print
   areas/page breaks, Arabic digits, temporal-key protection, secondary-column subtotals,
-  text-in-measure warnings, identifier-only rows, duplicate rows and report files.
+  text-in-measure warnings, identifier-only rows, direct image OCR evidence, duplicate
+  rows and report files.
 - Real accident/workbook acceptance is owner-side. See
   `docs/PHASE_03_DOCUMENT_INGESTION.md` for the exact scope, limits and commands.
 

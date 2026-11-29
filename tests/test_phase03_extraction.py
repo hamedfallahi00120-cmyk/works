@@ -1101,3 +1101,40 @@ def test_excel_without_a_detectable_table_is_an_extraction_failure(
     report = build_excel_report(analysis, source_hash="no-table")
     assert report.failed
     assert any(issue.kind == "no_table" for issue in report.issues)
+
+
+def test_image_document_records_ocr_page_evidence(settings, tmp_path: Path, monkeypatch) -> None:
+    pytest.importorskip("PIL")
+    from PIL import Image
+
+    path = tmp_path / "scan.png"
+    Image.new("RGB", (900, 700), "white").save(path)
+    reader = DocumentReader(settings)
+    monkeypatch.setattr(reader, "_ocr_pil_image", lambda image: "متن تصویر اداری ۱۴۰۵ " * 30)
+    document = reader.read(path)
+    assert document.kind == "image_ocr"
+    assert document.classification == "image"
+    assert document.page_records[0]["ocr_used"] is True
+    assert document.page_records[0]["ocr_confidence"] > 0
+    assert document.page_records[0]["image_quality"] == "high"
+    assert document.page_records[0]["unreadable"] is False
+    assert "متن تصویر" in document.compact_text()
+
+
+def test_image_with_no_ocr_text_is_unreadable_not_fabricated(
+    settings, tmp_path: Path, monkeypatch
+) -> None:
+    pytest.importorskip("PIL")
+    from PIL import Image
+
+    path = tmp_path / "empty_scan.png"
+    Image.new("RGB", (900, 700), "white").save(path)
+    reader = DocumentReader(settings)
+    monkeypatch.setattr(reader, "_ocr_pil_image", lambda image: "")
+    document = reader.read(path)
+    assert document.page_records[0]["unreadable"] is True
+    assert document.page_records[0]["ocr_confidence"] is None
+    assert document.text_blocks == []
+    assert document.warnings
+    report = build_document_report(document)
+    assert report.failed

@@ -203,7 +203,7 @@ owner's real file.
 
 ## 7. Tests
 
-New file: `tests/test_phase03_extraction.py` (37 tests). It covers:
+New file: `tests/test_phase03_extraction.py` (39 tests). It covers:
 
 1. Simple Excel with a 20/30/45-row introduction.
 2. Multi-sheet Excel, including a hidden sheet, hidden row and hidden column.
@@ -238,12 +238,14 @@ New file: `tests/test_phase03_extraction.py` (37 tests). It covers:
 29. A workbook with no detectable table is an extraction `FAIL`, never a successful
     empty extraction; a blank PDF is also `FAIL`, while a readable incomplete CSV only
     warns.
+30. A direct image document records OCR page evidence, quality and confidence.
+31. An image whose OCR returns no text is unreadable and is an extraction `FAIL`.
 
 Run in this sandbox:
 
 ```text
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
--> 464 passed, 3 skipped, 36 deselected
+-> 466 passed, 3 skipped, 36 deselected
 ```
 
 The 36 deselected tests require the non-public reference workbook and are not counted as
