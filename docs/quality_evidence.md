@@ -1276,6 +1276,11 @@ python -m pytest tests/test_phase06_quality_gates.py tests/test_quality_gate.py 
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample and not requires_ollama"
 -> 527 passed, 2 skipped, 37 deselected in 135.73s (exit 0)
+
+python scripts/build_release.py --test-evidence ...
+-> archive: dist/Local-Office-AI_Integrated_Release_21333cf4436a.zip
+-> members: 219 (hashed 216); verification: OK
+-> manifest source_commit 21333cf4436a; branch phase-06-quality-gates-acceptance
 ```
 
 The two skips are `tests/test_floating_monitor.py` and `tests/test_modern_ui.py`
