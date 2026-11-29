@@ -762,8 +762,9 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   names, positions, signatures and the `{{content}}` anchor are preserved, never
   invented.
 - `reporting/fonts.py` resolves B Nazanin first and Tahoma second. The writer scans the
-  known Windows/Linux font folders once per process; when no candidate is found, the
-  primary name is kept and the fallback is stated. Fonts are not embedded.
+  known Windows/Linux font folders once per process and records the result; if neither
+  family is present, the fallback name is recorded and Word substitutes it. Fonts are
+  not embedded.
   `settings.docx_font` and `settings.docx_fallback_font` override the defaults. The
   analytical Excel writer uses the same resolved family instead of hard-coding a font.
 - `reporting/xlsx_report.py` writes the `--profile analytical` workbook: management
