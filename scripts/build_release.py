@@ -27,10 +27,16 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from local_office_ai.core.version import RELEASE_STAGE, __version__  # noqa: E402
 
 RELEASE_PREFIX = "Local-Office-AI_Integrated_Release"
+APPLICATION_VERSION = __version__
+APPLICATION_STAGE = RELEASE_STAGE
 FIXED_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 DEFAULT_REPOSITORY = "https://github.com/hamedfallahi00120-cmyk/works"
+DEPENDENCY_MANIFESTS = ("requirements.txt", "requirements-documents.txt", "requirements-dev.txt")
 
 INCLUDE_DIRS = (
     "src",
@@ -299,6 +305,8 @@ def build(
 
         manifest = {
             "release_name": stem,
+            "application_version": APPLICATION_VERSION,
+            "release_stage": APPLICATION_STAGE,
             "source_repository": repository,
             "source_branch": branch,
             "source_commit": commit,
@@ -315,6 +323,24 @@ def build(
                 "archive_sidecar": f"{stem}.zip.sha256",
             },
             "test_evidence": test_evidence,
+            "dependency_manifests": {
+                name: file_sha256(ROOT / name) for name in DEPENDENCY_MANIFESTS
+            },
+            "deployment": {
+                "script": "Deploy_Update.bat",
+                "backup": "backups\\deploy_<stamp>",
+                "rollback": "automatic on copy or verification failure; no target file is deleted",
+                "preserved_user_paths": [
+                    "venv",
+                    "data/input",
+                    "data/output",
+                    "data/processed",
+                    "logs",
+                    "reports",
+                    "reference",
+                    "tools",
+                ],
+            },
             "known_limitations": KNOWN_LIMITATIONS,
             "windows_target_status": "NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED",
             "real_file_acceptance_status": "NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED",

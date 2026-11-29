@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -148,8 +148,11 @@ def test_api_ps_and_show_give_real_vram_placement_and_context(fake_ollama, tmp_p
     assert model.context_length == 40960
     assert status.selected_context_length == 40960
     assert model.parameter_size == "8.2B"
+    assert status.model_loading_label == "بارگذاری‌شده"
     assert "VRAM" in status.backend
-    json.dumps(status.to_dict(), ensure_ascii=False)
+    payload = status.to_dict()
+    assert payload["model_loading_label"] == "بارگذاری‌شده"
+    json.dumps(payload, ensure_ascii=False)
 
 
 def test_runtime_state_reports_inference_and_cpu_only(fake_ollama, tmp_path):
@@ -169,6 +172,42 @@ def test_partial_offload_is_not_labelled_full_gpu():
     assert model.processor_placement == PLACEMENT_PARTIAL
     assert model.vram_percent == 40.0
     assert model.gpu_offload_verified is True
+
+
+def test_ollama_disconnect_then_reconnect(tmp_path):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    settings = _settings(tmp_path, f"http://127.0.0.1:{port}")
+    offline = collect_ollama_status(settings)
+    assert offline.reachable is False
+    assert offline.loaded_model is None
+    assert offline.model_loading_label == "نامشخص"
+
+    _FakeOllama.runtime = {
+        "models": [
+            {
+                "name": "qwen3:8b",
+                "model": "qwen3:8b",
+                "size": 5_000_000_000,
+                "size_vram": 5_000_000_000,
+                "details": {"family": "qwen3", "parameter_size": "8.2B"},
+            }
+        ]
+    }
+    _FakeOllama.show = _show_payload()
+    server = ThreadingHTTPServer(("127.0.0.1", port), _FakeOllama)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        online = collect_ollama_status(settings)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert online.reachable is True
+    assert online.loaded_model is not None
+    assert online.model_loading_label == "بارگذاری‌شده"
 
 
 def test_unreachable_ollama_is_offline_and_never_fakes_vram(tmp_path):
@@ -336,6 +375,39 @@ def test_hardware_status_report_is_honest_on_this_host(tmp_path):
     text = report.to_text()
     assert "GPU Offload" in text
     assert "در دسترس نیست" in text or "قطع" in text
+    assert "بارگذاری مدل" in text
+    assert "آخرین نمونه LHM" in text
+
+
+def test_ai_result_card_does_not_call_offline_fallback_a_model_answer():
+    try:
+        from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+    except (ImportError, OSError) as exc:  # pragma: no cover - host without Qt libraries
+        pytest.skip(f"PySide6 is not usable here: {exc}")
+    from local_office_ai.ui.desktop.components import Badge
+    from local_office_ai.ui.desktop.results import ResultsView
+
+    application = QApplication.instance() or QApplication([])
+    container = QWidget()
+    layout = QVBoxLayout(container)
+    ai = {
+        "mode": "offline",
+        "status": "AI_ANALYSIS_FAILED",
+        "response": {"summary": "پاسخ قاعده‌محور Python", "is_grounded": True},
+        "metadata": {"ai_status": "AI_ANALYSIS_FAILED"},
+        "telemetry": [{"total_duration_seconds": 1.25, "thinking_mode": "disabled"}],
+    }
+    ResultsView._add_ai_execution(
+        layout,
+        AnalysisResult(meta=WorkbookMeta(path="x.xlsx", sha256="", size_bytes=0)),
+        ai,
+    )
+    badges = {badge.text() for badge in container.findChildren(Badge)}
+    assert "Qwen فراخوانی شد" in badges
+    assert "پاسخ نهایی دریافت نشد" in badges
+    assert "پاسخ مدل برای اعتبارسنجی نرسید" in badges
+    assert "پاسخ نهایی دریافت شد" not in badges
+    application.processEvents()
 
 
 def test_docx_report_preview_reads_headings_and_tables(tmp_path):

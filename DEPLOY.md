@@ -72,10 +72,11 @@ Deploy_Update.bat F:\Local-Office-AI --test
 اگر ترجیح می‌دهید فایل‌ها را دستی کپی کنید، دقیقاً همین فهرست را روی پروژه کپی کنید:
 
 ```
-src\  tests\  docs\  legacy\  scripts\
+src\  tests\  docs\  legacy\  scripts\  .github\
 config\settings.json  config\synonyms.json  config\ui_settings.json
 run_engine.py  run_ui.py  pytest.ini  requirements.txt
 requirements-documents.txt  requirements-dev.txt  RELEASE_NOTES.md
+RELEASE_MANIFEST.json  RELEASE_FILES.sha256
 README.md  AGENTS.md  DEPLOY.md  .gitignore
 PHASE0_BASELINE_AUDIT.md  MASTER_PROJECT_HANDOVER_PUBLIC.txt
 Run_Local_Office_AI.bat  Run_Local_Office_AI_GUI.bat

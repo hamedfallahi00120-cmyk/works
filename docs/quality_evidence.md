@@ -1341,18 +1341,18 @@ Branch: `phase-07-hardware-ux-stable-release`.
 
 ```bash
 python -m pytest tests/test_phase07_hardware_ux.py -o addopts="" -q
-# 15 passed, 1 skipped (PySide6 preview test skipped: libEGL.so.1 absent)
+# 18 passed
 
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
-# 548 passed, 4 skipped, 36 deselected in 143.65s
+# 563 passed, 1 skipped, 38 deselected in 147.06s
 ```
 
 Skipped in the public gate:
 
-- `tests/test_modern_ui.py` — PySide6 unusable (`libEGL.so.1` absent).
-- `tests/test_floating_monitor.py` — same.
-- `tests/test_phase07_hardware_ux.py` DOCX preview test — same.
 - `tests/test_real_ollama_phase02.py` — no Ollama/Qwen in the sandbox.
+
+The Qt UI tests ran with `QT_QPA_PLATFORM=offscreen` after the host's missing
+`libEGL.so.1` was installed; they are no longer skipped.
 
 ### Not verified here
 

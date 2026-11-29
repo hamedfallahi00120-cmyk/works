@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer, Signal
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from local_office_ai.core.version import VERSION_LABEL_FA
 from local_office_ai.ui.desktop import icons
 from local_office_ai.ui.desktop.components import (
     Badge,
@@ -115,7 +117,7 @@ class Sidebar(QFrame):
         footer = QHBoxLayout()
         footer.setContentsMargins(2, 0, 2, 0)
         footer.setSpacing(6)
-        self._version = QLabel("نسخه ۴.۲")
+        self._version = QLabel(f"نسخه {VERSION_LABEL_FA}")
         self._version.setObjectName("SidebarNote")
         self.toggle_button = IconButton("sidebar", "جمع کردن منو", size=32, icon_size=16)
         self.toggle_button.clicked.connect(lambda: self.set_collapsed(not self._collapsed))
@@ -268,9 +270,13 @@ class HeaderBar(QFrame):
             self.runtime_chip.set_status(f"VRAM: {vram_gb:g} GB • {placement}", "accent")
         details = [
             f"مدل: {getattr(loaded, 'name', '')}",
+            f"بارگذاری: {getattr(runtime, 'model_loading_label', 'نامشخص')}",
             f"وضعیت: {getattr(runtime, 'inference_state_label', '')}",
             f"پردازنده: {placement}",
         ]
+        size_gb = getattr(loaded, "size_gb", None)
+        if size_gb:
+            details.append(f"حجم مدل: {size_gb:g} GB")
         context = getattr(loaded, "context_length", None)
         if context:
             details.append(f"Context: {context}")
@@ -550,6 +556,9 @@ class HardwarePanel(QFrame):
         else:
             context = getattr(model, "context_length", None)
             detail = [state]
+            size_bytes = getattr(model, "size_bytes", None)
+            if size_bytes:
+                detail.append(f"حجم: {format_bytes(size_bytes)}")
             if context:
                 detail.append(f"Context: {context}")
             if getattr(model, "parameter_size", ""):
@@ -632,9 +641,18 @@ class HardwarePanel(QFrame):
         if lhm is not None:
             self._lhm_state = getattr(lhm, "state_label", "بررسی نشده")
             self.lhm_label.setText(f"LibreHardwareMonitor: {self._lhm_state}")
+            last_sample = getattr(lhm, "last_sample_at", None)
+            sample_text = (
+                datetime.fromtimestamp(last_sample).strftime("%H:%M:%S")
+                if isinstance(last_sample, (int, float))
+                else "ثبت نشده"
+            )
             self.lhm_label.setToolTip(
                 getattr(lhm, "last_error", "")
-                or f"{getattr(lhm, 'sensor_count', 0)} سنسور خوانده شد."
+                or (
+                    f"{getattr(lhm, 'sensor_count', 0)} سنسور خوانده شد • "
+                    f"آخرین نمونه: {sample_text}"
+                )
             )
         tips = [f"به‌روزرسانی هر {self.state.ui.hardware_interval:.1f} ثانیه"]
         tips.extend(getattr(snapshot, "notes", None) or [])

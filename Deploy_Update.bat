@@ -80,7 +80,7 @@ for %%D in (src tests docs legacy scripts .github) do (
     )
 )
 rem The copy manifest: code, tests, docs, config defaults and launchers only.
-for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md) do (
+for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
     if exist "%SRC%\%%F" (
         copy /Y "%SRC%\%%F" "%STAGE%\%%F" >nul
         if errorlevel 1 (
@@ -138,7 +138,7 @@ for %%D in (src tests docs legacy scripts .github) do (
         )
     )
 )
-for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md) do (
+for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
     if exist "%DST%\%%F" (
         copy /Y "%DST%\%%F" "%BACKUP%\%%F" >nul
         if errorlevel 1 (
@@ -155,9 +155,6 @@ for %%F in (Run_Local_Office_AI.bat Run_Local_Office_AI_GUI.bat Run_Local_Office
             set "BACKUP_FAILED=1"
         )
     )
-)
-for %%F in (RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
-    if exist "%DST%\%%F" copy /Y "%DST%\%%F" "%BACKUP%\%%F" >nul
 )
 if exist "%DST%\Deploy_Update.bat" copy /Y "%DST%\Deploy_Update.bat" "%BACKUP%\Deploy_Update.bat" >nul
 if "!BACKUP_FAILED!"=="1" (

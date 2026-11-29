@@ -9,6 +9,7 @@
 | :--- | :--- |
 | شاخه | `phase-07-hardware-ux-stable-release` |
 | نسخه پایه | Phase 06 روی `main` |
+| نسخه برنامه | `0.7.0` (تنها منبع: `src/local_office_ai/core/version.py`) |
 | وضعیت پذیرش | **NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED** |
 | دلیل | آزمون واقعی RX 580، LibreHardwareMonitor، Ollama/Qwen و رابط ویندوز در این محیط انجام نشده است |
 
@@ -27,6 +28,9 @@
 - پروفایل `audit` برگه «پایش عملکرد» را با آمار کامل می‌نویسد.
 - درصد GPU Engine هرگز «مصرف کل کارت» نامیده نمی‌شود.
 - مقدار ناموجود `None` و در رابط «در دسترس نیست» است.
+- LibreHardwareMonitor فقط خواندنی است؛ زمان آخرین نمونه، تعداد سنسور و علت قطع
+  ثبت و در پنل/گزارش وضعیت نمایش داده می‌شود.
+- اگر LHM پاسخ ندهد هیچ مقدار جایگزینی ساخته نمی‌شود.
 
 فایل‌های مرتبط: `monitoring/resource_monitor.py`،
 `monitoring/performance_report.py`، `ui/desktop/hardware.py`.
@@ -41,6 +45,8 @@
   اعلام نمی‌شود.
 - هیچ درایور، Runtime یا ابزار جدیدی نصب یا جایگزین نشده است.
 - Vulkan فقط با ابزار واقعی و آزمون مالک قابل تأیید است.
+- انتخاب بک‌اند جایگزین (ROCm/Vulkan/CPU) فقط با آزمون واقعی مجاز است؛ ابزار
+  هیچ درایور یا Runtime نصب نمی‌کند.
 
 فایل: `monitoring/gpu_backend.py`. تست: `tests/test_phase07_hardware_ux.py`.
 
@@ -59,8 +65,9 @@
 - Processor Placement: GPU / ترکیبی / CPU / نامشخص
 - Context Length از `model_info.*.context_length`
 - VRAM Allocation از `size_vram` (بدون مقدار ساختگی)
-- Model Loading: `not_loaded` / `loaded_idle`
+- Model Loading: «بارگذاری‌شده» / «بارگذاری نشده» / «نامشخص» (از `/api/ps`)
 - Inference State: `inference` فقط وقتی درخواست فعال وجود دارد
+- `model_loading_label` و `inference_state_label` هر دو در JSON وضعیت هستند
 
 فایل: `ai/model_status.py`، `ai/ollama_client.py`، `ui/desktop/chrome.py`.
 
@@ -104,6 +111,8 @@
 
 `scripts/build_release.py` هنگام ساخت، `RELEASE_MANIFEST.json`،
 `RELEASE_NOTES.md` و `RELEASE_FILES.sha256` را از محتوای واقعی بسته می‌سازد.
+Manifest شامل `application_version` (`0.7.0`)، `release_stage`، SHA-256 فایل‌های
+وابستگی (`requirements*.txt`)، سیاست backup/rollback و مسیرهای داده است.
 فایل‌های جدید Phase 07 در بسته حاضرند و `tests/test_release_package.py` آن‌ها را
 بررسی می‌کند.
 

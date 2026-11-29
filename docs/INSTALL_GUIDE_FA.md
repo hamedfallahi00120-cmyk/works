@@ -19,13 +19,22 @@
 Deploy_Update.bat F:\Local-Office-AI-Trial
 ```
 
-4. gate عمومی را اجرا کنید:
+4. gate عمومی را با **venv اصلی** و بدون دست‌زدن به آن اجرا کنید:
 
 ```bat
-Deploy_Update.bat F:\Local-Office-AI-Trial --test
+cd /d F:\Local-Office-AI-Trial
+F:\Local-Office-AI\venv\Scripts\python.exe -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 ```
 
-5. برنامه را با `Run_Local_Office_AI_Modern.bat` از مسیر آزمایشی اجرا کنید.
+5. برنامه را با همان venv اصلی از مسیر آزمایشی اجرا کنید:
+
+```bat
+F:\Local-Office-AI\venv\Scripts\python.exe run_ui.py
+```
+
+`Deploy_Update.bat --test` فقط وقتی کار می‌کند که مقصد venv خودش را داشته باشد؛
+اسکریپت هیچ venv جدیدی نمی‌سازد و venv اصلی را تغییر نمی‌دهد.
+
 6. سناریوهای سخت‌افزاری/UX را طبق `docs/PHASE_07_HARDWARE_UX_RELEASE.md` بگذرانید.
 
 ## استقرار روی نسخه اصلی (فقط با تأیید مالک)

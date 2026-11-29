@@ -153,6 +153,10 @@ def test_manifest_declares_honest_status(built):
         members = len(bundle.namelist())
     assert manifest["source_commit"] == "0123456789abcdef0123456789abcdef01234567"
     assert manifest["source_branch"] == "test-branch"
+    from local_office_ai.core.version import __version__
+
+    assert manifest["application_version"] == __version__
+    assert manifest["release_stage"].startswith("Phase")
     assert manifest["included_files_count"] == members
     assert manifest["test_evidence"] == ["unit evidence line"]
     assert "NOT VERIFIED" in manifest["windows_target_status"]
@@ -161,6 +165,14 @@ def test_manifest_declares_honest_status(built):
     assert len(manifest["sha256"]["value"]) == 64
     assert manifest["excluded_paths"], "the manifest must document excluded paths"
     assert manifest["known_limitations"]
+    assert set(manifest["dependency_manifests"]) == {
+        "requirements.txt",
+        "requirements-documents.txt",
+        "requirements-dev.txt",
+    }
+    assert all(len(value) == 64 for value in manifest["dependency_manifests"].values())
+    assert manifest["deployment"]["script"] == "Deploy_Update.bat"
+    assert "backups" in manifest["deployment"]["backup"]
 
 
 def test_extracted_package_contains_a_usable_deployment_script(built):

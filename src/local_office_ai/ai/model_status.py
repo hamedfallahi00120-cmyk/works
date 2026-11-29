@@ -188,6 +188,12 @@ class OllamaRuntimeStatus:
         return STATE_LABELS_FA.get(self.inference_state, "نامشخص")
 
     @property
+    def model_loading_label(self) -> str:
+        if not self.reachable:
+            return "نامشخص"
+        return "بارگذاری‌شده" if self.models else "بارگذاری نشده"
+
+    @property
     def total_vram_bytes(self) -> float | None:
         values = [model.vram_bytes for model in self.models if model.vram_bytes is not None]
         return sum(values) if values else None
@@ -209,6 +215,7 @@ class OllamaRuntimeStatus:
             "active_requests": self.active_requests,
             "inference_state": self.inference_state,
             "inference_state_label": self.inference_state_label,
+            "model_loading_label": self.model_loading_label,
             "backend": self.backend,
             "version": self.version,
             "queried_at": self.queried_at,

@@ -75,17 +75,25 @@ class HardwareStatusReport:
         else:
             lines.append("  GPU: در دسترس نیست")
         lhm = hardware.get("lhm") or {}
+        last_sample = lhm.get("last_sample_at")
+        sample_text = (
+            datetime.fromtimestamp(float(last_sample)).isoformat(timespec="seconds")
+            if isinstance(last_sample, (int, float))
+            else "ثبت نشده"
+        )
         lines.append(
             f"  LibreHardwareMonitor: {lhm.get('state_label') or 'بررسی نشده'}"
             + (f" | {lhm.get('last_error')}" if lhm.get("last_error") else "")
         )
+        lines.append(f"  آخرین نمونه LHM: {sample_text}")
         lines.append("")
         lines.append("— Ollama —")
         ollama = self.ollama
         lines.append(f"  اتصال: {'برقرار' if ollama.get('reachable') else 'قطع'}")
         if ollama.get("error"):
             lines.append(f"  خطا: {ollama.get('error')}")
-        lines.append(f"  وضعیت: {ollama.get('inference_state_label') or 'نامشخص'}")
+        lines.append(f"  بارگذاری مدل: {ollama.get('model_loading_label') or 'نامشخص'}")
+        lines.append(f"  وضعیت استنتاج: {ollama.get('inference_state_label') or 'نامشخص'}")
         lines.append(f"  بک‌اند: {ollama.get('backend') or 'نامشخص'}")
         for model in ollama.get("models") or []:
             lines.append(

@@ -844,7 +844,8 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 - `ai/model_status.py` reads the real loaded model from `/api/ps` plus `/api/show`:
   model name, size, `size_vram`, processor placement (`gpu`/`partial`/`cpu`/`unknown`),
   context length, parameter size, quantization, `loaded_idle`/`inference`/`not_loaded`/`offline`.
-  VRAM is never invented; a missing value is «در دسترس نیست».
+  VRAM is never invented; a missing value is «در دسترس نیست». `model_loading_label`
+  («بارگذاری‌شده/بارگذاری نشده/نامشخص») is separate from `inference_state_label`.
 - `ai/ollama_client.py` adds `running_models()` (`/api/ps`), `version()` and bounded
   timeouts on discovery calls. `AIChatService` remains the only chat entry point.
 - `monitoring/gpu_backend.py` reports GPU offload honestly: `verified` only when
@@ -860,19 +861,25 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   `sensor_count`, `last_sample_at`, `last_error`, retry window) and never fabricates
   a sensor. `LhmStatus.state_label` is «متصل/قطع/بررسی نشده». The panel shows the
   state and reason; the floating widget reuses the same monitor.
-- `ui/desktop/chrome.py` adds an Ollama runtime chip and three hardware tiles
-  (active model, model VRAM, processor placement). `OllamaWorker` emits runtime
-  status; `OllamaRuntimeWorker` refreshes it while the panel is open.
+- `ui/desktop/chrome.py` adds an Ollama runtime chip and hardware tiles (active model,
+  model VRAM, processor placement) with last-sample timestamps. `OllamaWorker` emits
+  runtime status; `OllamaRuntimeWorker` refreshes it while the panel is open.
 - `ai/progress.py` defines the visible phases (waiting, extracting, processing,
   calling Qwen, model thinking, receiving response, validating, reporting,
   completed/partial/failed). `AIAnalyzer.analyze(..., progress=...)` emits them
   through the existing `شروع مرحله/پایان مرحله` messages; thinking is a state,
   never chain-of-thought content. The results summary shows whether Qwen was
   called, whether a final response arrived, whether it was validated, what Python
-  did and when it finished.
+  did and when it finished. An offline/rule-based answer is never labelled as a
+  model answer; that label requires `mode == "model"`.
 - `ui/desktop/preview.py` previews Word reports (headings, paragraphs, tables) and
   `ReportsScanWorker` lists `.xlsx/.xlsm/.docx`; the reports page is no longer
   Excel-only.
+- `core/version.py` is the single application version (`0.7.0`, stage Phase 07)
+  used by the sidebar and the release manifest.
+- `scripts/build_release.py` records `application_version`, `release_stage`,
+  dependency-manifest hashes, deployment/backup policy and package contents in
+  `RELEASE_MANIFEST.json`.
 - `Deploy_Update.bat` now stages/backs up/applies/rolls back `.github`, stages
   `config` defaults without overwriting existing values, and copies
   `RELEASE_MANIFEST.json`/`RELEASE_FILES.sha256` with the package. `tests/
@@ -932,7 +939,7 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    `tests/test_packaging.py` and `tests/test_release_package.py` enforce this.
 
 Any reported test count must come from the actual command run in the current environment.
-The 36 tests marked `requires_sample` depend on a non-public workbook and are excluded
+The 38 tests marked `requires_sample` depend on a non-public workbook and are excluded
 from the CI gate with `-m "not requires_sample"`; they are not counted as successful.
 
 ## Layout

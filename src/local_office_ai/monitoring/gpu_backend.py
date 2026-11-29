@@ -174,6 +174,10 @@ def assess_gpu(
             "برای تأیید GPU Offload باید مدل واقعی بارگذاری و مقدار size_vram در /api/ps "
             "بزرگ‌تر از صفر دیده شود؛ نام کارت یا وجود درایور کافی نیست."
         )
+    report.notes.append(
+        "انتخاب بک‌اند جایگزین (ROCm، Vulkan یا CPU) فقط با آزمون واقعی روی همان ماشین "
+        "مجاز است؛ این گزارش هیچ درایور، Runtime یا ابزاری نصب یا جایگزین نمی‌کند."
+    )
     report.offload_label = OFFLOAD_LABELS_FA[report.offload_status]
     return report
 

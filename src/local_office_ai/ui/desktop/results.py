@@ -295,10 +295,32 @@ class ResultsView(Card):
         mode = str(ai.get("mode") or "")
         qwen_called = mode == "model" or bool(telemetry)
         final_text = str(response.get("summary") or response.get("content") or "")
-        final_received = bool(final_text.strip())
+        has_answer = bool(final_text.strip())
+        model_answer = has_answer and mode == "model"
         validated = response.get("is_grounded")
         if validated is None:
             validated = str(ai.get("status") or metadata.get("ai_status") or "") != "AI_ANALYSIS_FAILED"
+        if qwen_called and model_answer:
+            response_label, response_tone = "پاسخ نهایی دریافت شد", "success"
+            validation_label, validation_tone = (
+                ("پاسخ اعتبارسنجی شد", "success")
+                if validated
+                else ("اعتبارسنجی ناقص", "warning")
+            )
+        elif qwen_called:
+            response_label, response_tone = "پاسخ نهایی دریافت نشد", "warning"
+            validation_label, validation_tone = "پاسخ مدل برای اعتبارسنجی نرسید", "warning"
+        else:
+            response_label, response_tone = (
+                ("پاسخ قاعده‌محور Python", "info")
+                if has_answer
+                else ("پاسخ نهایی دریافت نشد", "warning")
+            )
+            validation_label, validation_tone = (
+                ("اعتبارسنجی: قواعد Python", "info")
+                if has_answer
+                else ("بدون پاسخ برای اعتبارسنجی", "warning")
+            )
         thinking = str(last.get("thinking_mode") or metadata.get("thinking_mode") or "نامشخص")
         finished = str(last.get("finished_at") or "در دسترس نیست")
         duration = last.get("total_duration_seconds")
@@ -322,10 +344,17 @@ class ResultsView(Card):
         column.addWidget(title)
         row = QHBoxLayout()
         row.setSpacing(6)
-        row.addWidget(Badge("Qwen فراخوانی شد" if qwen_called else "Qwen فراخوانی نشد", "accent" if qwen_called else "muted"))
-        row.addWidget(Badge("پاسخ نهایی دریافت شد" if final_received else "پاسخ نهایی دریافت نشد", "success" if final_received else "warning"))
-        row.addWidget(Badge("پاسخ اعتبارسنجی شد" if validated else "اعتبارسنجی ناقص", "success" if validated else "warning"))
-        row.addWidget(Badge(f"Thinking: {thinking}", "info" if thinking == "enabled" else "muted"))
+        row.addWidget(
+            Badge(
+                "Qwen فراخوانی شد" if qwen_called else "Qwen فراخوانی نشد",
+                "accent" if qwen_called else "muted",
+            )
+        )
+        row.addWidget(Badge(response_label, response_tone))
+        row.addWidget(Badge(validation_label, validation_tone))
+        row.addWidget(
+            Badge(f"Thinking: {thinking}", "info" if thinking == "enabled" else "muted")
+        )
         row.addStretch(1)
         column.addLayout(row)
         detail = QLabel(

@@ -54,9 +54,10 @@ folder/multi-source analytical XLSX profiles, folder DOCX delivery and an explic
 
 ## Phase 07 (current)
 
-Branch `phase-07-hardware-ux-stable-release` implements real Ollama `/api/ps` runtime
-status, honest GPU offload assessment, LibreHardwareMonitor state, visible AI phases,
-Word report preview, a read-only `--hardware-status` report and deploy/manifest fixes.
+Branch `phase-07-hardware-ux-stable-release` (PR #20, draft) implements real Ollama
+`/api/ps` runtime status, honest GPU offload assessment, LibreHardwareMonitor state,
+visible AI phases, Word report preview, a read-only `--hardware-status` report and
+deploy/manifest fixes.
 Status is **NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED**; real RX 580, LHM,
 Ollama/Qwen and desktop checks are owner-side. Read `docs/PHASE_07_HARDWARE_UX_RELEASE.md`.
 

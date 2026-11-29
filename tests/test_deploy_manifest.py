@@ -57,7 +57,15 @@ def test_manual_manifest_in_deploy_doc_is_complete():
     section = text.split("## ۳. استقرار دستی", 1)
     assert len(section) == 2, "the manual deployment section is missing"
     block = section[1].split("```", 2)[1]
-    for name in REQUIRED | {"run_engine.py", "src\\", "tests\\", "config\\settings.json"}:
+    for name in REQUIRED | {
+        "run_engine.py",
+        "src\\",
+        "tests\\",
+        ".github\\",
+        "config\\settings.json",
+        "RELEASE_MANIFEST.json",
+        "RELEASE_FILES.sha256",
+    }:
         assert name in block, f"DEPLOY.md manual list is missing {name}"
     for token in ("data\\input", "data\\output", "reports\\", "reference\\"):
         assert token not in block, f"DEPLOY.md manual list must not copy {token}"
@@ -136,6 +144,11 @@ def test_bat_ships_github_workflow_config_defaults_and_release_metadata():
     # the deployed manifest must match the copied package metadata
     assert "for %%F in (RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (" in text
     assert r'copy /Y "%STAGE%\%%F"' in text
+    staged = text.split("staging the new files", 1)[1].split(
+        "backing up the current target", 1
+    )[0]
+    assert "RELEASE_MANIFEST.json" in staged
+    assert "RELEASE_FILES.sha256" in staged
 
 
 def test_bat_rollback_covers_github_and_release_metadata():

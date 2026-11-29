@@ -4,9 +4,10 @@
 
 ## ۰. وضعیت انتشار و نسخهٔ یکپارچه
 
-`main` در commit `9784d31d3f2256964a268828cfd29181d59cb14f` قرار دارد و **همهٔ**
-مراحل 01A تا 05B در آن ادغام شده‌اند. هیچ مرحله‌ای باز نیست و هیچ مرحله‌ای از ابتدا
-پیاده‌سازی نمی‌شود.
+`main` در commit `e129bc5` قرار دارد و **همهٔ** مراحل 01A تا 05B و فازهای ۰۳، ۰۴ و ۰۵
+در آن ادغام شده‌اند. Phase 06 روی شاخهٔ `phase-06-quality-gates-acceptance` و Phase 07
+روی شاخهٔ `phase-07-hardware-ux-stable-release` است و هر دو تا تأیید مالک merge نمی‌شوند.
+هیچ مرحله‌ای از ابتدا پیاده‌سازی نمی‌شود.
 
 | مرحله | موضوع | PR | commit ادغام |
 | :--- | :--- | :---: | :--- |
@@ -20,11 +21,15 @@
 | 04B | تولید DOCX و نمایش فارسی RTL | #11 | `8f77c25e0405` |
 | 05A | دروازهٔ کیفیت و ردیابی منشأ داده | #12 | `96f1e1a32e61` |
 | 05B | پذیرش سرتاسری و جلوگیری از موفقیت کاذب | #13 | `9784d31d3f22` |
+| 06 | دروازه‌های کیفیت، Regression و پذیرش | در انتظار | `phase-06-quality-gates-acceptance` |
+| 07 | سخت‌افزار، تجربه کاربری و انتشار پایدار | #20 | `phase-07-hardware-ux-stable-release` |
 
-مرحلهٔ فعلی، **تثبیت انتشار** است: ممیزی یکپارچگی، اصلاح مستندات ناسازگار، ایمن‌سازی
-استقرار و ساخت بستهٔ واحد انتقال. کد تحلیل، محاسبات و رابط تغییر نکرده است.
+مرحلهٔ فعلی **Phase 07** است: پایش واقعی Ollama و GPU، شفافیت وضعیت AI، اصلاح رابط،
+ایمن‌سازی استقرار و آماده‌سازی نسخهٔ پایدار. وضعیت پذیرش فعلی:
+**NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED**. گزارش کامل:
+[`docs/PHASE_07_HARDWARE_UX_RELEASE.md`](docs/PHASE_07_HARDWARE_UX_RELEASE.md).
 
-- شاخهٔ این مرحله: `chore/release-stabilization-and-package`.
+- شاخهٔ این مرحله: `phase-07-hardware-ux-stable-release`.
 - `main` مستقیماً تغییر نمی‌کند؛ تغییرات از طریق PR بررسی می‌شود.
 - راهنمای شروع: [`docs/NEXT_AGENT_START_HERE.md`](docs/NEXT_AGENT_START_HERE.md).
 - شواهد واقعی آزمون: [`docs/quality_evidence.md`](docs/quality_evidence.md).
@@ -98,19 +103,18 @@ logs/، reports/، reference/، backups/  فقط در محل نصب کاربر �
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 ```
 
-آخرین اجرای ثبت‌شده در sandbox Linux با **CPython 3.14.7** (همان نسخهٔ CI ویندوز) و
+آخرین اجرای ثبت‌شده در sandbox Linux با **CPython 3.13.15** و
 `QT_QPA_PLATFORM=offscreen`:
 
 ```text
-402 passed, 2 skipped, 36 deselected (exit 0)
+563 passed, 1 skipped, 38 deselected (exit 0)
 ```
 
-- ۳۶ تست `requires_sample` به فایل خصوصی
+- ۳۸ تست `requires_sample` به فایل خصوصی
   `data/input/Book2_AI_V4_2_Monitored.xlsx` وابسته‌اند. این فایل در مخزن و در بستهٔ
   انتقال نیست؛ gate عمومی آن‌ها را `deselect` می‌کند و **موفقیت شمرده نمی‌شوند**.
-- ۲ مورد skip در sandbox به نبود `libEGL.so.1` برای `PySide6` مربوط است
-  (`test_floating_monitor.py` و `test_modern_ui.py`). این دو روی Windows باید جداگانه
-  تأیید شوند و در این سند موفق شمرده نمی‌شوند.
+- تنها skip این اجرا نبود Ollama/Qwen واقعی است (`test_real_ollama_phase02.py`)؛
+  این مورد روی Windows باید جداگانه تأیید شود و در این سند موفق شمرده نمی‌شود.
 - عددهای قدیمی (۱۹۱/۲۰۷/۳۲۴/۳۷۸) مربوط به بسته‌ها و revisionهای قبلی‌اند و وضعیت
   امروز نیستند. تفکیک `[SBX]`، `[GHA-WIN]` و `[WIN-TARGET]` در
   `docs/quality_evidence.md` آمده است.
@@ -140,7 +144,7 @@ python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 
 ### محدودیت‌های شناخته‌شده
 
-- فایل نمونهٔ مرجع و سه فایل اداری واقعی در مخزن نیستند؛ ۳۶ تست `requires_sample`
+- فایل نمونهٔ مرجع و سه فایل اداری واقعی در مخزن نیستند؛ ۳۸ تست `requires_sample`
   فقط در محیط محلی مجاز و با فایل نمونه قابل اجرا هستند.
 - بخشی از مستندات به مسیر ویندوزی `F:\Local-Office-AI` و `venv\Scripts\python.exe` وابسته است.
 - فایل `Local-Office-AI_UI_UX_Refined.zip` در ریشهٔ مخزن باقی مانده است (از کامیت قبلی `main`)
