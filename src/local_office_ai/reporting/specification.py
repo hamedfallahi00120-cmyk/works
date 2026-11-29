@@ -1066,6 +1066,8 @@ class ReportContent:
                 continue
             if getattr(column, "is_identifier", False) or getattr(column, "is_temporal_key", False):
                 continue
+            if not getattr(column, "additive", True):
+                continue
             letter = _safe_key(str(getattr(column, "letter", "") or ""))
             if not letter:
                 continue

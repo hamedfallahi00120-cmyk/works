@@ -298,3 +298,135 @@ def test_accident_declared_total_uses_the_validated_components(
     findings = {item.code: item for item in analysis.accident_semantics.findings}
     assert "declared_total_mismatch" not in findings
     assert findings["declared_total_matches_components"].status == "PASS"
+
+
+def test_declared_total_audit_and_calculations_use_child_rows(
+    settings, make_workbook
+):
+    analysis = _analysis(settings, _confirmed_workbook(make_workbook))
+
+    audit = next(item for item in analysis.intelligence.audits if item.metric == "تعداد")
+    assert audit.status.value == "verified"
+    assert audit.declared == Decimal("120")
+    assert audit.computed == Decimal("120")
+    assert not any(item.category == "declared-total-mismatch" for item in analysis.anomalies)
+
+    totals = [
+        item for item in analysis.sheets[0].column_totals if item["metric"] == "تعداد"
+    ]
+    assert totals[0]["total"] == Decimal("120")
+    assert totals[0]["count"] == 3
+    assert totals[0]["excluded_rows"] == [4]
+
+    sums = [
+        item
+        for item in analysis.calculations
+        if item.name.startswith("generic_sum::") and "تعداد" in item.name
+    ]
+    assert [item.value for item in sums] == [Decimal("120")]
+
+
+def test_ambiguous_total_audit_and_calculations_are_not_published(
+    settings, make_workbook
+):
+    path = make_workbook(
+        "ambiguous_total.xlsx",
+        {
+            "گروه‌ها": [
+                ["گزارش"],
+                ["گروه", "تعداد"],
+                ["اداری", 120],
+                ["الف", 40],
+                ["ب", 40],
+                ["ج", 40],
+                ["جمع", 180],
+            ]
+        },
+    )
+    analysis = _analysis(settings, path)
+
+    audit = next(item for item in analysis.intelligence.audits if item.metric == "تعداد")
+    assert audit.status.value == "not_verifiable"
+    assert audit.computed is None
+    assert not any(item.category == "declared-total-mismatch" for item in analysis.anomalies)
+
+    totals = [
+        item for item in analysis.sheets[0].column_totals if item["metric"] == "تعداد"
+    ]
+    assert totals[0]["total"] is None
+    assert totals[0]["component_status"] == "non_additive"
+    assert not [
+        item
+        for item in analysis.calculations
+        if item.name.startswith("generic_sum::") and "تعداد" in item.name
+    ]
+
+    answer = next(
+        item
+        for item in analysis.request_answers
+        if item.title == "آمار توصیفی | تعداد"
+    )
+    assert answer.verified is False
+    assert answer.value == "منتشر نشد"
+
+    group_frequency = next(
+        item for item in analysis.generic.frequencies if item.header == "گروه"
+    )
+    assert group_frequency.rows
+    assert all(row.percent is None for row in group_frequency.rows)
+
+
+def test_provenance_records_excluded_and_ambiguous_parent_rows(
+    settings, make_workbook
+):
+    confirmed = _analysis(settings, _confirmed_workbook(make_workbook))
+    excluded = [
+        item
+        for item in confirmed.provenance.records
+        if item.key.startswith("component.excluded_parent")
+    ]
+    assert excluded
+    assert excluded[0].sheet == "گروه‌ها"
+    assert excluded[0].cell == "B4"
+    assert excluded[0].normalized_value == "120"
+    assert excluded[0].validation_status == "PASS"
+
+    ambiguous = _analysis(settings, _ambiguous_workbook(make_workbook))
+    ambiguous_records = [
+        item
+        for item in ambiguous.provenance.records
+        if item.key.startswith("component.ambiguous_parent")
+    ]
+    assert ambiguous_records
+    assert ambiguous_records[0].cell == "B4"
+    assert ambiguous_records[0].validation_status == "WARNING"
+
+
+def test_crosstab_and_correlation_skip_the_excluded_parent(settings, make_workbook):
+    path = make_workbook(
+        "cross.xlsx",
+        {
+            "داده": [
+                ["گزارش"],
+                ["گروه", "زیرگروه", "تعداد", "مبلغ"],
+                ["اداری", "کل", 120, 600],
+                ["الف", "w", 20, 100],
+                ["ب", "x", 30, 200],
+                ["ج", "y", 40, 300],
+                ["د", "z", 30, 400],
+                ["جمع", "", 120, 600],
+            ]
+        },
+    )
+    analysis = _analysis(settings, path)
+
+    crosstab = analysis.generic.crosstabs[0]
+    assert crosstab.total == 4
+    assert "اداری" not in {row.label for row in crosstab.rows}
+
+    correlation = next(
+        item
+        for item in analysis.generic.correlations
+        if {item.header_a, item.header_b} == {"تعداد", "مبلغ"}
+    )
+    assert correlation.count == 4

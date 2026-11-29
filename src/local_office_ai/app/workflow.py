@@ -580,7 +580,10 @@ class ExcelIntelligenceWorkflow:
         except (AttributeError, KeyError):  # pragma: no cover - defensive
             formulas = {}
         integration = PeriodIntegrator(self.settings).build(
-            sheet_intelligence, grids, formulas=formulas
+            sheet_intelligence,
+            grids,
+            formulas=formulas,
+            component_set=analysis.component_set,
         )
         analysis.integration = integration if integration.series else None
         intent = RequestAnalyzer().parse(
@@ -620,7 +623,11 @@ class ExcelIntelligenceWorkflow:
                 analysis.loans, analysis.obligations, analysis.declared_totals
             )
             if primary.kind is not TableKind.LOAN:
-                calculations.extend(calculator.summarize_table(grid, primary))
+                calculations.extend(
+                    calculator.summarize_table(
+                        grid, primary, component_set=analysis.component_set
+                    )
+                )
             analysis.calculations = calculations
             if primary.kind is TableKind.LOAN or analysis.declared_totals:
                 analysis.audits = calculator.build_audits(calculations, analysis.declared_totals)

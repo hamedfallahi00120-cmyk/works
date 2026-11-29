@@ -134,8 +134,8 @@ class ColumnStats:
 class FrequencyRow:
     value: str
     count: int
-    percent: Decimal
-    cumulative_percent: Decimal
+    percent: Decimal | None
+    cumulative_percent: Decimal | None
 
 
 @dataclass
@@ -143,7 +143,7 @@ class HistogramBin:
     lower: Decimal
     upper: Decimal
     count: int
-    percent: Decimal
+    percent: Decimal | None
 
 
 @dataclass
@@ -649,13 +649,32 @@ class StatisticalAnalyzer:
                     "گذاشته شدند تا با فرزندان دوبار شمرده نشوند."
                 )
             if not stats.additive:
-                # Preserve every raw row, but never publish an authoritative
-                # total/mean from an unresolved component set.
-                stats.total = None
-                stats.mean = None
+                # Preserve every raw row, but publish no authoritative
+                # descriptive figure from an unresolved component set.
+                for name in (
+                    "total",
+                    "mean",
+                    "median",
+                    "minimum",
+                    "maximum",
+                    "value_range",
+                    "q1",
+                    "q3",
+                    "iqr",
+                    "p10",
+                    "p90",
+                    "variance_sample",
+                    "variance_population",
+                    "std_sample",
+                    "std_population",
+                    "cv_percent",
+                ):
+                    setattr(stats, name, None)
+                stats.mode = []
+                stats.mode_count = 0
                 stats.warnings.append(
-                    "رابطه والد/فرزند این ستون حل‌نشده است؛ مجموع و میانگین به‌عنوان "
-                    "مقدار معتبر منتشر نشد و ردیف‌ها دست‌نخورده باقی ماندند."
+                    "رابطه والد/فرزند این ستون حل‌نشده است؛ مجموع، میانگین و آماره‌های "
+                    "توصیفی به‌عنوان مقدار معتبر منتشر نشد و ردیف‌ها دست‌نخورده باقی ماندند."
                 )
             if unit.is_percentage:
                 # A percentage is a ratio: its mean is meaningful, its arithmetic
@@ -687,7 +706,7 @@ class StatisticalAnalyzer:
         counts = Counter(str(value) for value in values)
         top = counts.most_common(8)
         stats.top_values = [(value, count) for value, count in top]
-        if top and top[0][1] > 1:
+        if stats.additive and top and top[0][1] > 1:
             stats.mode = [value for value, count in top if count == top[0][1]][:5]
             stats.mode_count = top[0][1]
         if kind is ValueKind.NUMBER and non_empty > len(numbers):
@@ -768,17 +787,25 @@ class StatisticalAnalyzer:
         ]
         counts = Counter(values)
         total = len(values)
+        resolved = not channel.has_unresolved_components()
         rows: list[FrequencyRow] = []
         cumulative = 0
         for value, count in counts.most_common(self.max_frequency_values):
-            percent = Decimal(count) / Decimal(total) * HUNDRED
             cumulative += count
             rows.append(
                 FrequencyRow(
                     value,
                     count,
-                    percent.quantize(Decimal("0.01")),
-                    (Decimal(cumulative) / Decimal(total) * HUNDRED).quantize(Decimal("0.01")),
+                    (
+                        (Decimal(count) / Decimal(total) * HUNDRED).quantize(Decimal("0.01"))
+                        if resolved and total
+                        else None
+                    ),
+                    (
+                        (Decimal(cumulative) / Decimal(total) * HUNDRED).quantize(Decimal("0.01"))
+                        if resolved and total
+                        else None
+                    ),
                 )
             )
         other = total - sum(row.count for row in rows)
@@ -799,6 +826,19 @@ class StatisticalAnalyzer:
         if not values:
             return FrequencyTable(column.key, column.header, column.letter, column.kind, 0, 0)
         n = len(values)
+        if not column.additive:
+            return FrequencyTable(
+                column.key,
+                column.header,
+                column.letter,
+                column.kind,
+                n,
+                len(set(values)),
+                note=(
+                    "رابطه والد/فرزند این ستون حل‌نشده است؛ توزیع و درصدها "
+                    "به‌عنوان مقدار معتبر منتشر نشدند."
+                ),
+            )
         minimum, maximum = min(values), max(values)
         bins_count = min(12, max(5, math.ceil(1 + 3.322 * math.log10(max(2, n)))))
         width = (maximum - minimum) / Decimal(bins_count)
@@ -826,11 +866,6 @@ class StatisticalAnalyzer:
                 )
             )
         note = "بازه‌ها با قاعده استرجس و عرض مساوی ساخته شده‌اند."
-        if not column.additive:
-            note += (
-                " درصدهای این توزیع به‌عنوان سهم معتبر منتشر نشد؛ رابطه والد/فرزند "
-                "حل‌نشده است."
-            )
         return FrequencyTable(
             column.key, column.header, column.letter, column.kind, n, len(set(values)),
             bins=bins, note=note,
@@ -939,7 +974,10 @@ class StatisticalAnalyzer:
         first_values: Counter[str] = Counter()
         second_values: Counter[str] = Counter()
         total = 0
+        excluded = channel.policy_excluded_rows()
         for row in channel.rows:
+            if row in excluded:
+                continue
             a = channel.value_map.get((first.key, row))
             b = channel.value_map.get((second.key, row))
             if a is None or b is None:
@@ -968,7 +1006,17 @@ class StatisticalAnalyzer:
                 rows,
                 {column: second_values[column] for column in columns},
                 total,
-                "جدول متقاطع توصیفی است؛ برای استنباط آماری به آزمون مناسب و حجم نمونه کافی نیاز است.",
+                "جدول متقاطع توصیفی است؛ برای استنباط آماری به آزمون مناسب و حجم نمونه کافی نیاز است."
+                + (
+                    " ردیف‌های والد تأییدشده در شمارش این جدول وارد نشدند."
+                    if excluded
+                    else ""
+                )
+                + (
+                    " سهم دسته‌ها به‌عنوان مقدار معتبر منتشر نشد؛ رابطه والد/فرزند حل‌نشده است."
+                    if channel.has_unresolved_components()
+                    else ""
+                ),
             )
         ]
 
@@ -984,13 +1032,21 @@ class StatisticalAnalyzer:
             return []
         if not date_columns:
             return self._sequential_trend(channel, temporal_columns or [], numeric_columns)
+        additive_columns = [column for column in numeric_columns if column.additive]
+        if not additive_columns:
+            return []
         date_column = max(date_columns, key=lambda column: (column.count, column.coverage))
         measure = max(
-            numeric_columns,
+            additive_columns,
             key=lambda column: (column.count, column.value_range or ZERO, column.distinct),
+        )
+        measure_rows = set(measure.excluded_component_rows) | set(
+            measure.ambiguous_component_rows
         )
         dates: list[date] = []
         for row in channel.rows:
+            if row in measure_rows:
+                continue
             day = channel.date_map.get((date_column.key, row))
             value = channel.number_map.get((measure.key, row))
             if day is not None and value is not None:
@@ -1004,6 +1060,8 @@ class StatisticalAnalyzer:
         calendar = "jalali" if use_jalali else "gregorian"
         points: dict[tuple[int, int, int], list[Decimal]] = defaultdict(list)
         for row in channel.rows:
+            if row in measure_rows:
+                continue
             day = channel.date_map.get((date_column.key, row))
             value = channel.number_map.get((measure.key, row))
             if day is not None and value is not None:
@@ -1057,13 +1115,21 @@ class StatisticalAnalyzer:
         """Describe direction by observation order when dates are day keys, not full dates."""
         if not temporal_columns:
             return []
+        additive_columns = [column for column in numeric_columns if column.additive]
+        if not additive_columns:
+            return []
         temporal = max(temporal_columns, key=lambda column: (column.count, column.coverage))
         measure = max(
-            numeric_columns,
+            additive_columns,
             key=lambda column: (column.count, column.value_range or ZERO, column.distinct),
+        )
+        measure_rows = set(measure.excluded_component_rows) | set(
+            measure.ambiguous_component_rows
         )
         points: list[TrendPoint] = []
         for index, row in enumerate(channel.rows, start=1):
+            if row in measure_rows:
+                continue
             value = channel.number_map.get((measure.key, row))
             if value is None:
                 continue
@@ -1119,13 +1185,25 @@ class StatisticalAnalyzer:
 
     # ------------------------------------------------------------------ #
     def _correlations(self, channel: "_TableChannel", numeric_columns: list[ColumnStats]) -> list[CorrelationPair]:
-        candidates = [column for column in numeric_columns if column.count >= 3 and column.distinct > 1][:8]
+        candidates = [
+            column
+            for column in numeric_columns
+            if column.additive and column.count >= 3 and column.distinct > 1
+        ][:8]
         pairs: list[CorrelationPair] = []
         for i, first in enumerate(candidates):
             for second in candidates[i + 1:]:
+                first_rows = set(first.excluded_component_rows) | set(
+                    first.ambiguous_component_rows
+                )
+                second_rows = set(second.excluded_component_rows) | set(
+                    second.ambiguous_component_rows
+                )
                 xs: list[Decimal] = []
                 ys: list[Decimal] = []
                 for row in channel.rows:
+                    if row in first_rows or row in second_rows:
+                        continue
                     x = channel.number_map.get((first.key, row))
                     y = channel.number_map.get((second.key, row))
                     if x is None or y is None:

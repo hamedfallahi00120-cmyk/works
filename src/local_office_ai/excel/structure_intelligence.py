@@ -551,7 +551,11 @@ class StructureIntelligenceAnalyzer:
             if name not in intel.referenced_sheets:
                 intel.referenced_sheets.append(name)
         intel.column_totals, intel.column_references = self._column_totals(
-            grid, primary, intel, known_sheets or {grid.sheet_name}
+            grid,
+            primary,
+            intel,
+            known_sheets or {grid.sheet_name},
+            component_set=component_set,
         )
         intel.coverage = self._coverage(grid, primary, intel)
         intel.metadata_conflicts = self._metadata_conflicts(intel)
@@ -559,7 +563,9 @@ class StructureIntelligenceAnalyzer:
             grid, primary, intel, component_set=component_set
         )
         intel.reconstructed_dates = self._reconstructed_dates(grid, primary, intel)
-        intel.audits = self._audits(grid, primary, intel)
+        intel.audits = self._audits(
+            grid, primary, intel, component_set=component_set
+        )
         intel.warnings.extend(self._sheet_warnings(intel))
         if intel.coverage and intel.coverage.incomplete_period:
             intel.status = STATUS_PARTIAL
@@ -933,6 +939,25 @@ class StructureIntelligenceAnalyzer:
             if parse_value(cell.value).kind is ValueKind.NUMBER:
                 return True
         return False
+
+    @staticmethod
+    def _component_decision(
+        component_set: Any,
+        sheet: str,
+        table: TableCandidate,
+        column: Any,
+    ) -> Any:
+        if component_set is None or column is None:
+            return None
+        try:
+            return component_set.decision(
+                sheet,
+                str(getattr(table, "address", "") or ""),
+                header=str(getattr(column, "header", "") or ""),
+                column_index=int(getattr(column, "index", 0) or 0),
+            )
+        except AttributeError:
+            return None
 
     @staticmethod
     def _column_values(
@@ -1431,6 +1456,8 @@ class StructureIntelligenceAnalyzer:
         table: TableCandidate,
         intel: SheetIntelligence,
         known_sheets: set[str],
+        *,
+        component_set: Any = None,
     ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         totals: list[dict[str, Any]] = []
         references: dict[str, list[str]] = defaultdict(list)
@@ -1440,22 +1467,51 @@ class StructureIntelligenceAnalyzer:
                 continue
             metric = column.parent_header or column.header or column.letter
             period = column.period
+            decision = self._component_decision(
+                component_set, grid.sheet_name, table, column
+            )
+            column_skip = set(skip_rows)
+            if decision is not None:
+                column_skip.update(item.row for item in decision.excluded_rows)
+                if not decision.authoritative:
+                    column_skip.update(item.row for item in decision.ambiguous_rows)
             values, _, _, _, _ = self._column_values(
+                grid,
+                column,
+                table.first_data_row,
+                table.last_data_row,
+                skip_rows=column_skip,
+            )
+            raw_values, _, _, _, _ = self._column_values(
                 grid,
                 column,
                 table.first_data_row,
                 table.last_data_row,
                 skip_rows=skip_rows,
             )
-            total = sum(values, ZERO) if values else None
+            authoritative = decision is None or decision.authoritative
+            total = sum(values, ZERO) if values and authoritative else None
             totals.append(
                 {
                     "metric": metric,
                     "period": period,
                     "letter": column.letter,
                     "total": total,
-                    "count": len(values),
+                    "count": len(values) if authoritative else len(raw_values),
                     "statistical_role": column.statistical_role.value,
+                    "component_status": (
+                        decision.status.value if decision is not None else "additive"
+                    ),
+                    "excluded_rows": (
+                        [item.row for item in decision.excluded_rows]
+                        if decision is not None
+                        else []
+                    ),
+                    "ambiguous_rows": (
+                        [item.row for item in decision.ambiguous_rows]
+                        if decision is not None
+                        else []
+                    ),
                 }
             )
             if period:
@@ -1482,6 +1538,8 @@ class StructureIntelligenceAnalyzer:
         grid: SheetGrid,
         table: TableCandidate,
         intel: SheetIntelligence,
+        *,
+        component_set: Any = None,
     ) -> list[TotalReconciliation]:
         audits: list[TotalReconciliation] = []
         total_rows = intel.summary_rows.get(ROW_TOTAL, [])
@@ -1524,14 +1582,23 @@ class StructureIntelligenceAnalyzer:
                 declared = _decimal(raw)
                 if declared is None:
                     continue
+                decision = self._component_decision(
+                    component_set, grid.sheet_name, table, column
+                )
+                column_skip = set(skip_rows)
+                if decision is not None:
+                    column_skip.update(item.row for item in decision.excluded_rows)
+                    if not decision.authoritative:
+                        column_skip.update(item.row for item in decision.ambiguous_rows)
                 values, zeros, blanks, invalid, errors = self._column_values(
                     grid,
                     column,
                     table.first_data_row,
                     table.last_data_row,
-                    skip_rows=skip_rows,
+                    skip_rows=column_skip,
                 )
-                computed = sum(values, ZERO) if values else None
+                authoritative = decision is None or decision.authoritative
+                computed = sum(values, ZERO) if values and authoritative else None
                 difference = declared - computed if computed is not None else None
                 formula_range = ""
                 formula = cell.formula
@@ -1549,6 +1616,39 @@ class StructureIntelligenceAnalyzer:
                             formula_note = "محدوده فرمول تمام ردیف‌های داده را پوشش نمی‌دهد"
                 cause = ""
                 status = AuditStatus.VERIFIED
+                if computed is None and decision is not None and not authoritative:
+                    status = AuditStatus.NOT_VERIFIABLE
+                    cause = (
+                        "رابطه والد/فرزند این ستون حل‌نشده است؛ جمع محاسبه‌شده "
+                        "منتشر نشد و ردیف‌ها دست‌نخورده باقی ماندند."
+                    )
+                    total_map[col] = None
+                    audits.append(
+                        TotalReconciliation(
+                            sheet=grid.sheet_name,
+                            kind="total",
+                            address=f"{get_column_letter(col)}{total_row}",
+                            row=total_row,
+                            column=col,
+                            letter=get_column_letter(col),
+                            metric=metric,
+                            declared=declared,
+                            computed=None,
+                            difference=None,
+                            status=status,
+                            data_range=(
+                                f"{get_column_letter(col)}{table.first_data_row}:"
+                                f"{get_column_letter(col)}{table.last_data_row}"
+                            ),
+                            formula=cell.formula,
+                            formula_range="",
+                            observations=len(values),
+                            explicit_zeros=zeros,
+                            blanks=blanks,
+                            cause=cause,
+                        )
+                    )
+                    continue
                 if computed is None:
                     status = AuditStatus.NOT_VERIFIABLE
                     cause = "داده‌ای برای جمع وجود ندارد؛ سلول خالی به صفر تبدیل نشد."
