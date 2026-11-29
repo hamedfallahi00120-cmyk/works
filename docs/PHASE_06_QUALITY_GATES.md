@@ -150,9 +150,9 @@ python -m pytest tests -o addopts="" -q -m "not requires_sample and not requires
 -> 527 passed, 2 skipped, 37 deselected in 135.73s (exit 0)
 
 python scripts/build_release.py --test-evidence ...
--> archive: dist/Local-Office-AI_Integrated_Release_21333cf4436a.zip
+-> archive: dist/Local-Office-AI_Integrated_Release_71eeca5.zip
 -> members: 219 (hashed 216); verification: OK
--> manifest source_commit 21333cf4436a; branch phase-06-quality-gates-acceptance
+-> manifest source_commit 71eeca5; branch phase-06-quality-gates-acceptance
 ```
 
 The two skips are `tests/test_floating_monitor.py` and `tests/test_modern_ui.py`
@@ -162,9 +162,9 @@ pass.
 
 ### CI [GHA-WIN]
 
-GitHub Actions `Windows / Python 3.14.7` completed with `success` for commit
-`cded3c9` (PR #19). This is the Windows CI gate, not the owner's installed
-environment and not real-file acceptance.
+GitHub Actions `Windows / Python 3.14.7` completed with `success` for commits
+`cded3c9` and `71eeca5` (PR #19). This is the Windows CI gate, not the owner's
+installed environment and not real-file acceptance.
 
 ### Regression report
 
@@ -230,8 +230,8 @@ target and confirm `AI_ANALYSIS_COMPLETED` in the gate evidence.
 4. `REQUEST_FULFILLMENT` understands the intents the existing analyzer produces.
    A free-form request that the analyzer does not classify gets a warning, not a
    guessed comparison.
-5. `RELEASE_MANIFEST.json` and `dist/Local-Office-AI_Integrated_Release_21333cf4436a.zip`
-   were rebuilt from commit `21333cf` (Phase 06). The package was extracted and
+5. `RELEASE_MANIFEST.json` and `dist/Local-Office-AI_Integrated_Release_71eeca5.zip`
+   were rebuilt from commit `71eeca5` (Phase 06). The package was extracted and
    verified by the builder. Owner acceptance is still required before merge.
 6. A partial delivery may leave a diagnostic file by design.  It is labelled
    partial and returns exit code 3; it is never called an accepted final report.
