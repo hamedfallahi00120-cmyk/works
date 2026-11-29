@@ -9,6 +9,7 @@ success.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,16 @@ from local_office_ai.quality.models import (
     worst_status,
 )
 from local_office_ai.quality.provenance import build_provenance_ledger
+from local_office_ai.quality.status import (
+    AI_COMPLETED,
+    AI_FAILED,
+    AI_NOT_REQUESTED,
+    AI_OFFLINE_ONLY,
+    AI_PARTIAL,
+    AI_STATUS_EN,
+    AI_STATUS_FA,
+    resolve_ai_status,
+)
 
 
 def _text(value: Any) -> str:
@@ -49,6 +60,14 @@ def _count(items: Any) -> int:
         return len(items or [])
     except TypeError:
         return 0
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _format_code(value: Any) -> str:
@@ -102,7 +121,7 @@ def _finding(
 
 
 class QualityGate:
-    """Evaluate all thirteen stages against existing stage evidence."""
+    """Evaluate every stage against evidence the engine already produced."""
 
     def evaluate(
         self,
@@ -112,11 +131,20 @@ class QualityGate:
         specification: Any = None,
         generation: Any = None,
         provenance: Any = None,
+        ai: Any = None,
+        ai_status: str | None = None,
+        ai_mode: str | None = None,
+        ai_requested: bool | None = None,
+        ai_required: bool = False,
+        request: str | None = None,
+        pre_production: Any = None,
+        source_integrity: bool | None = None,
     ) -> QualityGateReport:
         ledger = provenance or build_provenance_ledger(analysis, source_path=source_path)
         source = _source_path(analysis, source_path)
         stages = [
             self._source_availability(analysis, source),
+            self._source_integrity(analysis, source, source_integrity),
             self._file_readability(analysis),
             self._extraction_completeness(analysis),
             self._block_detection(analysis),
@@ -128,10 +156,30 @@ class QualityGate:
             self._cross_source_reconciliation(analysis),
             self._provenance_completeness(analysis, ledger),
         ]
+        # The run-level stages are only meaningful after the AI has run and the
+        # request has been answered.  They are never evaluated before that.
+        if ai is not None or ai_status is not None or ai_requested is not None:
+            stages.append(
+                self._ai_participation(
+                    ai,
+                    ai_status=ai_status,
+                    ai_mode=ai_mode,
+                    requested=ai_requested,
+                    required=ai_required,
+                )
+            )
+        stages.append(
+            self._request_fulfillment(
+                [analysis] if analysis is not None else [],
+                request=request,
+                comparison_count=self._comparison_count(analysis),
+            )
+        )
         if specification is not None or generation is not None:
             stages.append(self._output_format(specification, generation))
             stages.append(self._document_integrity(generation))
-        return QualityGateReport(
+            stages.append(self._report_completeness(specification, generation))
+        report = QualityGateReport(
             stages=stages,
             provenance=ledger,
             source=str(source) if source else "",
@@ -143,6 +191,13 @@ class QualityGate:
             generated_at=datetime.now().isoformat(timespec="seconds"),
             finalized=generation is not None,
         )
+        if pre_production is not None:
+            report.pre_production = (
+                pre_production.to_dict()
+                if hasattr(pre_production, "to_dict")
+                else dict(pre_production)
+            )
+        return report
 
     def evaluate_folder(
         self,
@@ -150,8 +205,16 @@ class QualityGate:
         *,
         specification: Any = None,
         generation: Any = None,
+        ai: Any = None,
+        ai_status: str | None = None,
+        ai_mode: str | None = None,
+        ai_requested: bool | None = None,
+        ai_required: bool = False,
+        request: str | None = None,
+        pre_production: Any = None,
+        source_integrity: bool | None = None,
     ) -> QualityGateReport:
-        """Evaluate a multi-file folder run with the same thirteen stages."""
+        """Evaluate a multi-file folder run with the same stage vocabulary."""
 
         outcomes = [
             item
@@ -196,8 +259,9 @@ class QualityGate:
 
         add_indicator_provenance(merged, getattr(result, "indicator_periods", None))
 
+        analyses = [item.analysis for item in outcomes]
         stages: list[GateStageResult] = []
-        for stage in STAGE_ORDER[:-2]:
+        for stage in STAGE_ORDER[:-3]:
             if stage is GateStage.CROSS_SOURCE_RECONCILIATION:
                 stages.append(
                     self._cross_source_stage(getattr(result, "duplicate_control", None))
@@ -212,13 +276,33 @@ class QualityGate:
                         ),
                     )
                 )
+            elif stage is GateStage.AI_PARTICIPATION:
+                stages.append(
+                    self._ai_participation(
+                        ai if ai is not None else getattr(result, "ai", None),
+                        ai_status=ai_status or getattr(result, "ai_status", None),
+                        ai_mode=ai_mode or getattr(result, "ai_mode", None),
+                        requested=ai_requested,
+                        required=ai_required,
+                    )
+                )
+            elif stage is GateStage.SOURCE_INTEGRITY:
+                stages.append(self._source_integrity(None, None, source_integrity))
+            elif stage is GateStage.REQUEST_FULFILLMENT:
+                stages.append(
+                    self._request_fulfillment(
+                        analyses,
+                        request=request if request is not None else getattr(result, "request", ""),
+                        comparison_count=self._comparison_count(result),
+                    )
+                )
             else:
                 stages.append(self._merge_stage(stage, named_reports))
 
         failed_files = [
             item
             for item in getattr(result, "files", []) or []
-            if getattr(item, "status", "") != "تحلیل شد"
+            if getattr(item, "status", "") not in {"تحلیل شد", "خوانده شد"}
         ]
         if failed_files:
             source_stage = stages[0]
@@ -242,6 +326,7 @@ class QualityGate:
         output_path = str(
             getattr(generation, "output_path", "") or getattr(result, "output_path", "") or ""
         )
+        finalized = generation is not None or bool(output_path)
         if specification is None and generation is None and output_path:
             from local_office_ai.reporting import (
                 OutputFormat,
@@ -256,8 +341,10 @@ class QualityGate:
                 writer=OutputFormat.XLSX.writer_name,
                 content_validated=True,
             )
-        stages.append(self._output_format(specification, generation))
-        stages.append(self._document_integrity(generation))
+        if finalized:
+            stages.append(self._output_format(specification, generation))
+            stages.append(self._document_integrity(generation))
+            stages.append(self._report_completeness(specification, generation))
 
         report = QualityGateReport(
             stages=stages,
@@ -265,10 +352,29 @@ class QualityGate:
             source=str(getattr(result, "folder", "") or ""),
             output_path=output_path,
             generated_at=datetime.now().isoformat(timespec="seconds"),
-            finalized=generation is not None,
+            finalized=finalized,
         )
+        if pre_production is not None:
+            report.pre_production = (
+                pre_production.to_dict()
+                if hasattr(pre_production, "to_dict")
+                else dict(pre_production)
+            )
         result.quality_gate = report
         return report
+
+    @staticmethod
+    def _comparison_count(result: Any) -> int:
+        total = 0
+        for name in ("indicator_periods", "multi_source"):
+            payload = getattr(result, name, None)
+            if payload is None:
+                continue
+            try:
+                total += len(getattr(payload, "comparisons", []) or [])
+            except TypeError:
+                continue
+        return total
 
     def _merge_stage(
         self,
@@ -412,6 +518,60 @@ class QualityGate:
     # ------------------------------------------------------------------ #
     # 2. File readability
     # ------------------------------------------------------------------ #
+    def _source_integrity(
+        self,
+        analysis: Any,
+        source: Path | None,
+        source_integrity: bool | None,
+    ) -> GateStageResult:
+        expected = _text(getattr(_meta(analysis), "sha256", ""))
+        actual = ""
+        if source_integrity is None and expected and source is not None and source.is_file():
+            actual = _sha256(source)
+            source_integrity = actual == expected
+        evidence = {
+            "path": str(source) if source is not None else "",
+            "expected_sha256": expected,
+            "actual_sha256": actual,
+            "input_unchanged": source_integrity,
+        }
+        if source_integrity is None:
+            return _stage(
+                GateStage.SOURCE_INTEGRITY,
+                GateStatus.WARNING,
+                "هش فایل منبع برای بررسی تغییرناپذیری در دسترس نبود.",
+                checks=[
+                    _finding(
+                        "source-hash-unavailable",
+                        GateStatus.WARNING,
+                        "مقدار SHA-256 منبع ثبت نشده است؛ تغییرناپذیری قابل اثبات نیست.",
+                        location=str(source) if source is not None else "",
+                    )
+                ],
+                evidence=evidence,
+            )
+        if source_integrity:
+            return _stage(
+                GateStage.SOURCE_INTEGRITY,
+                GateStatus.PASS,
+                "فایل منبع پس از پردازش تغییر نکرده است.",
+                evidence={**evidence, "source_integrity": "PASS"},
+            )
+        return _stage(
+            GateStage.SOURCE_INTEGRITY,
+            GateStatus.FAIL,
+            "فایل منبع پس از پردازش تغییر کرده است؛ گزارش معتبر نیست.",
+            checks=[
+                _finding(
+                    "source-changed",
+                    GateStatus.FAIL,
+                    "مقدار SHA-256 فعلی با مقدار ثبت‌شده هنگام خواندن فایل یکسان نیست.",
+                    location=str(source) if source is not None else "",
+                )
+            ],
+            evidence={**evidence, "source_integrity": "FAIL"},
+        )
+
     def _file_readability(self, analysis: Any) -> GateStageResult:
         meta = _meta(analysis)
         sheets = list(getattr(meta, "sheets", []) or []) if meta is not None else []
@@ -928,7 +1088,13 @@ class QualityGate:
                     location=_text(getattr(getattr(audit, "declared_source", None), "address", "")),
                 )
             )
-        for warning in warnings:
+        # "No justifiable total relation was found" only says the workbook does
+        # not declare a total to validate.  It is not a defect of the data.
+        informational = "رابطه جمع قابل توجیهی"
+        substantive_warnings = [
+            warning for warning in warnings if informational not in _text(warning)
+        ]
+        for warning in substantive_warnings:
             checks.append(
                 _finding(
                     "reconciliation-warning",
@@ -936,14 +1102,18 @@ class QualityGate:
                     _text(warning),
                 )
             )
-        if not items and not warnings and not audits:
+        if not items and not substantive_warnings and not audits:
             return _stage(
                 GateStage.STATISTICAL_VALIDITY,
                 GateStatus.PASS,
                 "رابطه آماری قابل تأییدی در فایل اعلام نشده است؛ مقداری ساخته نشد.",
-                evidence={"records": 0},
+                evidence={"records": 0, "advisory": len(warnings)},
             )
-        status = worst_status(statuses + ([GateStatus.WARNING] if warnings else []) + ([GateStatus.FAIL] if audits else []))
+        status = worst_status(
+            statuses
+            + ([GateStatus.WARNING] if substantive_warnings else [])
+            + ([GateStatus.FAIL] if audits else [])
+        )
         summary = (
             f"{len(items)} رابطه آماری بررسی شد."
             if items
@@ -1143,7 +1313,304 @@ class QualityGate:
         )
 
     # ------------------------------------------------------------------ #
-    # 12. Output-format correctness
+    # 12. AI participation
+    # ------------------------------------------------------------------ #
+    def _ai_participation(
+        self,
+        ai: Any,
+        *,
+        ai_status: str | None = None,
+        ai_mode: str | None = None,
+        requested: bool | None = None,
+        required: bool = False,
+    ) -> GateStageResult:
+        """Record whether the model really took part and how it ended.
+
+        A model that was never requested is a clean PASS (offline/rule-based is
+        a supported product mode).  A requested model that failed, produced only
+        a partial answer, or stayed offline is a real failure of the intelligent
+        analysis.  When the request explicitly required the model this stage
+        fails as well, which makes the delivery ``PARTIALLY_COMPLETED`` instead
+        of a successful intelligent analysis; it does not block the report.
+        """
+
+        status_value = ai_status if ai_status is not None else getattr(ai, "status", None)
+        mode = ai_mode if ai_mode is not None else getattr(ai, "mode", "")
+        model = _text(getattr(ai, "model", ""))
+        error = _text(getattr(ai, "error", ""))
+        telemetry = list(getattr(ai, "telemetry", []) or [])
+        if requested is None:
+            requested = bool(ai is not None or status_value)
+        resolved = resolve_ai_status(status_value, requested=requested, mode=mode)
+        evidence = {
+            "ai_status": resolved,
+            "ai_status_label": AI_STATUS_FA.get(resolved, resolved),
+            "ai_status_en": AI_STATUS_EN.get(resolved, resolved),
+            "requested": bool(requested),
+            "required": bool(required),
+            "mode": _text(mode),
+            "model": model,
+            "telemetry_calls": len(telemetry),
+            "error": error,
+        }
+        checks: list[GateFinding] = []
+        if resolved == AI_NOT_REQUESTED:
+            if required:
+                checks.append(
+                    _finding(
+                        "ai-required-not-run",
+                        GateStatus.FAIL,
+                        "تحلیل هوش مصنوعی الزامی بود اما اجرا نشد.",
+                        evidence={"required": True},
+                    )
+                )
+                return _stage(
+                    GateStage.AI_PARTICIPATION,
+                    GateStatus.FAIL,
+                    "تحلیل هوش مصنوعی الزامی اجرا نشد؛ خروجی فقط قاعده‌محور است.",
+                    checks=checks,
+                    evidence=evidence,
+                )
+            return _stage(
+                GateStage.AI_PARTICIPATION,
+                GateStatus.PASS,
+                "تحلیل مدل درخواست نشد؛ خروجی قاعده‌محور و آفلاین است.",
+                evidence=evidence,
+            )
+        if resolved == AI_COMPLETED:
+            checks.append(
+                _finding(
+                    "ai-completed",
+                    GateStatus.PASS,
+                    "مدل واقعاً اجرا شد و پاسخ کامل برگرداند.",
+                    evidence={"model": model, "calls": len(telemetry)},
+                )
+            )
+            return _stage(
+                GateStage.AI_PARTICIPATION,
+                GateStatus.PASS,
+                "تحلیل هوش مصنوعی تکمیل شد.",
+                checks=checks,
+                evidence=evidence,
+            )
+        if resolved == AI_PARTIAL:
+            checks.append(
+                _finding(
+                    "ai-partial",
+                    GateStatus.FAIL if required else GateStatus.WARNING,
+                    "بخشی از درخواست‌های مدل ناموفق یا ناقص بود.",
+                    evidence={"model": model, "calls": len(telemetry), "required": bool(required)},
+                )
+            )
+            return _stage(
+                GateStage.AI_PARTICIPATION,
+                GateStatus.FAIL if required else GateStatus.WARNING,
+                (
+                    "تحلیل هوش مصنوعی الزامی فقط جزئی انجام شد؛ گزارش تحلیل هوشمند کامل نیست."
+                    if required
+                    else "تحلیل هوش مصنوعی جزئی بود؛ گزارش تحلیل هوشمند کامل نیست."
+                ),
+                checks=checks,
+                evidence=evidence,
+            )
+        if resolved == AI_OFFLINE_ONLY:
+            checks.append(
+                _finding(
+                    "ai-offline",
+                    GateStatus.FAIL if required else GateStatus.WARNING,
+                    "مدل درخواست شد اما فقط خروجی قاعده‌محور/آفلاین تولید شد.",
+                    evidence={"required": bool(required)},
+                )
+            )
+            return _stage(
+                GateStage.AI_PARTICIPATION,
+                GateStatus.FAIL if required else GateStatus.WARNING,
+                (
+                    "تحلیل هوش مصنوعی الزامی به خروجی آفلاین محدود شد."
+                    if required
+                    else "خروجی فقط قاعده‌محور/آفلاین است."
+                ),
+                checks=checks,
+                evidence=evidence,
+            )
+        # AI_FAILED
+        # AI_PARTICIPATION is not a critical data stage.  A required-AI failure
+        # is reported as a partial delivery (never as a successful intelligent
+        # analysis) instead of blocking the whole report.
+        checks.append(
+            _finding(
+                "ai-failed",
+                GateStatus.FAIL,
+                "تحلیل هوش مصنوعی ناموفق بود" + (f": {error}" if error else "."),
+                blocking=False,
+                evidence={"model": model, "required": bool(required)},
+            )
+        )
+        return _stage(
+            GateStage.AI_PARTICIPATION,
+            GateStatus.FAIL,
+            (
+                "تحلیل هوش مصنوعی الزامی ناموفق بود؛ گزارش تحلیل هوشمند موفق نیست."
+                if required
+                else "تحلیل هوش مصنوعی ناموفق بود؛ خروجی قاعده‌محور جایگزین شد."
+            ),
+            checks=checks,
+            evidence=evidence,
+        )
+
+    # ------------------------------------------------------------------ #
+    # 13. Request fulfillment
+    # ------------------------------------------------------------------ #
+    def _request_fulfillment(
+        self,
+        analyses: list[Any],
+        *,
+        request: str | None = None,
+        comparison_count: int = 0,
+    ) -> GateStageResult:
+        """Check that the user's actual request produced an answer.
+
+        A successful extraction is not a fulfilled comparison request.  When the
+        request names a comparison and no comparison was produced, this stage
+        fails so the delivery cannot be reported as ``COMPLETED``.
+        """
+
+        from local_office_ai.ai.request_analyzer import (
+            SCOPE_COMPARISON,
+            SCOPE_RANKING,
+            SCOPE_TREND,
+            RequestAnalyzer,
+        )
+
+        analyses = [item for item in analyses or [] if item is not None]
+        intent = None
+        for analysis in analyses:
+            candidate = getattr(analysis, "request_intent", None)
+            if candidate is not None and _text(getattr(candidate, "text", "")).strip():
+                intent = candidate
+                break
+        text = _text(request).strip() or _text(getattr(intent, "text", "")).strip()
+        answers = [
+            answer
+            for analysis in analyses
+            for answer in (getattr(analysis, "request_answers", []) or [])
+        ]
+        kinds = {_text(getattr(answer, "kind", "")) for answer in answers}
+        if intent is None and text:
+            intent = RequestAnalyzer().parse(text)
+        scopes = list(getattr(intent, "scopes", []) or [])
+        years = list(getattr(intent, "years", []) or [])
+        requested_metrics = list(getattr(intent, "requested_metrics", []) or [])
+        matched_metrics = list(getattr(intent, "matched_metrics", []) or [])
+        indicator_comparisons = 0
+        for analysis in analyses:
+            payload = getattr(analysis, "indicator_periods", None)
+            if payload is not None:
+                indicator_comparisons += _count(getattr(payload, "comparisons", None))
+
+        evidence = {
+            "request": text,
+            "scopes": scopes,
+            "years": years,
+            "answer_kinds": sorted(kind for kind in kinds if kind),
+            "answers": len(answers),
+            "comparison_count": int(comparison_count),
+            "indicator_comparisons": indicator_comparisons,
+            "requested_metrics": requested_metrics,
+            "matched_metrics": matched_metrics,
+        }
+        if not text:
+            return _stage(
+                GateStage.REQUEST_FULFILLMENT,
+                GateStatus.PASS,
+                "درخواست مشخصی ثبت نشد؛ تحلیل استاندارد انجام شد.",
+                evidence=evidence,
+            )
+        if not analyses:
+            return _stage(
+                GateStage.REQUEST_FULFILLMENT,
+                GateStatus.WARNING,
+                "درخواست ثبت شد اما هیچ تحلیل داده‌ای برای پاسخ به آن وجود ندارد.",
+                checks=[
+                    _finding(
+                        "request-no-data",
+                        GateStatus.WARNING,
+                        "هیچ فایل داده‌ای برای پاسخ به درخواست تحلیل نشد.",
+                    )
+                ],
+                evidence=evidence,
+            )
+
+        checks: list[GateFinding] = []
+        status = GateStatus.PASS
+        wants_comparison = SCOPE_COMPARISON in scopes or len(years) >= 2
+        has_comparison = (
+            "comparison" in kinds
+            or int(comparison_count) > 0
+            or indicator_comparisons > 0
+        )
+        if wants_comparison:
+            if has_comparison:
+                checks.append(
+                    _finding(
+                        "request-comparison",
+                        GateStatus.PASS,
+                        "مقایسه درخواستی با اعداد محاسبه‌شده تولید شد.",
+                    )
+                )
+            else:
+                status = GateStatus.FAIL
+                checks.append(
+                    _finding(
+                        "request-comparison",
+                        GateStatus.FAIL,
+                        "درخواست مقایسه دوره‌ای داده شد اما هیچ مقایسه‌ای تولید نشد.",
+                        evidence={"years": years},
+                    )
+                )
+        if SCOPE_RANKING in scopes and "ranking" not in kinds:
+            status = worst_status([status, GateStatus.WARNING])
+            checks.append(
+                _finding(
+                    "request-ranking",
+                    GateStatus.WARNING,
+                    "درخواست رتبه‌بندی/بیشترین-کمترین داده شد اما پاسخ رتبه‌بندی ثبت نشد.",
+                )
+            )
+        if SCOPE_TREND in scopes and "trend" not in kinds:
+            status = worst_status([status, GateStatus.WARNING])
+            checks.append(
+                _finding(
+                    "request-trend",
+                    GateStatus.WARNING,
+                    "درخواست روند داده شد اما پاسخ روند ثبت نشد.",
+                )
+            )
+        if not answers:
+            status = worst_status([status, GateStatus.WARNING])
+            checks.append(
+                _finding(
+                    "request-answers",
+                    GateStatus.WARNING,
+                    "درخواست ثبت شد اما هیچ پاسخ عددی مبتنی بر داده برای آن ساخته نشد.",
+                )
+            )
+        if status is GateStatus.FAIL:
+            summary = "درخواست کاربر کامل انجام نشد؛ استخراج موفق به‌تنهایی کافی نیست."
+        elif status is GateStatus.WARNING:
+            summary = "درخواست کاربر پاسخ گرفت، اما بخشی از آن قابل تأیید نبود."
+        else:
+            summary = "درخواست کاربر با اعداد محاسبه‌شده پاسخ داده شد."
+        return _stage(
+            GateStage.REQUEST_FULFILLMENT,
+            status,
+            summary,
+            checks=checks,
+            evidence=evidence,
+        )
+
+    # ------------------------------------------------------------------ #
+    # 14. Output-format correctness
     # ------------------------------------------------------------------ #
     def _output_format(self, specification: Any, generation: Any) -> GateStageResult:
         checks: list[GateFinding] = []
@@ -1323,6 +1790,10 @@ class QualityGate:
                 from local_office_ai.reporting.docx_validation import validate_docx_output
 
                 validation = validate_docx_output(path)
+                try:
+                    generation.validation = validation
+                except Exception:  # noqa: BLE001 - a read-only result is still valid evidence
+                    pass
             details["validation"] = validation.to_dict() if hasattr(validation, "to_dict") else validation
             if not getattr(validation, "valid", False):
                 status = GateStatus.FAIL
@@ -1388,4 +1859,134 @@ class QualityGate:
             "سند نهایی بازخوانی و اعتبارسنجی شد.",
             checks=checks,
             evidence=details,
+        )
+
+    def _report_completeness(
+        self, specification: Any, generation: Any
+    ) -> GateStageResult:
+        if generation is None:
+            return _stage(
+                GateStage.REPORT_COMPLETENESS,
+                GateStatus.WARNING,
+                "گزارش نهایی هنوز تولید نشده است؛ کامل بودن آن قابل ارزیابی نیست.",
+            )
+        path = Path(str(getattr(generation, "output_path", "") or ""))
+        output_format = _format_code(getattr(generation, "output_format", None))
+        content_validated = bool(getattr(generation, "content_validated", True))
+        sections = list(getattr(generation, "sections_written", []) or [])
+        tables = int(getattr(generation, "tables_written", 0) or 0)
+        charts = int(getattr(generation, "charts_written", 0) or 0)
+        evidence: dict[str, Any] = {
+            "path": str(path),
+            "output_format": output_format,
+            "content_validated": content_validated,
+            "sections_written": len(sections),
+            "tables_written": tables,
+            "charts_written": charts,
+        }
+        checks: list[GateFinding] = []
+        status = GateStatus.PASS
+        if not content_validated:
+            status = GateStatus.FAIL
+            checks.append(
+                _finding(
+                    "report-content-unvalidated",
+                    GateStatus.FAIL,
+                    "محتوای گزارش پیش از نوشتن، اعتبارسنجی نشده است.",
+                    location=str(path),
+                    blocking=True,
+                )
+            )
+        if not path.exists() or not path.is_file() or path.stat().st_size <= 0:
+            return _stage(
+                GateStage.REPORT_COMPLETENESS,
+                GateStatus.FAIL,
+                "گزارش نهایی موجود نیست؛ کامل بودن گزارش قابل اثبات نیست.",
+                checks=[
+                    *checks,
+                    _finding(
+                        "report-missing",
+                        GateStatus.FAIL,
+                        "فایل گزارش برای بررسی کامل بودن پیدا نشد.",
+                        location=str(path),
+                        blocking=True,
+                    ),
+                ],
+                evidence=evidence,
+            )
+        if output_format == "xlsx":
+            try:
+                from openpyxl import load_workbook
+
+                workbook = load_workbook(path, read_only=True)
+                sheet_names = list(workbook.sheetnames)
+                workbook.close()
+            except Exception as exc:  # noqa: BLE001 - invalid package is a finding
+                status = GateStatus.FAIL
+                checks.append(
+                    _finding(
+                        "report-unreadable",
+                        GateStatus.FAIL,
+                        f"بازخوانی گزارش Excel برای بررسی کامل بودن ناموفق بود: {exc}",
+                        location=str(path),
+                        blocking=True,
+                    )
+                )
+            else:
+                evidence["sheets"] = sheet_names
+                if not sheet_names:
+                    status = GateStatus.FAIL
+                    checks.append(
+                        _finding(
+                            "report-no-sheets",
+                            GateStatus.FAIL,
+                            "گزارش Excel هیچ برگه‌ای ندارد.",
+                            location=str(path),
+                            blocking=True,
+                        )
+                    )
+        elif output_format == "docx":
+            validation = getattr(generation, "validation", None)
+            if validation is None:
+                from local_office_ai.reporting.docx_validation import validate_docx_output
+
+                validation = validate_docx_output(path)
+            valid = bool(getattr(validation, "valid", False))
+            evidence["docx_valid"] = valid
+            if not valid:
+                status = GateStatus.FAIL
+                checks.append(
+                    _finding(
+                        "report-invalid-docx",
+                        GateStatus.FAIL,
+                        "گزارش Word اعتبارسنجی کامل بودن را نگذراند.",
+                        location=str(path),
+                        blocking=True,
+                    )
+                )
+            if not sections and not tables and not charts:
+                status = worst_status([status, GateStatus.WARNING])
+                checks.append(
+                    _finding(
+                        "report-empty-body",
+                        GateStatus.WARNING,
+                        "گزارش Word هیچ بخش، جدول یا نمودار ثبت‌شده‌ای ندارد.",
+                        location=str(path),
+                    )
+                )
+        if not checks:
+            checks.append(
+                _finding(
+                    "report-complete",
+                    GateStatus.PASS,
+                    "گزارش نهایی شامل محتوای اعتبارسنجی‌شده و ساختار قابل بازخوانی است.",
+                    location=str(path),
+                )
+            )
+        return _stage(
+            GateStage.REPORT_COMPLETENESS,
+            status,
+            "کامل بودن گزارش نهایی بررسی شد.",
+            checks=checks,
+            evidence=evidence,
         )

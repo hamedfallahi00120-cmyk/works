@@ -301,6 +301,7 @@ class AcceptanceRunner:
         template: Path | str | None = None,
         checkpoints: Iterable[AcceptanceCheckpoint] = (),
         use_ai: bool = False,
+        require_ai: bool = False,
         output_format: str = "docx",
     ) -> AcceptanceReport:
         report = AcceptanceReport(
@@ -400,6 +401,7 @@ class AcceptanceRunner:
                 source_dir,
                 request=request,
                 use_ai=use_ai,
+                require_ai=require_ai,
                 output=output_path,
                 output_format=output_format,
                 sources=[item.path for item in excel_inputs],
@@ -1034,6 +1036,115 @@ class AcceptanceRunner:
                 )
             )
 
+        from local_office_ai.quality.status import (
+            AI_COMPLETED,
+            AI_FAILED,
+            AI_NOT_REQUESTED,
+            AI_OFFLINE_ONLY,
+            AI_PARTIAL,
+            resolve_ai_status,
+        )
+
+        ai_value = ""
+        gate_obj = getattr(result, "quality_gate", None)
+        if gate_obj is not None:
+            for stage in getattr(gate_obj, "stages", []) or []:
+                name = getattr(getattr(stage, "stage", ""), "name", "")
+                if name == "AI_PARTICIPATION":
+                    ai_value = str((getattr(stage, "evidence", {}) or {}).get("ai_status", ""))
+                    break
+        if not ai_value:
+            ai_value = resolve_ai_status(
+                getattr(result, "ai_status", None),
+                requested=None,
+                mode=getattr(result, "ai_mode", ""),
+            )
+        if ai_value == AI_FAILED:
+            add(
+                FalseSuccessCheck(
+                    "ai_participation",
+                    CHECK_WARNING,
+                    "تحلیل هوش مصنوعی ناموفق بود؛ خروجی فقط قاعده‌محور است و "
+                    "«تحلیل هوشمند موفق» اعلام نمی‌شود.",
+                    {"ai_status": ai_value},
+                )
+            )
+        elif ai_value == AI_PARTIAL:
+            add(
+                FalseSuccessCheck(
+                    "ai_participation",
+                    CHECK_WARNING,
+                    "تحلیل هوش مصنوعی جزئی بود؛ بخشی از تحلیل هوشمند کامل نیست.",
+                    {"ai_status": ai_value},
+                )
+            )
+        elif ai_value in {AI_COMPLETED, AI_OFFLINE_ONLY, AI_NOT_REQUESTED}:
+            add(
+                FalseSuccessCheck(
+                    "ai_participation",
+                    CHECK_PASS,
+                    f"وضعیت هوش مصنوعی ثبت شد: {ai_value}.",
+                    {"ai_status": ai_value},
+                )
+            )
+        else:
+            add(
+                FalseSuccessCheck(
+                    "ai_participation",
+                    CHECK_WARNING,
+                    "وضعیت مشارکت هوش مصنوعی در نتیجه ثبت نشده است.",
+                    {"ai_status": ai_value},
+                )
+            )
+
+        fulfillment_stage = None
+        gate_for_fulfillment = getattr(result, "quality_gate", None)
+        if gate_for_fulfillment is not None:
+            for stage in getattr(gate_for_fulfillment, "stages", []) or []:
+                name = getattr(getattr(stage, "stage", ""), "name", "")
+                if name == "REQUEST_FULFILLMENT":
+                    fulfillment_stage = stage
+                    break
+        fulfillment_status = (
+            _status_value(getattr(fulfillment_stage, "status", ""))
+            if fulfillment_stage is not None
+            else ""
+        )
+        if fulfillment_status == "FAIL":
+            add(
+                FalseSuccessCheck(
+                    "request_fulfillment",
+                    CHECK_FAIL,
+                    "درخواست کاربر کامل انجام نشد؛ استخراج موفق به‌تنهایی کافی نیست.",
+                    {"request": getattr(result, "request", "")},
+                )
+            )
+        elif fulfillment_status == "WARNING":
+            add(
+                FalseSuccessCheck(
+                    "request_fulfillment",
+                    CHECK_WARNING,
+                    "درخواست کاربر پاسخ گرفت، اما بخشی از آن قابل تأیید نبود.",
+                    {"request": getattr(result, "request", "")},
+                )
+            )
+        elif fulfillment_status == "PASS":
+            add(
+                FalseSuccessCheck(
+                    "request_fulfillment",
+                    CHECK_PASS,
+                    "درخواست کاربر با اعداد محاسبه‌شده پاسخ داده شد.",
+                )
+            )
+        else:
+            add(
+                FalseSuccessCheck(
+                    "request_fulfillment",
+                    CHECK_WARNING,
+                    "مرحله تکمیل درخواست در دروازه کیفیت ارزیابی نشد.",
+                )
+            )
+
         ignored = [
             item for item in report.blocks if getattr(item, "get", lambda *_: None)("cells_truncated")
         ]
@@ -1310,6 +1421,14 @@ class AcceptanceRunner:
 
     # ------------------------------------------------------------------ #
     def _final_status(self, report: AcceptanceReport) -> None:
+        gate = getattr(getattr(report, "result", None), "quality_gate", None)
+        if gate is not None and getattr(gate, "blocked", False):
+            report.status = STATUS_FAILED
+            report.status_label = STATUS_FA[report.status]
+            report.limitations.append(
+                "دروازه کیفیت مسدود است؛ این اجرا هرگز پذیرفته نمی‌شود."
+            )
+            return
         failures = report.failed_checks
         hard_failures = [item for item in failures if item.code != "source_file_skipped"]
         unverified = report.unverified_checks

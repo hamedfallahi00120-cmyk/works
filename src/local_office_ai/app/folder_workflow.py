@@ -8,6 +8,7 @@ which file covers which month.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import zipfile
 from dataclasses import dataclass, field
@@ -45,7 +46,12 @@ from local_office_ai.excel.period_integration import PeriodIntegration
 from local_office_ai.excel.report_writer import ExcelReportWriter
 from local_office_ai.excel.semantic_matching import match_across_sources
 from local_office_ai.ingestion.reader import DocumentReader
-from local_office_ai.quality import GateStatus, QualityGate
+from local_office_ai.quality import (
+    QualityGate,
+    RunStatus,
+    request_requires_ai,
+    run_status_from_gate,
+)
 from local_office_ai.quality.evidence import EvidenceBuilder
 from local_office_ai.reasoning.pipeline import ReasoningPipeline
 from local_office_ai.reporting.formats import (
@@ -64,6 +70,22 @@ from local_office_ai.reporting.specification import (
 from local_office_ai.reporting.xlsx_report import XlsxReportWriter
 
 LOGGER = get_logger(__name__)
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _unchanged(path: Path, digest: str) -> bool:
+    try:
+        return _sha256_file(path) == digest
+    except OSError:
+        return False
+
 
 FONT_NAME = "Tahoma"
 DARK = "1F1F1F"
@@ -132,6 +154,9 @@ class FolderResult:
     evidence: Any = None
     reasoning: Any = None
     ai: dict[str, Any] = field(default_factory=dict)
+    ai_requested: bool = False
+    ai_required: bool = False
+    input_unchanged: bool = True
     report: Any = None
     warnings: list[str] = field(default_factory=list)
     status: str = "completed"
@@ -184,6 +209,9 @@ class FolderResult:
                 else self.reasoning
             ),
             "ai": dict(self.ai),
+            "ai_requested": self.ai_requested,
+            "ai_required": self.ai_required,
+            "input_unchanged": self.input_unchanged,
             "report": (
                 self.report.to_dict()
                 if hasattr(self.report, "to_dict")
@@ -215,6 +243,7 @@ class FolderWorkflow:
         request: str | None = None,
         model: str | None = None,
         use_ai: bool = True,
+        require_ai: bool = False,
         output: Path | str | None = None,
         output_format: str | None = None,
         profile: str = "clean",
@@ -263,6 +292,14 @@ class FolderWorkflow:
                 "قالب با قالب خروجی انتخاب‌شده هم‌خوان نیست."
             )
         result = FolderResult(folder=str(source), request=(request or "").strip())
+        ai_required = bool(require_ai or request_requires_ai(request))
+        result.ai_requested = bool(use_ai)
+        result.ai_required = ai_required
+        source_hashes = {
+            str(path): _sha256_file(path)
+            for path in [*files, *documents_paths]
+            if path.is_file()
+        }
         if not files and not documents_paths:
             result.status = "no_files"
             result.warnings.append("در این پوشه فایل Excel یا سند قابل پردازش پیدا نشد.")
@@ -444,6 +481,33 @@ class FolderWorkflow:
         if result.reasoning.causal_request:
             result.warnings.append(result.reasoning.causal_answer)
 
+        # Pre-production gate: stages 1-13 over every analyzed file.  A blocked
+        # gate stops the run before any report is written.
+        input_unchanged = all(
+            _unchanged(Path(path), digest) for path, digest in source_hashes.items()
+        )
+        result.input_unchanged = input_unchanged
+        if not input_unchanged:
+            result.warnings.append(
+                "فایل منبع پس از شروع پردازش تغییر کرده است؛ گزارش نهایی معتبر نیست."
+            )
+        pre_gate = QualityGate().evaluate_folder(
+            result,
+            ai=ai,
+            ai_requested=use_ai,
+            ai_required=ai_required,
+            request=request or "",
+            source_integrity=input_unchanged,
+        )
+        result.quality_gate = pre_gate
+        if pre_gate.blocked:
+            result.status = RunStatus.BLOCKED.value
+            result.warnings.append(
+                "دروازه پیش‌تولید پوشه مسدود است؛ گزارش معتبر تولید نشد. مراحل مسدودکننده: "
+                + "، ".join(item.stage.label_fa for item in pre_gate.blocking_failures)
+            )
+            return result
+
         specification = None
         generation = None
         if intent.output_format is OutputFormat.DOCX:
@@ -460,7 +524,6 @@ class FolderWorkflow:
                 generated_at=report_date,
             )
             specification.validate()
-            QualityGate().evaluate_folder(result)
             content = build_folder_content(
                 result,
                 request=request or "",
@@ -490,7 +553,6 @@ class FolderWorkflow:
                     generated_at=report_date,
                 )
                 specification.validate()
-                QualityGate().evaluate_folder(result)
                 content = build_folder_content(
                     result,
                     request=request or "",
@@ -519,25 +581,61 @@ class FolderWorkflow:
             else:
                 writer = FolderReportWriter(self.settings)
                 result.output_path = str(writer.build_folder(result, merged, output_path))
+        # The classic clean/audit workbook has no ReportGenerator contract.  A
+        # minimal specification and generation summary still let the final gate
+        # check the real suffix and reopen the real XLSX package.
+        if specification is None:
+            specification = ReportSpecification(
+                output_format=OutputFormat.XLSX,
+                output_path=Path(result.output_path),
+                profile=profile,
+                request=request or "",
+                evidence=intent.evidence,
+                generated_at=report_date,
+            )
+        if generation is None:
+            generation = ReportGenerationResult(
+                output_path=Path(result.output_path),
+                output_format=OutputFormat.XLSX,
+                writer="",
+            )
         quality_gate = QualityGate().evaluate_folder(
-            result, specification=specification, generation=generation
+            result,
+            specification=specification,
+            generation=generation,
+            ai=ai,
+            ai_requested=use_ai,
+            ai_required=ai_required,
+            request=request or "",
+            pre_production=pre_gate,
+            source_integrity=input_unchanged,
         )
+        failed_files = [
+            item
+            for item in result.files
+            if item.status not in {"تحلیل شد", "خوانده شد"}
+        ]
+        status = run_status_from_gate(
+            quality_gate,
+            input_unchanged=input_unchanged,
+            output_present=bool(result.output_path) and Path(result.output_path).is_file(),
+            partial=bool(failed_files),
+        )
+        quality_gate.run_status = status.value
+        result.status = status.value
         if quality_gate.blocked:
-            result.status = "failed"
             result.warnings.append(
                 "دروازه کیفیت: گزارش پوشه معتبر نیست؛ مراحل مسدودکننده: "
                 + "، ".join(item.stage.label_fa for item in quality_gate.blocking_failures)
             )
-        elif quality_gate.status is GateStatus.PASS and all(
-            item.status == "تحلیل شد" for item in result.files
-        ):
-            result.status = "completed"
-        else:
-            result.status = "completed_with_warnings"
-            if quality_gate.status is GateStatus.WARNING:
-                result.warnings.append(
-                    "دروازه کیفیت پوشه هشدار دارد؛ موفقیت کامل گزارش نمی‌شود."
-                )
+        elif status is RunStatus.COMPLETED_WITH_WARNINGS:
+            result.warnings.append(
+                "دروازه کیفیت پوشه هشدار دارد؛ موفقیت کامل گزارش نمی‌شود."
+            )
+        elif status is RunStatus.PARTIALLY_COMPLETED:
+            result.warnings.append(
+                "اجرای پوشه جزئی است؛ گزارش معتبر کامل نیست."
+            )
         return result
 
     # ------------------------------------------------------------------ #
@@ -731,6 +829,8 @@ class FolderReportWriter(ExcelReportWriter):
             ("درخواست کاربر", result.request or "—"),
             ("تفسیر درخواست", self._request_reading(result) or "—"),
             ("پاسخ درخواست", self._folder_answer(result, merged) or "—"),
+            ("وضعیت تحلیل هوش مصنوعی", self._ai_status(result)),
+            ("حالت اجرای مدل", self._ai_mode(result)),
         ]
         for label, value in info:
             self._value_cell(ws, row, 1, label)
@@ -746,6 +846,38 @@ class FolderReportWriter(ExcelReportWriter):
                 ws.cell(row, 1, "• " + warning).alignment = Alignment(horizontal="right", wrap_text=True)
         self._widths(ws, {"A": 34, "B": 90, "C": 24, "D": 24})
         self._print_setup(ws)
+
+    @staticmethod
+    def _ai_status(result: FolderResult) -> str:
+        ai = getattr(result, "ai", {}) or {}
+        label = ai.get("status_label") or ai.get("status")
+        if label:
+            return str(label)
+        gate = getattr(result, "quality_gate", None)
+        for stage in getattr(gate, "stages", []) or []:
+            if getattr(getattr(stage, "stage", None), "value", "") == "ai_participation":
+                evidence = getattr(stage, "evidence", {}) or {}
+                resolved = str(evidence.get("ai_status") or "")
+                if resolved in {"AI_NOT_REQUESTED", "AI_OFFLINE_ONLY"}:
+                    return "درخواست نشد — خروجی قاعده‌محور و آفلاین"
+                return str(
+                    evidence.get("ai_status_label")
+                    or evidence.get("ai_status")
+                    or stage.summary
+                )
+        if not getattr(result, "ai_requested", False):
+            return "درخواست نشد — خروجی قاعده‌محور و آفلاین"
+        return "در دسترس نبود"
+
+    @staticmethod
+    def _ai_mode(result: FolderResult) -> str:
+        ai = getattr(result, "ai", {}) or {}
+        mode = str(ai.get("mode") or "")
+        if mode == "model":
+            return "مدل محلی Qwen"
+        if getattr(result, "ai_requested", False):
+            return "آفلاین / قاعده‌محور (مدل پاسخ نداد)"
+        return "قاعده‌محور Python (مدل درخواست نشد)"
 
     @staticmethod
     def _matching_summary(result: FolderResult) -> str:

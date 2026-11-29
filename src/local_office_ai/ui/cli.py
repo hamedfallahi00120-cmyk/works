@@ -24,6 +24,11 @@ from local_office_ai.core.exceptions import (
 from local_office_ai.core.models import AnalysisResult, TableKind
 from local_office_ai.core.settings import load_settings
 from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
+from local_office_ai.quality import (
+    ACCEPTANCE_EXIT_CODES,
+    ExitCode,
+    exit_code_for_run_status,
+)
 from local_office_ai.reporting import (
     OutputFormat,
     ReportSpecification,
@@ -62,6 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--model", "-m", help="نام مدل Ollama (پیش‌فرض: خودکار)")
     parser.add_argument("--no-ai", action="store_true", help="تحلیل مدل را غیرفعال کن")
+    parser.add_argument(
+        "--require-ai",
+        action="store_true",
+        help="تحلیل مدل الزامی است؛ شکست مدل وضعیت موفق کامل نمی‌گیرد",
+    )
     parser.add_argument(
         "--task",
         default="general_analysis",
@@ -209,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             source,
             model=args.model,
             use_ai=not args.no_ai,
+            require_ai=args.require_ai,
             task=args.task,
             question=args.question,
             goal=args.goal,
@@ -227,18 +238,18 @@ def main(argv: list[str] | None = None) -> int:
     except EngineError as exc:
         print(f"خطا: {exc}", file=sys.stderr)
         print(f"لاگ کامل: {coordinator.log_path}", file=sys.stderr)
-        return 1
+        return int(ExitCode.FAILED)
     except Exception as exc:  # noqa: BLE001 - last line of defence for the CLI
         print(f"خطای غیرمنتظره: {type(exc).__name__}: {exc}", file=sys.stderr)
         print(f"لاگ کامل: {coordinator.log_path}", file=sys.stderr)
-        return 1
+        return int(ExitCode.FAILED)
 
     if args.json_path:
         path = coordinator.export_json(result, args.json_path)
         print(f"خلاصه JSON: {path}")
     if args.image is not None:
         return _generate_image(settings, args, result)
-    return 0
+    return exit_code_for_run_status(result.status)
 
 
 def _resolve_cli_template(settings, value) -> Path | None:
@@ -366,6 +377,7 @@ def _run_folder(
             request=args.request or args.goal or args.question,
             model=args.model,
             use_ai=not args.no_ai,
+            require_ai=args.require_ai,
             output=args.output,
             output_format=args.output_format,
             profile=profile,
@@ -378,7 +390,7 @@ def _run_folder(
         return 2
     except EngineError as exc:
         print(f"خطا: {exc}", file=sys.stderr)
-        return 1
+        return int(ExitCode.FAILED)
     print(f"تعداد فایل: {len(result.files)}")
     for item in result.files:
         print(f"  - {item.name}: {item.status} | شاخص {item.metrics} | ماه‌ها {item.months or '—'}")
@@ -395,15 +407,11 @@ def _run_folder(
         print("  " + " | ".join(f"{key}: {value}" for key, value in counts.items()))
     for warning in result.warnings[:10]:
         print(f"هشدار: {warning}", file=sys.stderr)
-    return 0
+    return exit_code_for_run_status(result.status)
 
 
 def _run_acceptance(settings, args) -> int:
     from local_office_ai.quality.acceptance import (
-        STATUS_ACCEPTED,
-        STATUS_FAILED,
-        STATUS_PARTIAL,
-        STATUS_UNVERIFIED,
         AcceptanceRunner,
         load_checkpoints,
     )
@@ -429,6 +437,7 @@ def _run_acceptance(settings, args) -> int:
             template=args.template,
             checkpoints=checkpoints,
             use_ai=not args.no_ai,
+            require_ai=args.require_ai,
             output_format=args.output_format or "docx",
         )
     except (ReportFormatError, ReportTemplateError) as exc:
@@ -449,15 +458,7 @@ def _run_acceptance(settings, args) -> int:
     print(f"گزارش حسابرسی Markdown: {markdown_path}")
     for error in report.errors:
         print(f"خطا: {error}", file=sys.stderr)
-    if report.status == STATUS_ACCEPTED:
-        return 0
-    if report.status == STATUS_PARTIAL:
-        return 3
-    if report.status == STATUS_FAILED:
-        return 4
-    if report.status == STATUS_UNVERIFIED:
-        return 5
-    return 1
+    return int(ACCEPTANCE_EXIT_CODES.get(report.status, ExitCode.FAILED))
 
 
 def _list_models(settings) -> int:

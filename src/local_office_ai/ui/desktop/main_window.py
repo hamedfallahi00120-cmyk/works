@@ -743,7 +743,7 @@ class MainWindow(QMainWindow):
         status = getattr(result, "status", "completed")
         if status == "completed":
             self.banner.show_message("تحلیل کامل شد و گزارش Excel ساخته شد.", "success")
-        elif status == "failed":
+        elif status in {"failed", "blocked"}:
             self.banner.show_message(
                 "تحلیل ناموفق بود؛ دروازه کیفیت گزارش نهایی را معتبر نمی‌داند. "
                 "فایل خروجی را مبنای تصمیم قرار ندهید.",

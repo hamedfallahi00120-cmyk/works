@@ -76,7 +76,7 @@ def test_corrupt_file_returns_error(project_root, tmp_path, capsys):
     bad.write_bytes(b"not an excel file")
     code = main(["--root", str(project_root), "--file", str(bad), "--no-ai", "--yes"])
     captured = capsys.readouterr()
-    assert code == 1
+    assert code == 4
     assert "خطا" in captured.err
 
 
