@@ -135,6 +135,8 @@ def run_status_from_gate(
     """Derive one delivery status from the gate and the run facts.
 
     * A blocked gate or a missing final document is ``BLOCKED``.
+    * A readable file with no usable analytical dataset is ``FAILED``: opening a
+      file and extracting its structure is not a completed analysis.
     * A required-AI failure, an unfulfilled request, a failed source file or a
       missing requested output is ``PARTIALLY_COMPLETED``.
     * An ordinary non-blocking ``FAIL`` or a ``WARNING`` is
@@ -146,10 +148,15 @@ def run_status_from_gate(
         return RunStatus.FAILED
     if getattr(report, "blocked", False):
         return RunStatus.BLOCKED
-    if not output_present:
-        return RunStatus.PARTIALLY_COMPLETED
     if not input_unchanged:
         return RunStatus.FAILED
+    validity = getattr(report, "validity", None)
+    if validity is not None and not validity.usable_dataset:
+        # A file-structure-only artifact is a diagnostic, never a valid
+        # statistical report, even when a workbook was written.
+        return RunStatus.FAILED
+    if not output_present:
+        return RunStatus.PARTIALLY_COMPLETED
     reason = _partial_reason(report)
     if reason or partial:
         return RunStatus.PARTIALLY_COMPLETED

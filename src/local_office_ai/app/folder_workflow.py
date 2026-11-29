@@ -793,6 +793,11 @@ class FolderReportWriter(ExcelReportWriter):
     ) -> Path:
         workbook = Workbook()
         workbook.remove(workbook.active)
+        gate = getattr(result, "quality_gate", None)
+        validity = getattr(gate, "validity", None) if gate is not None else None
+        diagnostic = validity is not None and not validity.usable_dataset
+        if diagnostic:
+            self._non_analytical_banner(workbook, validity)
         self._folder_summary(workbook, result, merged)
         self._file_list(workbook, result)
         if merged is not None:
@@ -802,7 +807,12 @@ class FolderReportWriter(ExcelReportWriter):
         self._duplicate_control(workbook, result)
         self._multi_source_intelligence(workbook, result)
         self._folder_issues(workbook, result)
-        workbook.properties.title = "Local Office AI - تحلیل پوشه"
+        if diagnostic:
+            workbook.properties.title = (
+                "Local Office AI - گزارش تشخیصی غیرتحلیلی پوشه (غیرقابل انتشار)"
+            )
+        else:
+            workbook.properties.title = "Local Office AI - تحلیل پوشه"
         workbook.properties.creator = "Local Office AI Engine"
         workbook.calculation.fullCalcOnLoad = True
 

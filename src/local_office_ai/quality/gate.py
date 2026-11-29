@@ -12,11 +12,13 @@ from __future__ import annotations
 import hashlib
 from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from local_office_ai.quality.models import (
     STAGE_ORDER,
+    AnalysisValidity,
     GateFinding,
     GateStage,
     GateStageResult,
@@ -120,6 +122,153 @@ def _finding(
     )
 
 
+# Rows that carry a real record.  Everything else (title, header, subtotal,
+# total, percentage, note, footer, blank, difference, group heading) is
+# structure, not data.
+_RECORD_ROW_ROLES = frozenset({"data", "data_missing", "category"})
+
+
+def _role_value(record: Any) -> str:
+    if isinstance(record, dict):
+        return str(record.get("role", "") or "")
+    return str(getattr(getattr(record, "role", ""), "value", getattr(record, "role", "")) or "")
+
+
+def _block_usable_records(block: Any) -> int:
+    """Count data-bearing rows in one extracted block.
+
+    The extraction model keeps the complete row-role list even when cells are
+    truncated, so this count does not depend on the cell cap.  A block with no
+    populated column is never a dataset.
+    """
+
+    columns = list(getattr(block, "columns", []) or [])
+    if columns and not any(int(getattr(column, "value_count", 0) or 0) > 0 for column in columns):
+        return 0
+    roles = list(getattr(block, "row_roles", []) or [])
+    if roles:
+        return sum(1 for record in roles if _role_value(record) in _RECORD_ROW_ROLES)
+    standard = list(getattr(block, "standard_row_roles", []) or [])
+    if standard:
+        return sum(
+            1 for record in standard if _role_value(record) in {"data", "identifier"}
+        )
+    bounds = getattr(block, "boundaries", {}) or {}
+    first = bounds.get("first_data_row")
+    last = bounds.get("last_data_row")
+    if isinstance(first, int) and isinstance(last, int) and last >= first:
+        return last - first + 1
+    return 0
+
+
+def _numerical_analysis_completed(analysis: Any) -> bool:
+    """True only when Python produced a real computed figure.
+
+    A scope answer such as «دوره ماهانه شناسایی نشد» is a request answer, not a
+    numerical result.  Only calculated values, profiled statistical columns or
+    recorded reconciliation/comparison items count.
+    """
+
+    for calculation in getattr(analysis, "calculations", []) or []:
+        if getattr(calculation, "value", None) is not None:
+            return True
+    generic = getattr(analysis, "generic", None)
+    if generic is not None:
+        if getattr(generic, "columns", None):
+            return True
+        if any(
+            getattr(generic, name, None)
+            for name in ("frequencies", "groups", "crosstabs", "trends", "outliers")
+        ):
+            return True
+    reconciliation = getattr(analysis, "statistical_reconciliation", None)
+    if reconciliation is not None and any(
+        getattr(reconciliation, name, None)
+        for name in ("reconciliations", "changes", "averages", "comparisons")
+    ):
+        return True
+    for name in ("indicator_periods", "multi_source"):
+        payload = getattr(analysis, name, None)
+        if payload is not None and getattr(payload, "comparisons", None):
+            return True
+    for answer in getattr(analysis, "request_answers", []) or []:
+        value = getattr(answer, "value", None)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float, Decimal)):
+            return True
+    return False
+
+
+def _build_validity(
+    analyses: list[Any],
+    *,
+    generation: Any = None,
+    request_stage: GateStageResult | None = None,
+    output_path: str | Path | None = None,
+) -> AnalysisValidity:
+    """Assemble the delivery-validity evidence from what the engine produced."""
+
+    usable_blocks = 0
+    usable_records = 0
+    data_extracted = False
+    file_opened = False
+    numerical = False
+    for analysis in analyses:
+        if analysis is None:
+            continue
+        if getattr(analysis, "meta", None) is not None:
+            file_opened = True
+        extraction = getattr(analysis, "extraction", None)
+        sheets = list(getattr(extraction, "sheets", []) or []) if extraction is not None else []
+        blocks = [
+            block
+            for sheet in sheets
+            for block in (getattr(sheet, "blocks", []) or [])
+        ]
+        if blocks:
+            data_extracted = True
+        for block in blocks:
+            count = _block_usable_records(block)
+            if count > 0:
+                usable_blocks += 1
+                usable_records += count
+        if _numerical_analysis_completed(analysis):
+            numerical = True
+
+    usable_dataset = usable_blocks > 0 and usable_records > 0
+    request_fulfilled = True
+    if request_stage is not None:
+        request_fulfilled = request_stage.status is not GateStatus.FAIL
+
+    generated = False
+    if generation is not None:
+        candidate = Path(str(getattr(generation, "output_path", "") or ""))
+        generated = candidate.is_file()
+    elif output_path:
+        generated = Path(str(output_path)).is_file()
+
+    reason = ""
+    if not file_opened:
+        reason = "فایل ورودی باز نشد."
+    elif not data_extracted:
+        reason = "هیچ بلوک داده‌ای از فایل استخراج نشد."
+    elif not usable_dataset:
+        reason = "بلوک‌های استخراج‌شده ردیف داده قابل تحلیلی ندارند."
+
+    return AnalysisValidity(
+        file_opened=file_opened,
+        data_extracted=data_extracted,
+        usable_dataset=usable_dataset,
+        numerical_analysis=numerical,
+        request_fulfilled=request_fulfilled,
+        output_generated=generated,
+        usable_blocks=usable_blocks,
+        usable_records=usable_records,
+        reason=reason,
+    )
+
+
 class QualityGate:
     """Evaluate every stage against evidence the engine already produced."""
 
@@ -179,6 +328,15 @@ class QualityGate:
             stages.append(self._output_format(specification, generation))
             stages.append(self._document_integrity(generation))
             stages.append(self._report_completeness(specification, generation))
+        request_stage = next(
+            (item for item in stages if item.stage is GateStage.REQUEST_FULFILLMENT),
+            None,
+        )
+        validity = _build_validity(
+            [analysis] if analysis is not None else [],
+            generation=generation,
+            request_stage=request_stage,
+        )
         report = QualityGateReport(
             stages=stages,
             provenance=ledger,
@@ -190,6 +348,7 @@ class QualityGate:
             ),
             generated_at=datetime.now().isoformat(timespec="seconds"),
             finalized=generation is not None,
+            validity=validity,
         )
         if pre_production is not None:
             report.pre_production = (
@@ -346,6 +505,16 @@ class QualityGate:
             stages.append(self._document_integrity(generation))
             stages.append(self._report_completeness(specification, generation))
 
+        request_stage = next(
+            (item for item in stages if item.stage is GateStage.REQUEST_FULFILLMENT),
+            None,
+        )
+        validity = _build_validity(
+            analyses,
+            generation=generation,
+            request_stage=request_stage,
+            output_path=output_path,
+        )
         report = QualityGateReport(
             stages=stages,
             provenance=merged,
@@ -353,6 +522,7 @@ class QualityGate:
             output_path=output_path,
             generated_at=datetime.now().isoformat(timespec="seconds"),
             finalized=finalized,
+            validity=validity,
         )
         if pre_production is not None:
             report.pre_production = (
