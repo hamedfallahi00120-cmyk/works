@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from local_office_ai.ai.budget import TokenBudget, estimate_tokens_from_chars, resolve_budget
 from local_office_ai.ai.context_builder import (
@@ -20,6 +20,11 @@ from local_office_ai.ai.context_builder import (
     trim_facts,
 )
 from local_office_ai.ai.ollama_client import ModelInfo, OllamaClient
+from local_office_ai.ai.progress import (
+    AIProgressPhase,
+    AIProgressReporter,
+    THINKING_NOTE,
+)
 from local_office_ai.ai.policies import (
     AIOperation,
     OPERATION_LABELS_FA,
@@ -94,8 +99,16 @@ class AIAnalyzer:
         cancel_event: Any = None,
         conversation_id: str | None = None,
         stream: bool | None = None,
+        progress: Callable[[str], None] | None = None,
     ) -> AIOutcome:
-        facts, meta = build_facts(analysis, self.settings)
+        reporter = AIProgressReporter(progress)
+
+        def finish(outcome: AIOutcome) -> AIOutcome:
+            reporter.finish(outcome.status)
+            return outcome
+
+        with reporter.stage(AIProgressPhase.PROCESSING, "ساخت زمینه از ارقام تأییدشده Python"):
+            facts, meta = build_facts(analysis, self.settings)
         mismatch_exists = any(audit.status is AuditStatus.MISMATCH for audit in analysis.audits) or any(
             item.status in {MatchStatus.PROBABLE, MatchStatus.OUTSIDE_LOAN_TABLE}
             for item in analysis.reconciliation
@@ -109,11 +122,13 @@ class AIAnalyzer:
             mismatch_exists = mismatch_exists or statistical.status.value == "FAIL"
 
         if not use_ai:
-            return self._offline(
-                facts,
-                meta,
-                reason="تحلیل مدل به‌درخواست کاربر غیرفعال شد.",
-                status=OFFLINE_RULE_BASED_ANALYSIS,
+            return finish(
+                self._offline(
+                    facts,
+                    meta,
+                    reason="تحلیل مدل به‌درخواست کاربر غیرفعال شد.",
+                    status=OFFLINE_RULE_BASED_ANALYSIS,
+                )
             )
 
         policy = resolve_operation_policy(
@@ -126,15 +141,18 @@ class AIAnalyzer:
         try:
             selected = model or self._select_model()
             if not selected:
-                return self._offline(
-                    facts,
-                    meta,
-                    reason="هیچ مدل سازگاری در Ollama نصب نیست.",
-                    status=AI_ANALYSIS_FAILED,
-                    policy=policy,
+                return finish(
+                    self._offline(
+                        facts,
+                        meta,
+                        reason="هیچ مدل سازگاری در Ollama نصب نیست.",
+                        status=AI_ANALYSIS_FAILED,
+                        policy=policy,
+                    )
                 )
 
-            chunks = build_fact_chunks(analysis, self.settings)
+            with reporter.stage(AIProgressPhase.PROCESSING, "آماده‌سازی بخش‌های زمینه"):
+                chunks = build_fact_chunks(analysis, self.settings)
             allowed = allowed_numbers(analysis)
             responses: list[tuple[str, ValidatedResponse]] = []
             stages: list[dict[str, Any]] = []
@@ -164,18 +182,35 @@ class AIAnalyzer:
                 if cancel_event is not None and cancel_event.is_set():
                     raise ProcessingAborted("تحلیل مدل لغو شد.")
                 try:
-                    outcome, stage_meta = self._request_chunk(
-                        selected,
-                        payload,
-                        task,
-                        question,
-                        label,
-                        allowed,
-                        mismatch_exists,
-                        policy,
-                        budget,
-                        cancel_event,
-                        conversation_id,
+                    reporter.note(
+                        AIProgressPhase.CALLING_QWEN,
+                        f"مدل {selected} • بخش {label} • Thinking: {'فعال' if policy.think else 'غیرفعال'}",
+                    )
+                    with reporter.stage(AIProgressPhase.CALLING_QWEN):
+                        if policy.think:
+                            reporter.note(AIProgressPhase.MODEL_THINKING, THINKING_NOTE)
+                        outcome, stage_meta = self._request_chunk(
+                            selected,
+                            payload,
+                            task,
+                            question,
+                            label,
+                            allowed,
+                            mismatch_exists,
+                            policy,
+                            budget,
+                            cancel_event,
+                            conversation_id,
+                        )
+                    reporter.mark_done(
+                        AIProgressPhase.RECEIVING_RESPONSE,
+                        f"{len(outcome.content or '')} نویسه دریافت شد.",
+                    )
+                    reporter.mark_done(
+                        AIProgressPhase.VALIDATING,
+                        "پاسخ با ارقام تأییدشده Python مقایسه شد."
+                        if outcome.response is not None
+                        else "اعتبارسنجی ساختاری انجام شد.",
                     )
                 except ProcessingAborted:
                     raise
@@ -265,9 +300,10 @@ class AIAnalyzer:
                         "policy": policy.to_dict(),
                     }
                 )
-                return outcome
+                return finish(outcome)
 
-            merged = self._merge_responses([response for _, response in responses])
+            with reporter.stage(AIProgressPhase.REPORTING, "ترکیب پاسخ بخش‌ها"):
+                merged = self._merge_responses([response for _, response in responses])
             if not aggregate["saw_output_tokens"]:
                 aggregate["output_tokens"] = None
             if not aggregate["saw_prompt_tokens"]:
@@ -312,35 +348,41 @@ class AIAnalyzer:
                     "rule_based_fallback": "not_used" if not errors else "partial",
                 },
             }
-            return AIOutcome(
-                mode="model",
-                response=merged,
-                model=selected,
-                metadata=metadata,
-                error="; ".join(errors) if errors else "",
-                status=ai_status,
-                telemetry=telemetry,
+            return finish(
+                AIOutcome(
+                    mode="model",
+                    response=merged,
+                    model=selected,
+                    metadata=metadata,
+                    error="; ".join(errors) if errors else "",
+                    status=ai_status,
+                    telemetry=telemetry,
+                )
             )
         except ProcessingAborted:
             raise
         except AIServiceError as exc:
             LOGGER.warning("AI unavailable, falling back to offline summary: %s", exc)
-            return self._offline(
-                facts,
-                meta,
-                reason=str(exc),
-                status=AI_ANALYSIS_FAILED,
-                policy=policy,
-                telemetry=list(getattr(exc, "telemetry", []) or []),
+            return finish(
+                self._offline(
+                    facts,
+                    meta,
+                    reason=str(exc),
+                    status=AI_ANALYSIS_FAILED,
+                    policy=policy,
+                    telemetry=list(getattr(exc, "telemetry", []) or []),
+                )
             )
         except Exception as exc:  # noqa: BLE001 - AI must never break the pipeline
             LOGGER.exception("unexpected AI failure")
-            return self._offline(
-                facts,
-                meta,
-                reason=f"خطای غیرمنتظره در تحلیل مدل: {exc}",
-                status=AI_ANALYSIS_FAILED,
-                policy=policy,
+            return finish(
+                self._offline(
+                    facts,
+                    meta,
+                    reason=f"خطای غیرمنتظره در تحلیل مدل: {exc}",
+                    status=AI_ANALYSIS_FAILED,
+                    policy=policy,
+                )
             )
 
     # ------------------------------------------------------------------ #

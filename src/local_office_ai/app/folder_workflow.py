@@ -438,6 +438,7 @@ class FolderWorkflow:
                 question=request or "",
                 use_ai=True,
                 cancel_event=self.abort_event,
+                progress=self.progress,
             )
             result.ai = ai.to_dict()
             if ai.error:

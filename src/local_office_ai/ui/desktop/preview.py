@@ -82,6 +82,65 @@ def read_workbook_preview(
         workbook.close()
 
 
+def read_docx_preview(path: Path, *, max_blocks: int = 40) -> list[SheetPreview]:
+    """Read paragraphs and tables from a Word report without modifying it."""
+    from docx import Document
+
+    document = Document(str(path))
+    sections: list[SheetPreview] = []
+    body_rows: list[list[str]] = []
+    heading = "متن سند"
+    for block in document.element.body.iterchildren():
+        tag = block.tag.split("}")[-1]
+        if tag == "p":
+            text = "".join(node.text or "" for node in block.iter() if node.tag.endswith("}t")).strip()
+            if not text:
+                continue
+            style = ""
+            style_node = block.find(".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}pStyle")
+            if style_node is not None:
+                style = str(style_node.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val") or "")
+            if style.lower().startswith("heading") or style in {"Title", "Subtitle"}:
+                if body_rows:
+                    sections.append(
+                        SheetPreview(name=heading, rows=body_rows, max_row=len(body_rows), max_column=1, truncated=False)
+                    )
+                    body_rows = []
+                heading = text
+            else:
+                body_rows.append([text])
+        elif tag == "tbl":
+            if body_rows:
+                sections.append(
+                    SheetPreview(name=heading, rows=body_rows, max_row=len(body_rows), max_column=1, truncated=False)
+                )
+                body_rows = []
+            rows: list[list[str]] = []
+            for tr in block.findall(".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tr"):
+                cells = [
+                    "".join(node.text or "" for node in tc.iter() if node.tag.endswith("}t")).strip()
+                    for tc in tr.findall("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tc")
+                ]
+                rows.append(cells)
+            if rows:
+                sections.append(
+                    SheetPreview(
+                        name=f"جدول: {heading}",
+                        rows=rows,
+                        max_row=len(rows),
+                        max_column=max(len(row) for row in rows),
+                        truncated=False,
+                    )
+                )
+        if len(sections) >= max_blocks:
+            break
+    if body_rows:
+        sections.append(
+            SheetPreview(name=heading, rows=body_rows, max_row=len(body_rows), max_column=1, truncated=False)
+        )
+    return sections
+
+
 def _cell_text(value: Any) -> str:
     if value is None:
         return ""
@@ -139,7 +198,9 @@ class ReportPreviewDialog(QDialog):
         self.note = QLabel("")
         self.note.setObjectName("Caption")
         footer.addWidget(self.note, 1)
-        open_button = QPushButton("بازکردن در Excel")
+        open_button = QPushButton(
+            "بازکردن فایل Word" if self.path.suffix.lower() == ".docx" else "بازکردن در Excel"
+        )
         open_button.setObjectName("Ghost")
         open_button.setIcon(icons.icon("external", "#5C7288", 16))
         open_button.clicked.connect(self._open_excel)
@@ -157,16 +218,21 @@ class ReportPreviewDialog(QDialog):
     # ------------------------------------------------------------------ #
     def _load(self) -> None:
         try:
-            self._previews = read_workbook_preview(self.path)
+            if self.path.suffix.lower() == ".docx":
+                self._previews = read_docx_preview(self.path)
+                unit = "بخش"
+            else:
+                self._previews = read_workbook_preview(self.path)
+                unit = "برگه"
         except Exception as exc:  # noqa: BLE001 - the message is the point here
             self.summary.setText(f"خواندن گزارش ممکن نشد: {type(exc).__name__}: {exc}")
             self.summary.setObjectName("ErrorText")
             return
         if not self._previews:
-            self.summary.setText("این فایل برگه‌ای ندارد.")
+            self.summary.setText("این فایل بخش قابل نمایشی ندارد.")
             return
         self.summary.setText(
-            f"{len(self._previews)} برگه | نمایش حداکثر ۶۰ ردیف و ۱۴ ستون از هر برگه"
+            f"{len(self._previews)} {unit} | پیش‌نمایش فقط خواندنی"
         )
         for preview in self._previews:
             item = QListWidgetItem(preview.name)

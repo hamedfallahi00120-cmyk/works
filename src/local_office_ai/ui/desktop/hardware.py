@@ -65,6 +65,37 @@ class RamReading:
 
 
 @dataclass
+class LhmStatus:
+    """State of the optional local LibreHardwareMonitor REST bridge."""
+
+    available: bool | None = None
+    sensor_count: int = 0
+    last_sample_at: float | None = None
+    last_error: str = ""
+    retry_after: float = 0.0
+    url: str = "http://127.0.0.1:8085/data.json"
+
+    @property
+    def state_label(self) -> str:
+        if self.available is True:
+            return "متصل"
+        if self.available is False:
+            return "قطع"
+        return "بررسی نشده"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "available": self.available,
+            "sensor_count": self.sensor_count,
+            "last_sample_at": self.last_sample_at,
+            "last_error": self.last_error,
+            "retry_after": self.retry_after,
+            "url": self.url,
+            "state_label": self.state_label,
+        }
+
+
+@dataclass
 class HardwareSnapshot:
     cpu: CpuReading = field(default_factory=CpuReading)
     ram: RamReading = field(default_factory=RamReading)
@@ -72,6 +103,7 @@ class HardwareSnapshot:
     providers: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     timestamp: float = 0.0
+    lhm: LhmStatus = field(default_factory=LhmStatus)
 
 
 class HardwareMonitor:
@@ -85,6 +117,9 @@ class HardwareMonitor:
         self._lhm_available: bool | None = None
         self._cpu_primed = False
         self._sample_lhm: list[dict[str, Any]] | None = None
+        self._lhm_last_error = ""
+        self._lhm_last_sample_at: float | None = None
+        self._lhm_sensor_count = 0
 
     # ------------------------------------------------------------------ #
     def sample(self) -> HardwareSnapshot:
@@ -109,9 +144,25 @@ class HardwareMonitor:
         snapshot.providers.setdefault("cpu", "psutil" if psutil is not None else UNAVAILABLE)
         snapshot.providers.setdefault("ram", "psutil" if psutil is not None else UNAVAILABLE)
         snapshot.providers.setdefault("cpu_temp", snapshot.cpu.temperature_source or UNAVAILABLE)
+        snapshot.lhm = LhmStatus(
+            available=self._lhm_available,
+            sensor_count=self._lhm_sensor_count,
+            last_sample_at=self._lhm_last_sample_at,
+            last_error=self._lhm_last_error,
+            retry_after=self._lhm_retry_after,
+        )
         if snapshot.cpu.temperature is None:
             snapshot.notes.append(
                 "دمای CPU در این سیستم از سنسورهای در دسترس خوانده نشد."
+            )
+        if self._lhm_available is False:
+            snapshot.notes.append(
+                "LibreHardwareMonitor در دسترس نیست؛ دما/VRAM از آن خوانده نشد. "
+                "این مقدار صفر نیست، یعنی سرویس محلی پاسخ نداد."
+            )
+        elif self._lhm_available is True:
+            snapshot.notes.append(
+                "LibreHardwareMonitor متصل است و داده‌ها فقط خواندنی از REST محلی گرفته می‌شوند."
             )
         return snapshot
 
@@ -324,22 +375,47 @@ class HardwareMonitor:
             return []
         if not IS_WINDOWS:
             self._lhm_available = False
+            self._lhm_last_error = "LibreHardwareMonitor فقط روی ویندوز پشتیبانی می‌شود."
             return []
 
-        rows = self._query_lhm_rest(self.LHM_REST_URL)
+        error_holder: list[str] = []
+        try:
+            rows = self._query_lhm_rest(self.LHM_REST_URL, error_holder=error_holder)
+        except TypeError:
+            # Older test doubles accept only the URL; keep the bridge usable.
+            rows = self._query_lhm_rest(self.LHM_REST_URL)
         self._lhm_available = bool(rows)
         self._sample_lhm = rows
-        if not rows:
-            self._lhm_retry_after = now + 10.0
-        else:
+        if rows:
+            self._lhm_last_error = ""
+            self._lhm_sensor_count = len(rows)
+            self._lhm_last_sample_at = time.time()
             self._lhm_retry_after = 0.0
+        else:
+            self._lhm_last_error = error_holder[0] if error_holder else (
+                "سرویس محلی LibreHardwareMonitor پاسخ نداد."
+            )
+            self._lhm_retry_after = now + 10.0
         return rows
 
     @staticmethod
-    def _query_lhm_rest(url: str) -> list[dict[str, Any]]:
-        """Fetch and flatten the LHM tree from localhost only."""
-        if not url.startswith("http://127.0.0.1:") and not url.startswith("http://localhost:"):
+    def _query_lhm_rest(
+        url: str,
+        *,
+        error_holder: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch and flatten the LHM tree from localhost only.
+
+        ``error_holder`` receives a short reason when the optional service is
+        down, so the UI can say «قطع» instead of silently showing no sensors.
+        """
+        def fail(reason: str) -> list[dict[str, Any]]:
+            if error_holder is not None:
+                error_holder.append(reason)
             return []
+
+        if not url.startswith("http://127.0.0.1:") and not url.startswith("http://localhost:"):
+            return fail("آدرس LibreHardwareMonitor باید localhost باشد.")
         request = urllib.request.Request(
             url,
             headers={"Accept": "application/json", "Cache-Control": "no-cache"},
@@ -348,12 +424,19 @@ class HardwareMonitor:
         try:
             with urllib.request.urlopen(request, timeout=2.0) as response:
                 if response.status != 200:
-                    return []
+                    return fail(f"پاسخ HTTP {response.status} از LibreHardwareMonitor.")
                 payload = json.loads(response.read().decode("utf-8-sig"))
-        except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError):
-            return []
+        except urllib.error.URLError as exc:
+            reason = getattr(exc, "reason", exc)
+            if isinstance(reason, (TimeoutError,)):
+                return fail("مهلت اتصال به LibreHardwareMonitor پایان یافت.")
+            return fail(f"اتصال به سرویس محلی LibreHardwareMonitor برقرار نشد: {reason}")
+        except TimeoutError:
+            return fail("مهلت اتصال به LibreHardwareMonitor پایان یافت.")
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            return fail(f"پاسخ LibreHardwareMonitor خوانده نشد: {type(exc).__name__}")
         if not isinstance(payload, dict):
-            return []
+            return fail("ساختار پاسخ LibreHardwareMonitor معتبر نبود.")
         return HardwareMonitor._flatten_lhm_payload(payload)
 
     @staticmethod

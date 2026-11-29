@@ -237,17 +237,20 @@ class FolderScanWorker(QThread):
 
 
 class OllamaWorker(QThread):
-    completed = Signal(bool, object, str)
+    completed = Signal(bool, object, str, object)
 
-    def __init__(self, settings: Settings, parent: Any = None) -> None:
+    def __init__(self, settings: Settings, *, model: str = "", parent: Any = None) -> None:
         super().__init__(parent)
         self.settings = settings
+        self.model = model
 
     def run(self) -> None:  # noqa: D102
         try:
+            from local_office_ai.ai.model_status import collect_ollama_status
             from local_office_ai.ai.ollama_client import OllamaClient
 
-            models = OllamaClient(self.settings).list_models()
+            client = OllamaClient(self.settings)
+            models = client.list_models()
             payload = [
                 {
                     "name": model.name,
@@ -257,11 +260,16 @@ class OllamaWorker(QThread):
                 }
                 for model in models
             ]
-            self.completed.emit(True, payload, "")
+            runtime = collect_ollama_status(
+                self.settings,
+                selected_model=self.model,
+                timeout=self.settings.ollama_connect_timeout_seconds,
+            )
+            self.completed.emit(True, payload, "", runtime)
         except AIServiceError as exc:
-            self.completed.emit(False, [], str(exc))
+            self.completed.emit(False, [], str(exc), None)
         except Exception as exc:  # noqa: BLE001
-            self.completed.emit(False, [], friendly_error(exc))
+            self.completed.emit(False, [], friendly_error(exc), None)
 
 
 class ChatWorker(_StageMixin, QThread):
@@ -462,6 +470,7 @@ class ChatWorker(_StageMixin, QThread):
             question=self.question,
             use_ai=self.use_ai,
             cancel_event=self._abort_event,
+            progress=self._on_message,
         )
         self._emit_stage("تحلیل مدل", "done")
         return ChatReply(
@@ -552,6 +561,50 @@ class HardwareWorker(QThread):
         self._stop_event.set()
 
 
+class OllamaRuntimeWorker(QThread):
+    """Read the loaded-model state from /api/ps and /api/show while visible."""
+
+    status = Signal(object)
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        model: str = "",
+        interval: float = 3.0,
+        parent: Any = None,
+    ) -> None:
+        super().__init__(parent)
+        self.settings = settings
+        self.model = model
+        self.interval = max(1.0, float(interval))
+        self._stop_event = threading.Event()
+
+    def run(self) -> None:  # noqa: D102
+        import time
+
+        from local_office_ai.ai.model_status import collect_ollama_status
+
+        while not self._stop_event.is_set():
+            started = time.monotonic()
+            try:
+                self.status.emit(
+                    collect_ollama_status(
+                        self.settings,
+                        selected_model=self.model,
+                        timeout=2.0,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - monitor must not crash the UI
+                self.failed.emit(friendly_error(exc))
+            elapsed = time.monotonic() - started
+            self._stop_event.wait(max(0.5, self.interval - elapsed))
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+
 class PreviewWorker(QThread):
     completed = Signal(object)
     failed = Signal(str)
@@ -585,7 +638,9 @@ class ReportsScanWorker(QThread):
         try:
             entries = []
             if self.output_dir.is_dir():
-                for path in self.output_dir.glob("*.xlsx"):
+                for path in self.output_dir.iterdir():
+                    if path.suffix.lower() not in {".xlsx", ".xlsm", ".docx"} or not path.is_file():
+                        continue
                     try:
                         stat = path.stat()
                     except OSError:
@@ -594,6 +649,7 @@ class ReportsScanWorker(QThread):
                         {
                             "path": str(path),
                             "name": path.name,
+                            "suffix": path.suffix.lower(),
                             "modified": stat.st_mtime,
                             "size": stat.st_size,
                         }

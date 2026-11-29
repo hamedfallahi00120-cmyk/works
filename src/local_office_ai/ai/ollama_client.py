@@ -245,8 +245,25 @@ class OllamaClient:
         except AIServiceError:
             return False
 
-    def list_models(self) -> list[ModelInfo]:
-        payload = self._request("/api/tags", timeout=self.settings.ollama_connect_timeout_seconds)
+    def version(self, *, timeout: float | None = None) -> str:
+        payload = self._request(
+            "/api/version",
+            timeout=timeout or self.settings.ollama_connect_timeout_seconds,
+        )
+        return str((payload or {}).get("version") or "")
+
+    def running_models(self, *, timeout: float | None = None) -> dict[str, Any]:
+        """Return ``/api/ps``: the models currently loaded in memory."""
+        return self._request(
+            "/api/ps",
+            timeout=timeout or self.settings.ollama_connect_timeout_seconds,
+        )
+
+    def list_models(self, *, timeout: float | None = None) -> list[ModelInfo]:
+        payload = self._request(
+            "/api/tags",
+            timeout=timeout or self.settings.ollama_connect_timeout_seconds,
+        )
         models: list[ModelInfo] = []
         for item in payload.get("models", []) or []:
             if not isinstance(item, dict) or not item.get("name"):
@@ -271,8 +288,13 @@ class OllamaClient:
         matching = [model for model in models if model.name.lower().startswith(prefixes)]
         return matching or models
 
-    def show_model(self, name: str) -> dict[str, Any]:
-        return self._request("/api/show", payload={"name": name}, method="POST")
+    def show_model(self, name: str, *, timeout: float | None = None) -> dict[str, Any]:
+        return self._request(
+            "/api/show",
+            payload={"name": name},
+            method="POST",
+            timeout=timeout or self.settings.ollama_connect_timeout_seconds,
+        )
 
     # ------------------------------------------------------------------ #
     # Chat / generate

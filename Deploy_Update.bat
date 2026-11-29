@@ -70,7 +70,7 @@ rem ---- 1. stage the new files in a temporary folder ------------------
 echo [1/6] staging the new files in %STAGE%
 mkdir "%STAGE%" 2>nul
 set "STAGE_FAILED=0"
-for %%D in (src tests docs legacy scripts) do (
+for %%D in (src tests docs legacy scripts .github) do (
     if exist "%SRC%\%%D" (
         xcopy "%SRC%\%%D" "%STAGE%\%%D" /E /I /Y /Q >nul
         if errorlevel 1 (
@@ -80,7 +80,7 @@ for %%D in (src tests docs legacy scripts) do (
     )
 )
 rem The copy manifest: code, tests, docs, config defaults and launchers only.
-for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md) do (
+for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
     if exist "%SRC%\%%F" (
         copy /Y "%SRC%\%%F" "%STAGE%\%%F" >nul
         if errorlevel 1 (
@@ -98,6 +98,14 @@ for %%F in (Run_Local_Office_AI.bat Run_Local_Office_AI_GUI.bat Run_Local_Office
         )
     )
 )
+rem Config defaults are staged only to create missing files; existing values are kept.
+if exist "%SRC%\config" (
+    xcopy "%SRC%\config" "%STAGE%\config" /E /I /Y /Q >nul
+    if errorlevel 1 (
+        echo [ERROR] could not stage config defaults
+        set "STAGE_FAILED=1"
+    )
+)
 if "!STAGE_FAILED!"=="1" (
     echo [ERROR] staging failed; the target was not touched.
     exit /b 2
@@ -105,7 +113,7 @@ if "!STAGE_FAILED!"=="1" (
 
 rem ---- staged package must contain the entry points ------------------
 set "STAGE_MISSING=0"
-for %%F in (run_engine.py run_ui.py Run_Local_Office_AI_Modern.bat Run_Tests.bat src\local_office_ai\ui\desktop\app.py) do (
+for %%F in (run_engine.py run_ui.py Run_Local_Office_AI_Modern.bat Run_Tests.bat src\local_office_ai\ui\desktop\app.py .github\workflows\python-ci.yml config\settings.json) do (
     if not exist "%STAGE%\%%F" (
         echo [ERROR] the source package is incomplete; %%F is missing
         set "STAGE_MISSING=1"
@@ -121,7 +129,7 @@ rem ---- 2. back up the managed target files --------------------------
 echo [2/6] backing up the current target into %BACKUP%
 mkdir "%BACKUP%" 2>nul
 set "BACKUP_FAILED=0"
-for %%D in (src tests docs legacy scripts) do (
+for %%D in (src tests docs legacy scripts .github) do (
     if exist "%DST%\%%D" (
         xcopy "%DST%\%%D" "%BACKUP%\%%D" /E /I /Y /Q >nul
         if errorlevel 1 (
@@ -130,7 +138,7 @@ for %%D in (src tests docs legacy scripts) do (
         )
     )
 )
-for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md) do (
+for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
     if exist "%DST%\%%F" (
         copy /Y "%DST%\%%F" "%BACKUP%\%%F" >nul
         if errorlevel 1 (
@@ -158,7 +166,7 @@ echo [2/6] backup complete
 rem ---- 3. apply the staged files ------------------------------------
 echo [3/6] applying the update
 set "APPLY_FAILED=0"
-for %%D in (src tests docs legacy scripts) do (
+for %%D in (src tests docs legacy scripts .github) do (
     if exist "%STAGE%\%%D" (
         xcopy "%STAGE%\%%D" "%DST%\%%D" /E /I /Y /Q >nul
         if errorlevel 1 (
@@ -188,6 +196,18 @@ for %%F in (Run_Local_Office_AI.bat Run_Local_Office_AI_GUI.bat Run_Local_Office
             set "APPLY_FAILED=1"
         ) else (
             echo [+] launcher %%F
+        )
+    )
+)
+rem Release metadata travels with the code so the deployed manifest matches the package.
+for %%F in (RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
+    if exist "%STAGE%\%%F" (
+        copy /Y "%STAGE%\%%F" "%DST%\%%F" >nul
+        if errorlevel 1 (
+            echo [ERROR] copy failed for metadata %%F
+            set "APPLY_FAILED=1"
+        ) else (
+            echo [+] metadata %%F
         )
     )
 )
@@ -221,7 +241,7 @@ if "!APPLY_FAILED!"=="1" (
 rem ---- 4. verify the target after the copy --------------------------
 echo [4/6] verifying the target
 set "MISSING=0"
-for %%F in (run_engine.py run_ui.py Run_Local_Office_AI_Modern.bat Run_Tests.bat src\local_office_ai\ui\desktop\app.py src\local_office_ai\ui\desktop\main_window.py requirements.txt pytest.ini) do (
+for %%F in (run_engine.py run_ui.py Run_Local_Office_AI_Modern.bat Run_Tests.bat src\local_office_ai\ui\desktop\app.py src\local_office_ai\ui\desktop\main_window.py requirements.txt pytest.ini .github\workflows\python-ci.yml config\settings.json RELEASE_MANIFEST.json RELEASE_FILES.sha256 RELEASE_NOTES.md) do (
     if not exist "%DST%\%%F" (
         echo [ERROR] missing after copy: %%F
         set "MISSING=1"
@@ -292,6 +312,9 @@ echo [5/6] checking for target files that this version does not ship
 >> "%KNOWN%" echo config
 >> "%KNOWN%" echo backups
 >> "%KNOWN%" echo .git
+>> "%KNOWN%" echo .github
+>> "%KNOWN%" echo RELEASE_MANIFEST.json
+>> "%KNOWN%" echo RELEASE_FILES.sha256
 >> "%KNOWN%" echo run_engine.py
 >> "%KNOWN%" echo run_ui.py
 >> "%KNOWN%" echo pytest.ini
@@ -391,10 +414,14 @@ if exist "%BACKUP%\tests" xcopy "%BACKUP%\tests" "%DST%\tests" /E /I /Y /Q >nul
 if exist "%BACKUP%\docs" xcopy "%BACKUP%\docs" "%DST%\docs" /E /I /Y /Q >nul
 if exist "%BACKUP%\legacy" xcopy "%BACKUP%\legacy" "%DST%\legacy" /E /I /Y /Q >nul
 if exist "%BACKUP%\scripts" xcopy "%BACKUP%\scripts" "%DST%\scripts" /E /I /Y /Q >nul
+if exist "%BACKUP%\.github" xcopy "%BACKUP%\.github" "%DST%\.github" /E /I /Y /Q >nul
 for %%F in (run_engine.py run_ui.py pytest.ini requirements.txt requirements-documents.txt requirements-dev.txt README.md AGENTS.md DEPLOY.md .gitignore PHASE0_BASELINE_AUDIT.md MASTER_PROJECT_HANDOVER_PUBLIC.txt RELEASE_NOTES.md) do (
     if exist "%BACKUP%\%%F" copy /Y "%BACKUP%\%%F" "%DST%\%%F" >nul
 )
 for %%F in (Run_Local_Office_AI.bat Run_Local_Office_AI_GUI.bat Run_Local_Office_AI_Modern.bat Run_Tests.bat Build_Release.bat) do (
+    if exist "%BACKUP%\%%F" copy /Y "%BACKUP%\%%F" "%DST%\%%F" >nul
+)
+for %%F in (RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
     if exist "%BACKUP%\%%F" copy /Y "%BACKUP%\%%F" "%DST%\%%F" >nul
 )
 if exist "%BACKUP%\Deploy_Update.bat" copy /Y "%BACKUP%\Deploy_Update.bat" "%DST%\Deploy_Update.bat" >nul

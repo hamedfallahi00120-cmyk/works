@@ -27,10 +27,16 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from local_office_ai.core.version import RELEASE_STAGE, __version__  # noqa: E402
 
 RELEASE_PREFIX = "Local-Office-AI_Integrated_Release"
+APPLICATION_VERSION = __version__
+APPLICATION_STAGE = RELEASE_STAGE
 FIXED_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 DEFAULT_REPOSITORY = "https://github.com/hamedfallahi00120-cmyk/works"
+DEPENDENCY_MANIFESTS = ("requirements.txt", "requirements-documents.txt", "requirements-dev.txt")
 
 INCLUDE_DIRS = (
     "src",
@@ -168,6 +174,14 @@ KNOWN_LIMITATIONS = [
     "A DOCX template is optional; template placeholders inside hyperlinks, text boxes, footnotes and "
     "comments are outside the replacement pass.",
     "Duplicate/overlap detection is fingerprint-based; an edited near-duplicate is REVIEW, not proof.",
+    "Phase 07 hardware/UX evidence is sandbox-side only: Windows GPU counters, LibreHardwareMonitor, "
+    "the RX 580, real Ollama/Qwen and the desktop window are not verified here.",
+    "GPU offload is reported as verified only when Ollama /api/ps returns size_vram > 0; a card name "
+    "or a driver installation is never treated as GPU support.",
+    "Resource monitoring is enabled by default, but its technical sheet is written only by the audit "
+    "profile; the clean profile stays free of monitoring sheets.",
+    "A trial deployment to a separate path is documented but has not been executed on the owner's "
+    "Windows target in this environment.",
 ]
 
 
@@ -291,6 +305,8 @@ def build(
 
         manifest = {
             "release_name": stem,
+            "application_version": APPLICATION_VERSION,
+            "release_stage": APPLICATION_STAGE,
             "source_repository": repository,
             "source_branch": branch,
             "source_commit": commit,
@@ -307,6 +323,24 @@ def build(
                 "archive_sidecar": f"{stem}.zip.sha256",
             },
             "test_evidence": test_evidence,
+            "dependency_manifests": {
+                name: file_sha256(ROOT / name) for name in DEPENDENCY_MANIFESTS
+            },
+            "deployment": {
+                "script": "Deploy_Update.bat",
+                "backup": "backups\\deploy_<stamp>",
+                "rollback": "automatic on copy or verification failure; no target file is deleted",
+                "preserved_user_paths": [
+                    "venv",
+                    "data/input",
+                    "data/output",
+                    "data/processed",
+                    "logs",
+                    "reports",
+                    "reference",
+                    "tools",
+                ],
+            },
             "known_limitations": KNOWN_LIMITATIONS,
             "windows_target_status": "NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED",
             "real_file_acceptance_status": "NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED",
@@ -453,7 +487,10 @@ Excel، مدیریت فونت و RTL، بازنویسی ساختاری قالب 
 می‌کند. Phase 06 یک دروازهٔ کیفیت هفده‌مرحله‌ای، وضعیت‌های تحویل و کدهای خروج
 استاندارد را بر همهٔ مسیرهای گزارش اعمال می‌کند و پذیرش سرتاسری چندمنبعی را می‌سنجد.
 تثبیت انتشار، ممیزی یکپارچگی، اصلاح مستندات ناسازگار، ایمن‌سازی استقرار و ساخت همین
-بسته نیز در همین نسخه انجام شده است.
+بسته نیز در همین نسخه انجام شده است. Phase 07 پایش واقعی `/api/ps` و VRAM مدل، ارزیابی
+صادقانه GPU Offload، وضعیت LibreHardwareMonitor، مراحل شفاف اجرای Qwen، پیش‌نمایش
+گزارش‌های Word، و اصلاح انتقال `.github`/`config`/متادیتای انتشار در استقرار را اضافه
+می‌کند.
 
 | مورد | مقدار |
 | :--- | :--- |

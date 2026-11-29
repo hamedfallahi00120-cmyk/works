@@ -89,17 +89,25 @@ def test_archive_ships_the_required_entry_points_and_metadata(built):
         names = set(bundle.namelist())
     required = {
         "src/local_office_ai/app/workflow.py",
+        "src/local_office_ai/ai/model_status.py",
+        "src/local_office_ai/ai/progress.py",
+        "src/local_office_ai/monitoring/gpu_backend.py",
+        "src/local_office_ai/monitoring/status_report.py",
         "src/local_office_ai/quality/gate.py",
         "src/local_office_ai/quality/provenance.py",
         "src/local_office_ai/reporting/docx_report_writer.py",
         "tests/test_semantic_matching.py",
         "tests/test_duplicate_control.py",
         "tests/test_quality_gate.py",
+        "tests/test_phase07_hardware_ux.py",
         "tests/test_end_to_end_acceptance.py",
         "tests/test_deploy_manifest.py",
         "docs/NEXT_AGENT_START_HERE.md",
         "docs/quality_evidence.md",
         "docs/PROMPT_05B_ACCEPTANCE.md",
+        "docs/PHASE_07_HARDWARE_UX_RELEASE.md",
+        "docs/USER_GUIDE_FA.md",
+        "docs/INSTALL_GUIDE_FA.md",
         "config/settings.json",
         "config/synonyms.json",
         "config/ui_settings.json",
@@ -145,6 +153,10 @@ def test_manifest_declares_honest_status(built):
         members = len(bundle.namelist())
     assert manifest["source_commit"] == "0123456789abcdef0123456789abcdef01234567"
     assert manifest["source_branch"] == "test-branch"
+    from local_office_ai.core.version import __version__
+
+    assert manifest["application_version"] == __version__
+    assert manifest["release_stage"].startswith("Phase")
     assert manifest["included_files_count"] == members
     assert manifest["test_evidence"] == ["unit evidence line"]
     assert "NOT VERIFIED" in manifest["windows_target_status"]
@@ -153,6 +165,14 @@ def test_manifest_declares_honest_status(built):
     assert len(manifest["sha256"]["value"]) == 64
     assert manifest["excluded_paths"], "the manifest must document excluded paths"
     assert manifest["known_limitations"]
+    assert set(manifest["dependency_manifests"]) == {
+        "requirements.txt",
+        "requirements-documents.txt",
+        "requirements-dev.txt",
+    }
+    assert all(len(value) == 64 for value in manifest["dependency_manifests"].values())
+    assert manifest["deployment"]["script"] == "Deploy_Update.bat"
+    assert "backups" in manifest["deployment"]["backup"]
 
 
 def test_extracted_package_contains_a_usable_deployment_script(built):

@@ -198,6 +198,7 @@ class ExcelIntelligenceWorkflow:
                     question=options.request or options.question,
                     use_ai=options.use_ai,
                     cancel_event=self.abort_event,
+                    progress=self.progress,
                 )
                 analysis.ai = ai.to_dict()
                 if ai.error:
@@ -286,7 +287,7 @@ class ExcelIntelligenceWorkflow:
             finished_at = datetime.now()
             total_seconds = time.perf_counter() - run_started
             performance = None
-            if profile == "audit":
+            if self.monitor is not None or profile == "audit":
                 performance = build_performance_report(
                     self.monitor or ResourceMonitor(self.settings),
                     self.settings,
@@ -297,6 +298,7 @@ class ExcelIntelligenceWorkflow:
                     ai_metadata=self._ai_metadata(ai),
                     input_sha256=bundle.sha256,
                     output_path=str(output_path),
+                    include_environment=profile == "audit",
                 )
 
             with self._stage(f"ساخت خروجی {specification.output_format.label_fa}"):

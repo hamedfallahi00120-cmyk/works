@@ -274,6 +274,8 @@ class ResultsView(Card):
         tiles.addWidget(MetricTile("موارد نیازمند بررسی", format_number(len(anomalies))))
         layout.addLayout(tiles)
 
+        self._add_ai_execution(layout, analysis, ai)
+
         answers = list(getattr(analysis, "request_answers", []) or [])
         if answers:
             layout.addWidget(horizontal_line())
@@ -282,6 +284,87 @@ class ResultsView(Card):
                 layout.addWidget(self._answer_block(answer))
 
         layout.addStretch(1)
+
+    @staticmethod
+    def _add_ai_execution(layout: Any, analysis: Any, ai: dict[str, Any]) -> None:
+        """Show what really happened in the AI step, not just a model name."""
+        metadata = ai.get("metadata") or {}
+        telemetry = list(ai.get("telemetry") or metadata.get("telemetry") or [])
+        last = telemetry[-1] if telemetry else {}
+        response = ai.get("response") or {}
+        mode = str(ai.get("mode") or "")
+        qwen_called = mode == "model" or bool(telemetry)
+        final_text = str(response.get("summary") or response.get("content") or "")
+        has_answer = bool(final_text.strip())
+        model_answer = has_answer and mode == "model"
+        validated = response.get("is_grounded")
+        if validated is None:
+            validated = str(ai.get("status") or metadata.get("ai_status") or "") != "AI_ANALYSIS_FAILED"
+        if qwen_called and model_answer:
+            response_label, response_tone = "پاسخ نهایی دریافت شد", "success"
+            validation_label, validation_tone = (
+                ("پاسخ اعتبارسنجی شد", "success")
+                if validated
+                else ("اعتبارسنجی ناقص", "warning")
+            )
+        elif qwen_called:
+            response_label, response_tone = "پاسخ نهایی دریافت نشد", "warning"
+            validation_label, validation_tone = "پاسخ مدل برای اعتبارسنجی نرسید", "warning"
+        else:
+            response_label, response_tone = (
+                ("پاسخ قاعده‌محور Python", "info")
+                if has_answer
+                else ("پاسخ نهایی دریافت نشد", "warning")
+            )
+            validation_label, validation_tone = (
+                ("اعتبارسنجی: قواعد Python", "info")
+                if has_answer
+                else ("بدون پاسخ برای اعتبارسنجی", "warning")
+            )
+        thinking = str(last.get("thinking_mode") or metadata.get("thinking_mode") or "نامشخص")
+        finished = str(last.get("finished_at") or "در دسترس نیست")
+        duration = last.get("total_duration_seconds")
+        duration_text = (
+            f"{float(duration):.2f} ثانیه" if isinstance(duration, (int, float)) else "در دسترس نیست"
+        )
+        python_stage = "تحلیل Python اجرا شد"
+        generic = getattr(analysis, "generic", None)
+        if generic is not None:
+            python_stage = f"تحلیل Python: {generic.row_count} ردیف × {generic.column_count} ستون"
+        elif list(getattr(analysis, "calculations", []) or []):
+            python_stage = f"محاسبات Python: {len(list(analysis.calculations))} مورد"
+
+        frame = QFrame()
+        frame.setObjectName("CardAlt")
+        column = QVBoxLayout(frame)
+        column.setContentsMargins(14, 12, 14, 12)
+        column.setSpacing(4)
+        title = QLabel("اجرای هوش مصنوعی")
+        title.setObjectName("CardTitle")
+        column.addWidget(title)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(
+            Badge(
+                "Qwen فراخوانی شد" if qwen_called else "Qwen فراخوانی نشد",
+                "accent" if qwen_called else "muted",
+            )
+        )
+        row.addWidget(Badge(response_label, response_tone))
+        row.addWidget(Badge(validation_label, validation_tone))
+        row.addWidget(
+            Badge(f"Thinking: {thinking}", "info" if thinking == "enabled" else "muted")
+        )
+        row.addStretch(1)
+        column.addLayout(row)
+        detail = QLabel(
+            f"{python_stage} • مدت استنتاج: {duration_text} • پایان: {finished}\n"
+            "متن مدل فقط تفسیر است؛ همه ارقام از Python است. محتوای زنجیره استدلال نمایش داده نمی‌شود."
+        )
+        detail.setObjectName("Caption")
+        detail.setWordWrap(True)
+        column.addWidget(detail)
+        layout.addWidget(frame)
 
     @staticmethod
     def _answer_block(answer: Any) -> QFrame:
@@ -365,6 +448,8 @@ class ResultsView(Card):
     def _populate_tables(self, analysis: Any) -> None:
         layout = self._clear_tab(self.tables_tab)
         options: list[tuple[str, list[str], list[list[str]]]] = []
+        self._add_ai_execution(layout, analysis, ai)
+
         answers = list(getattr(analysis, "request_answers", []) or [])
         if answers:
             options.append(
@@ -805,6 +890,8 @@ class ResultsView(Card):
             f"وضعیت: {getattr(result, 'status', '')}",
             f"خلاصه: {response.get('summary', '')}",
         ]
+        self._add_ai_execution(layout, analysis, ai)
+
         answers = list(getattr(analysis, "request_answers", []) or [])
         if answers:
             lines.append("پاسخ درخواست:")

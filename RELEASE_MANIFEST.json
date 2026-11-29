@@ -1,10 +1,10 @@
 {
-  "release_name": "Local-Office-AI_Integrated_Release_07acb41bf48c",
+  "release_name": "Local-Office-AI_Integrated_Release_9a70cfe",
   "source_repository": "https://github.com/hamedfallahi00120-cmyk/works",
-  "source_branch": "phase-06-quality-gates-acceptance",
-  "source_commit": "07acb41bf48ca50e95798c21740ce7055b9f88a9",
-  "created_at": "2026-11-29T13:54:36+00:00",
-  "included_files_count": 219,
+  "source_branch": "phase-07-hardware-ux-stable-release",
+  "source_commit": "9a70cfe",
+  "created_at": "2026-11-29T15:25:44+00:00",
+  "included_files_count": 227,
   "excluded_paths": {
     ".git/": "version-control history, not a deliverable",
     "venv/ .venv/ env/": "local virtual environment; the owner's venv is preserved",
@@ -25,15 +25,12 @@
   "sha256": {
     "algorithm": "sha256",
     "scope": "digest of RELEASE_FILES.sha256, which lists every packaged file except itself and RELEASE_MANIFEST.json",
-    "value": "a3dd29d598d0767c030d09965808de80a25d0a79035aecc3792d9e95cde82c1d",
-    "archive_sidecar": "Local-Office-AI_Integrated_Release_07acb41bf48c.zip.sha256"
+    "value": "27732c9bbda7cfbbce8c6dcbfba8d946c8c8f6cb6f65c28657ff678c6d07cb4d",
+    "archive_sidecar": "Local-Office-AI_Integrated_Release_9a70cfe.zip.sha256"
   },
   "test_evidence": [
-    "python -m pytest tests -o addopts=\"\" -q -m \"not requires_sample and not requires_ollama\" -> 531 passed, 2 skipped, 37 deselected in 142.16s (exit 0)",
-    "python -m pytest tests/test_phase06_quality_gates.py -o addopts=\"\" -q -> 19 passed in 5.56s (exit 0)",
-    "python -m pytest tests/test_phase06_quality_gates.py tests/test_quality_gate.py tests/test_end_to_end_acceptance.py tests/test_cli.py -o addopts=\"\" -q -m \"not requires_sample and not requires_ollama\" -> 58 passed, 3 deselected in 23.07s (exit 0)",
-    "GitHub Actions Windows / Python 3.14.7 -> success for 71eeca5 (PR #19); Windows CI pending for 07acb41",
-    "requires_sample marker: 1 failed, 2 skipped, 35 errors; not counted as success; owner Windows target required"
+    "python -m pytest tests -o addopts=\"\" -q -ra -m \"not requires_sample\" -> 548 passed, 4 skipped, 36 deselected",
+    "python -m pytest tests/test_phase07_hardware_ux.py -o addopts=\"\" -q -> 15 passed, 1 skipped"
   ],
   "known_limitations": [
     "The owner's real administrative workbooks and the old Word reference are not in the repository; real-file acceptance is not verified in this package.",
@@ -41,7 +38,11 @@
     "PDF output is recognised but not generated.",
     "Windows-only paths (GPU counters, LibreHardwareMonitor, Tkinter window, PySide6 rendering) are not verified on the build host; only the unavailable branches are exercised there.",
     "A DOCX template is optional; template placeholders inside hyperlinks, text boxes, footnotes and comments are outside the replacement pass.",
-    "Duplicate/overlap detection is fingerprint-based; an edited near-duplicate is REVIEW, not proof."
+    "Duplicate/overlap detection is fingerprint-based; an edited near-duplicate is REVIEW, not proof.",
+    "Phase 07 hardware/UX evidence is sandbox-side only: Windows GPU counters, LibreHardwareMonitor, the RX 580, real Ollama/Qwen and the desktop window are not verified here.",
+    "GPU offload is reported as verified only when Ollama /api/ps returns size_vram > 0; a card name or a driver installation is never treated as GPU support.",
+    "Resource monitoring is enabled by default, but its technical sheet is written only by the audit profile; the clean profile stays free of monitoring sheets.",
+    "A trial deployment to a separate path is documented but has not been executed on the owner's Windows target in this environment."
   ],
   "windows_target_status": "NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED",
   "real_file_acceptance_status": "NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED",

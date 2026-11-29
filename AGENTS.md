@@ -17,11 +17,12 @@ restart the project from scratch.** The sanitized project handover is
 
 GitHub reports the repository as **public** (some older documents call it private).
 The preparation baseline was on `fix/multisource-extraction-integrity`. `main` is at
-`e129bc5` (Phase 05, PR #18) and contains **all** stages 01A to 05B plus Phases 03,
-04 and 05: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
+`b33e9a0` (Phase 06, PR #19) and contains **all** stages 01A to 05B plus Phases 03,
+04, 05 and 06: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
 #9 `18fb3d4`, #10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`, #17 `cae8c32`,
-#18 `e129bc5`. Phase 06 is implemented on `phase-06-quality-gates-acceptance`; owner
-acceptance and merge are pending. Never work directly on `main`.
+#18 `e129bc5`, #19 `b33e9a0`. Phase 07 is implemented on
+`phase-07-hardware-ux-stable-release` (PR #20, draft); owner Windows acceptance is
+pending. Never work directly on `main`.
 
 The Phase-1a preparation baseline (isolated sandbox evidence, four focused tests
 T2/T3/T4/T9, the quality ledger, the Phase 0 audit and the sanitized handover) is
@@ -839,6 +840,60 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   private workbook is not shipped. Real Qwen and real owner files remain
   owner-side. See `docs/PHASE_06_QUALITY_GATES.md`.
 
+### Phase 07 hardware, UX and stable release (branch `phase-07-hardware-ux-stable-release`)
+
+- `ai/model_status.py` reads the real loaded model from `/api/ps` plus `/api/show`:
+  model name, size, `size_vram`, processor placement (`gpu`/`partial`/`cpu`/`unknown`),
+  context length, parameter size, quantization, `loaded_idle`/`inference`/`not_loaded`/`offline`.
+  VRAM is never invented; a missing value is «در دسترس نیست». `model_loading_label`
+  («بارگذاری‌شده/بارگذاری نشده/نامشخص») is separate from `inference_state_label`.
+- `ai/ollama_client.py` adds `running_models()` (`/api/ps`), `version()` and bounded
+  timeouts on discovery calls. `AIChatService` remains the only chat entry point.
+- `monitoring/gpu_backend.py` reports GPU offload honestly: `verified` only when
+  `size_vram > 0`; `not_observed` for a loaded CPU-only model; `unverified` otherwise.
+  RX 580/Polaris is never declared GPU-supported without a real offload observation.
+  No driver/runtime/tool is installed or replaced.
+- `monitoring/status_report.py` and `run_engine.py --hardware-status [--json PATH]`
+  produce the read-only hardware/Ollama/GPU report. Missing values are never zero.
+- `enable_resource_monitoring` is now `True` by default; the clean profile still
+  writes no technical monitoring sheet. `build_performance_report` can skip the
+  expensive environment probe (`include_environment=False`) for normal runs.
+- `ui/desktop/hardware.py` records LibreHardwareMonitor state (`available`,
+  `sensor_count`, `last_sample_at`, `last_error`, retry window) and never fabricates
+  a sensor. `LhmStatus.state_label` is «متصل/قطع/بررسی نشده». The panel shows the
+  state and reason; the floating widget reuses the same monitor.
+- `ui/desktop/chrome.py` adds an Ollama runtime chip and hardware tiles (active model,
+  model VRAM, processor placement) with last-sample timestamps. `OllamaWorker` emits
+  runtime status; `OllamaRuntimeWorker` refreshes it while the panel is open.
+- `ai/progress.py` defines the visible phases (waiting, extracting, processing,
+  calling Qwen, model thinking, receiving response, validating, reporting,
+  completed/partial/failed). `AIAnalyzer.analyze(..., progress=...)` emits them
+  through the existing `شروع مرحله/پایان مرحله` messages; thinking is a state,
+  never chain-of-thought content. The results summary shows whether Qwen was
+  called, whether a final response arrived, whether it was validated, what Python
+  did and when it finished. An offline/rule-based answer is never labelled as a
+  model answer; that label requires `mode == "model"`.
+- `ui/desktop/preview.py` previews Word reports (headings, paragraphs, tables) and
+  `ReportsScanWorker` lists `.xlsx/.xlsm/.docx`; the reports page is no longer
+  Excel-only.
+- `core/version.py` is the single application version (`0.7.0`, stage Phase 07)
+  used by the sidebar and the release manifest.
+- `scripts/build_release.py` records `application_version`, `release_stage`,
+  dependency-manifest hashes, deployment/backup policy and package contents in
+  `RELEASE_MANIFEST.json`.
+- `Deploy_Update.bat` now stages/backs up/applies/rolls back `.github`, stages
+  `config` defaults without overwriting existing values, and copies
+  `RELEASE_MANIFEST.json`/`RELEASE_FILES.sha256` with the package. `tests/
+  test_deploy_manifest.py` enforces it.
+- `tests/test_phase07_hardware_ux.py` covers `/api/ps` + `/api/show` parsing,
+  VRAM/placement/context, inference and offline states, GPU offload evidence,
+  RX 580 unverified status, LHM last sample/outage, resource-monitoring defaults,
+  performance environment skipping, AI progress phases and Word preview.
+- Honest status: **NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED**. Real RX 580,
+  LHM, Ollama/Qwen, GPU counters and the desktop window are owner-side checks.
+  See `docs/PHASE_07_HARDWARE_UX_RELEASE.md`, `docs/USER_GUIDE_FA.md` and
+  `docs/INSTALL_GUIDE_FA.md`.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
@@ -861,10 +916,11 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    (**End-to-End Acceptance Testing and False-Success Prevention**), Phase 03
    (**Document Ingestion and Structured Extraction**), Phase 04
    (**Multi-Source Intelligence and Domain Reasoning**) and Phase 05
-   (**Professional Reporting and Document Generation**) are implemented. Phase 06
-   (**Quality Gates, Regression and End-to-End Acceptance**) is implemented on
-   `phase-06-quality-gates-acceptance` and awaits owner acceptance. Do not repeat
-   them or substitute audit Phase 1a for them. The release-stabilization stage added
+   (**Professional Reporting and Document Generation**) and Phase 06
+   (**Quality Gates, Regression and End-to-End Acceptance**, PR #19) are merged to
+   `main`. Phase 07 (**Hardware, UX and Stable Release**, PR #20) is on
+   `phase-07-hardware-ux-stable-release` and awaits owner Windows acceptance. Do not
+   repeat them or substitute audit Phase 1a for them. The release-stabilization stage added
    documentation corrections, deployment hardening and the release package; it did not
    re-implement anything. The next engineering action starts only after the owner
    accepts the current state.
@@ -885,7 +941,7 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    `tests/test_packaging.py` and `tests/test_release_package.py` enforce this.
 
 Any reported test count must come from the actual command run in the current environment.
-The 36 tests marked `requires_sample` depend on a non-public workbook and are excluded
+The 38 tests marked `requires_sample` depend on a non-public workbook and are excluded
 from the CI gate with `-m "not requires_sample"`; they are not counted as successful.
 
 ## Layout
