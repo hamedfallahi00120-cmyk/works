@@ -1287,6 +1287,12 @@ The two skips are `tests/test_floating_monitor.py` and `tests/test_modern_ui.py`
 (PySide6 cannot load `libEGL.so.1` in this sandbox). The opt-in real-Ollama module
 is excluded by `-m "not requires_ollama"`. Neither skip is counted as a pass.
 
+### CI [GHA-WIN]
+
+GitHub Actions `Windows / Python 3.14.7` completed with `success` for commit
+`cded3c9` (PR #19). This is the Windows CI gate, not the owner's installed
+environment and not real-file acceptance.
+
 ### Sample-dependent tests
 
 ```bash

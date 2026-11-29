@@ -160,6 +160,12 @@ The two skips are `tests/test_floating_monitor.py` and `tests/test_modern_ui.py`
 module is excluded by `-m "not requires_ollama"`; neither skip is counted as a
 pass.
 
+### CI [GHA-WIN]
+
+GitHub Actions `Windows / Python 3.14.7` completed with `success` for commit
+`cded3c9` (PR #19). This is the Windows CI gate, not the owner's installed
+environment and not real-file acceptance.
+
 ### Regression report
 
 The full public gate is green.  The suites directly affected by Phase 06 are:
