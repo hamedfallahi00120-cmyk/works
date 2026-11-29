@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from local_office_ai.ai.analyzer import AIAnalyzer, AIOutcome
+from local_office_ai.ai.context_builder import allowed_numbers
 from local_office_ai.ai.request_analyzer import RequestAnalyzer
 from local_office_ai.core.exceptions import ProcessingAborted
 from local_office_ai.core.logging_config import get_logger
@@ -32,8 +33,11 @@ from local_office_ai.core.settings import Settings
 from local_office_ai.excel.anomaly_detection import AnomalyDetector
 from local_office_ai.excel.calculations import FinancialCalculator
 from local_office_ai.excel.data_extractor import DataExtractor
+from local_office_ai.excel.accident_semantics import build_accident_semantics
 from local_office_ai.excel.data_quality import DataQualityAnalyzer
+from local_office_ai.excel.domain_profiles import detect_domain
 from local_office_ai.excel.duplicate_control import DuplicateControlAnalyzer
+from local_office_ai.excel.indicator_periods import build_indicator_periods
 from local_office_ai.excel.statistical_reconciliation import StatisticalReconciler
 from local_office_ai.excel.extraction_model import ExtractionModelBuilder
 from local_office_ai.excel.reader import WorkbookReader
@@ -60,6 +64,8 @@ from local_office_ai.quality import (
     QualityGate,
     build_provenance_ledger,
 )
+from local_office_ai.quality.evidence import EvidenceBuilder
+from local_office_ai.reasoning.pipeline import ReasoningPipeline
 from local_office_ai.reporting import (
     OutputFormat,
     ReportGenerator,
@@ -170,6 +176,43 @@ class ExcelIntelligenceWorkflow:
                         "تحلیل هوش مصنوعی جزئی بود؛ بخشی از درخواست‌های مدل ناموفق یا ناقص ثبت شد."
                     )
             self._check_abort()
+
+            # Every claim gets an evidence ID before the report writer runs.
+            # Model text enters only as interpretation; Python figures stay
+            # authoritative and unapproved numbers are rejected.
+            evidence_builder = EvidenceBuilder()
+            evidence = evidence_builder.from_analysis(analysis)
+            if ai.response is not None:
+                allowed = allowed_numbers(analysis)
+                evidence_builder.add_narrative(
+                    ai.response,
+                    request_id=str(
+                        next(
+                            (
+                                item.get("request_id") or item.get("conversation_id")
+                                for item in ai.telemetry
+                                if isinstance(item, dict)
+                                and (item.get("request_id") or item.get("conversation_id"))
+                            ),
+                            "",
+                        )
+                    ),
+                    allowed_numbers=allowed,
+                    related_claim_ids=[
+                        item.claim_id
+                        for item in evidence.claims
+                        if item.claim_type in {"observed_fact", "calculated_fact"}
+                    ][:12],
+                )
+            analysis.evidence = evidence_builder.finalize()
+            analysis.reasoning = ReasoningPipeline(self.settings).build(
+                analysis=analysis,
+                evidence=analysis.evidence,
+                ai_outcome=ai,
+                request=options.request or options.question or "",
+            )
+            if analysis.reasoning.causal_request:
+                analysis.warnings.append(analysis.reasoning.causal_answer)
 
             output_path = options.output_path or self.settings.output_path_for(source)
             output_path = Path(output_path).resolve()
@@ -442,6 +485,21 @@ class ExcelIntelligenceWorkflow:
         analysis.extraction_report = build_excel_report(
             analysis, source_hash=bundle.sha256
         )
+        # Domain views over the same extraction evidence.  The single-file path
+        # uses them exactly like the folder path: row indicators are compared
+        # across period columns and accidents are kept distinct from casualties.
+        analysis.indicator_periods = build_indicator_periods(
+            analysis, source=Path(bundle.path).name
+        )
+        analysis.accident_semantics = build_accident_semantics(
+            analysis, source=Path(bundle.path).name
+        )
+        # The administrative domain is chosen from the same evidence, before any
+        # narrative is requested.  A generic or accident workbook never inherits
+        # the optional loan vocabulary.
+        analysis.domain = detect_domain(analysis)
+        if analysis.domain.notes:
+            analysis.warnings.extend(analysis.domain.notes)
         # Repeated content, copied summaries, formula-derived sheets and
         # overlapping categories are recorded before any cross-source total.
         analysis.duplicate_control = DuplicateControlAnalyzer(self.settings).analyze(analysis)

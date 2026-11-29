@@ -71,6 +71,10 @@ class DataRole(str, Enum):
 
     IDENTIFIER = "identifier"
     TEMPORAL_KEY = "temporal_key"
+    # A measure whose header is itself a reporting period (``1404``,
+    # ``تعداد 1404``).  It is a real count for that period, but it must never
+    # be pooled into a generic cross-year mean with another period column.
+    PERIOD_MEASURE = "period_measure"
     NUMERIC_MEASURE = "numeric_measure"
     CATEGORICAL = "categorical"
     GROUP = "group"
@@ -568,6 +572,15 @@ class AnalysisResult:
     # Phase-03 extraction report: per-cell provenance records, coverage,
     # duplicate rows, and every incomplete/error finding.
     extraction_report: Any = None
+    # Row-oriented indicator comparisons across period columns and the
+    # accident/casualty separation.  Both are domain views over the computed
+    # extraction model; they never recalculate or rename a value.
+    indicator_periods: Any = None
+    accident_semantics: Any = None
+    # Evidence-based administrative domain detection (accident, violation,
+    # finance, personnel, performance, administrative, statistical).  The
+    # optional loan module is selected only when its own evidence exists.
+    domain: Any = None
     # Explicit semantic roles per extracted field and recorded data-quality
     # findings.  Both are produced before statistical conclusions are drawn.
     semantics: Any = None
@@ -594,6 +607,13 @@ class AnalysisResult:
     # report writer runs so the writer can carry the evidence.
     provenance: Any = None
     quality_gate: Any = None
+    # Phase-04 evidence package and reasoning envelope: one claim ID per
+    # statement, fact/inference separation, model request IDs and limitations.
+    evidence: Any = None
+    reasoning: Any = None
+    # Cross-source report attached to the primary file of a folder/multi-source
+    # run so the model and the report see the same evidence.
+    multi_source: Any = None
 
     def calculation(self, name: str) -> Calculation | None:
         for item in self.calculations:
@@ -638,6 +658,21 @@ class AnalysisResult:
                 self.extraction_report.to_dict()
                 if hasattr(self.extraction_report, "to_dict")
                 else self.extraction_report
+            ),
+            "indicator_periods": (
+                self.indicator_periods.to_dict()
+                if hasattr(self.indicator_periods, "to_dict")
+                else self.indicator_periods
+            ),
+            "accident_semantics": (
+                self.accident_semantics.to_dict()
+                if hasattr(self.accident_semantics, "to_dict")
+                else self.accident_semantics
+            ),
+            "domain": (
+                self.domain.to_dict()
+                if hasattr(self.domain, "to_dict")
+                else self.domain
             ),
             "semantics": (
                 self.semantics.to_dict()
@@ -690,6 +725,21 @@ class AnalysisResult:
                 self.quality_gate.to_dict()
                 if hasattr(self.quality_gate, "to_dict")
                 else self.quality_gate
+            ),
+            "evidence": (
+                self.evidence.to_dict()
+                if hasattr(self.evidence, "to_dict")
+                else self.evidence
+            ),
+            "reasoning": (
+                self.reasoning.to_dict()
+                if hasattr(self.reasoning, "to_dict")
+                else self.reasoning
+            ),
+            "multi_source": (
+                self.multi_source.to_dict()
+                if hasattr(self.multi_source, "to_dict")
+                else self.multi_source
             ),
         }
 

@@ -194,6 +194,12 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         "provenance": lambda self, wb, context: self._provenance_sheet(
             wb, context.analysis
         ),
+        "evidence": lambda self, wb, context: self._evidence_sheet(
+            wb, context.analysis
+        ),
+        "reasoning": lambda self, wb, context: self._reasoning_sheet(
+            wb, context.analysis
+        ),
     }
 
     def _plan(self, context: ReportContext, profile: str) -> list[str]:
@@ -258,6 +264,10 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             audit_tail.append("quality_gate")
         if getattr(analysis, "provenance", None) is not None:
             audit_tail.append("provenance")
+        if getattr(analysis, "evidence", None) is not None:
+            audit_tail.append("evidence")
+        if getattr(analysis, "reasoning", None) is not None:
+            audit_tail.append("reasoning")
         audit_tail.extend(
             [
                 "normalized",
@@ -1962,5 +1972,166 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             "H": 22, "I": 24, "J": 18, "K": 12, "L": 26, "M": 34, "N": 48, "O": 14,
         }
         self._widths(ws, widths)
+        self._print_setup(ws)
+
+    # ------------------------------------------------------------------ #
+    def _evidence_sheet(self, wb: Workbook, analysis: AnalysisResult) -> None:
+        """Audit-only evidence package: every claim with source IDs."""
+
+        evidence = getattr(analysis, "evidence", None)
+        ws = wb.create_sheet("بسته شواهد")
+        self._rtl(ws)
+        self._title(ws, "بسته شواهد — یک شناسه برای هر ادعا و پیوند به سلول منبع", 16)
+        status = getattr(evidence, "status", "") if evidence is not None else ""
+        self._value_cell(ws, 2, 1, "وضعیت اعتبار بسته")
+        self._value_cell(ws, 2, 2, status or "—")
+        headers = [
+            "شناسه ادعا",
+            "نوع ادعا",
+            "متن ادعا",
+            "اعتبار Python",
+            "اطمینان",
+            "شناسه منبع",
+            "فایل",
+            "برگه",
+            "محل",
+            "مقدار خام",
+            "مقدار محاسبه‌شده",
+            "روش",
+            "شناسه درخواست Qwen",
+            "محدودیت",
+            "توضیح اعتبار",
+        ]
+        self._header(ws, 4, headers)
+        row = 5
+        for claim in list(getattr(evidence, "claims", []) or []) if evidence is not None else []:
+            self._value_cell(ws, row, 1, claim.claim_id)
+            self._value_cell(ws, row, 2, getattr(claim, "type_label", claim.claim_type))
+            self._value_cell(ws, row, 3, claim.claim_text)
+            self._value_cell(ws, row, 4, claim.python_validation)
+            self._value_cell(ws, row, 5, claim.confidence)
+            self._value_cell(ws, row, 6, "، ".join(claim.source_ids) or "—")
+            self._value_cell(ws, row, 7, claim.source_file)
+            self._value_cell(ws, row, 8, claim.sheet)
+            self._value_cell(ws, row, 9, claim.location)
+            self._value_cell(
+                ws,
+                row,
+                10,
+                "؛ ".join(f"{key}={value}" for key, value in claim.raw_values.items()) or "—",
+            )
+            self._value_cell(
+                ws,
+                row,
+                11,
+                "؛ ".join(f"{key}={value}" for key, value in claim.calculated_values.items()) or "—",
+            )
+            self._value_cell(ws, row, 12, claim.method)
+            self._value_cell(ws, row, 13, claim.qwen_request_id or "—")
+            self._value_cell(ws, row, 14, "؛ ".join(claim.limitations) or "—")
+            self._value_cell(ws, row, 15, claim.validation_note)
+            if claim.python_validation == "FAIL":
+                self._fill(ws.cell(row, 4), RED)
+            elif claim.python_validation == "WARNING":
+                self._fill(ws.cell(row, 4), YELLOW)
+            row += 1
+        if row == 5:
+            ws.cell(5, 1, "هیچ ادعای شواهد‌محوری ثبت نشده است.")
+        else:
+            self._body(ws, 5, row - 1, 1, 15)
+            ws.auto_filter.ref = f"A4:O{row - 1}"
+            ws.freeze_panes = "A5"
+        self._widths(
+            ws,
+            {
+                "A": 12, "B": 22, "C": 52, "D": 14, "E": 10, "F": 30, "G": 22,
+                "H": 18, "I": 16, "J": 24, "K": 24, "L": 34, "M": 24, "N": 40, "O": 34,
+            },
+        )
+        self._print_setup(ws)
+
+    # ------------------------------------------------------------------ #
+    def _reasoning_sheet(self, wb: Workbook, analysis: AnalysisResult) -> None:
+        """Audit-only reasoning output with explicit fact/inference separation."""
+
+        reasoning = getattr(analysis, "reasoning", None)
+        ws = wb.create_sheet("استدلال و پیشنهادها")
+        self._rtl(ws)
+        self._title(ws, "استدلال — تفکیک واقعیت، تفسیر، فرضیه و پیشنهاد", 10)
+        counts = {}
+        if reasoning is not None:
+            counts = {
+                "واقعیت مشاهده‌شده": len(getattr(reasoning, "observed_facts", []) or []),
+                "واقعیت محاسبه‌شده": len(getattr(reasoning, "calculated_facts", []) or []),
+                "تفسیر پشتیبانی‌شده": len(getattr(reasoning, "supported_interpretations", []) or []),
+                "فرضیه": len(getattr(reasoning, "hypotheses", []) or []),
+                "نامشخص": len(getattr(reasoning, "unknowns", []) or []),
+                "پیشنهاد": len(getattr(reasoning, "recommendations", []) or []),
+            }
+        row = 3
+        self._header(ws, row, ["گروه", "تعداد"])
+        row += 1
+        for key, value in counts.items():
+            self._value_cell(ws, row, 1, key)
+            self._value_cell(ws, row, 2, value)
+            row += 1
+        self._body(ws, 4, row - 1, 1, 2)
+
+        row += 2
+        self._section(ws, row, "ادعاها بر اساس نوع", 10)
+        row += 1
+        self._header(ws, row, ["شناسه", "نوع", "متن", "اعتبار", "محدودیت"])
+        row += 1
+        statements = list(getattr(reasoning, "statements", []) or []) if reasoning is not None else []
+        for statement in statements[:200]:
+            self._value_cell(ws, row, 1, statement.statement_id)
+            self._value_cell(ws, row, 2, statement.type_label)
+            self._value_cell(ws, row, 3, statement.text)
+            self._value_cell(ws, row, 4, statement.validation)
+            self._value_cell(ws, row, 5, "؛ ".join(statement.limitations) or "—")
+            row += 1
+        if not statements:
+            ws.cell(row, 1, "هیچ ادعایی ثبت نشده است.")
+            row += 1
+
+        row += 2
+        self._section(ws, row, "پیشنهادهای مدیریتی", 10)
+        row += 1
+        self._header(
+            ws,
+            row,
+            ["شناسه", "مسئله", "شواهد", "نتیجه تحلیل", "اقدام", "واحد مسئول", "شاخص سنجش", "پشتوانه"],
+        )
+        row += 1
+        recommendations = list(getattr(reasoning, "recommendations", []) or []) if reasoning is not None else []
+        for item in recommendations:
+            self._value_cell(ws, row, 1, item.recommendation_id)
+            self._value_cell(ws, row, 2, item.problem)
+            self._value_cell(ws, row, 3, item.evidence)
+            self._value_cell(ws, row, 4, item.analysis)
+            self._value_cell(ws, row, 5, item.action)
+            self._value_cell(ws, row, 6, item.responsible_unit)
+            self._value_cell(ws, row, 7, item.success_metric)
+            self._value_cell(ws, row, 8, "دارد" if item.backed_by_data else "نیازمند داده")
+            row += 1
+        if not recommendations:
+            ws.cell(row, 1, "هیچ پیشنهاد مدیریتی ثبت نشده است.")
+            row += 1
+
+        row += 2
+        self._section(ws, row, "محدودیت‌های نتیجه‌گیری", 10)
+        row += 1
+        limitations = list(getattr(reasoning, "limitations", []) or []) if reasoning is not None else []
+        for item in limitations:
+            ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=10)
+            self._value_cell(ws, row, 2, "• " + item)
+            row += 1
+        self._widths(
+            ws,
+            {
+                "A": 14, "B": 26, "C": 48, "D": 34, "E": 42, "F": 28, "G": 34,
+                "H": 16, "I": 20, "J": 20,
+            },
+        )
         self._print_setup(ws)
 

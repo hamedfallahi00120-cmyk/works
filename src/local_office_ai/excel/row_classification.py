@@ -238,7 +238,7 @@ def _measure_columns(table: TableCandidate) -> list[ColumnProfile]:
     return [
         column
         for column in table.columns
-        if column.statistical_role in {DataRole.NUMERIC_MEASURE, DataRole.CALCULATED}
+        if column.statistical_role in {DataRole.NUMERIC_MEASURE, DataRole.PERIOD_MEASURE, DataRole.CALCULATED}
         or (
             column.statistical_role is DataRole.UNKNOWN
             and column.data_type is ValueKind.NUMBER

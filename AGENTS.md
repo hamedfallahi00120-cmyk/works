@@ -667,6 +667,59 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 - Real accident/workbook acceptance is owner-side. See
   `docs/PHASE_03_DOCUMENT_INGESTION.md` for the exact scope, limits and commands.
 
+### Phase 04 multi-source intelligence and domain reasoning
+
+- `excel/domain_profiles.py` — evidence-scored domain detection over filename,
+  sheet names, titles, headers, block titles, row labels and document text.
+  `DOMAIN_ACCIDENT`, `DOMAIN_VIOLATION`, `DOMAIN_FINANCE`, optional
+  `DOMAIN_LOAN`, HR, performance, administrative and statistical profiles.
+  Loan wording is allowed only with its own evidence and no stronger
+  accident/violation evidence (AI-04).
+- `excel/indicator_periods.py` — row indicators compared across annual,
+  quarterly, half-year, seasonal, monthly and daily columns. Missing values stay
+  `None`; a zero baseline yields `percent=None`.
+- `excel/multi_source_engine.py` — `SourceProfile`, `SourceRole`
+  (primary/secondary/pattern/supporting/unknown), `FieldMatch`,
+  `CrossSourceComparison`, `SourceConflict`, `CoverageGap`,
+  `GeographicDifference`, `DuplicateEvidence` and `MultiSourceReport`. It reads
+  existing analyzers only and never recalculates. `analyze_multi_source`
+  accepts analyzed workbooks plus `documents` read by `ingestion.reader`. A Word
+  pattern without numeric tables is `pattern_only` and never a data source.
+- `quality/evidence.py` — `EvidenceSource`, `EvidenceClaim`, `EvidencePackage`
+  and `EvidenceBuilder`. Claims are `observed_fact`, `calculated_fact`,
+  `supported_interpretation`, `hypothesis`, `recommendation` and `unknown`,
+  each with source IDs/locations, raw and calculated values, method, Qwen
+  request ID, Python validation, confidence and limitations. A model number
+  outside the approved set becomes `unknown`/`FAIL`; it is never accepted.
+- `reasoning/pipeline.py` — build facts, supported interpretations, hypotheses,
+  unknowns, at least ten recommendations (problem, evidence, analysis, action,
+  responsible unit, success metric), limitations, causal-request refusal and
+  Qwen role accounting (`requested`, `performed`, `used`, `request_id`).
+- `app/workflow.py` attaches indicator periods, accident semantics, domain,
+  evidence and reasoning to every single-file result. `app/folder_workflow.py`
+  builds `multi_source`, evidence and reasoning after all files; selected
+  Word/PDF/PPTX sources are read through `DocumentReader` as supporting/pattern
+  documents and counted as read, not failed.
+- `ai/context_builder.py` passes indicator, accident, multi-source, evidence and
+  reasoning facts and add their values to `allowed_numbers`. The analyzer keeps
+  `trim_reasons` across a second prompt fit, so a genuine HTTP 400 shrink stays
+  visible.
+- Excel audit profile writes «بسته شواهد» and «استدلال و پیشنهادها»; folder
+  XLSX writes «هوشمندی چندمنبعی»; folder DOCX content includes source roles,
+  conflicts, gaps, fact/inference counts, recommendations and limitations.
+- `tests/test_phase04_multi_source.py` (12 tests) uses real openpyxl workbooks
+  and real DOCX packages. It covers evidence IDs/source resolution, annual
+  comparison, zero baseline, causal refusal, unapproved model numbers, Word
+  pattern separation, different units, duplicate groups, folder AI off/on and
+  third-document delivery. The sandbox has no Ollama model, so the `use_ai=True`
+  case asserts the analyzer call contract with a real `AIOutcome`; the owner
+  must verify real Qwen narrative on Windows.
+- Known limits: the owner's real files are not in the repository; matching is
+  pairwise; an unknown synonym is ambiguous rather than guessed; extracted
+  document tables are supporting evidence and still need the aggregation
+  checks of `duplicate_control` / `statistical_reconciliation`.
+
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
@@ -686,8 +739,9 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    (**Output Format Routing and Word Template Architecture**), Prompt 04B
    (**DOCX Report Writer and Persian RTL Rendering**), Prompt 05A
    (**Quality Gate Architecture and Data Provenance**) and Prompt 05B
-   (**End-to-End Acceptance Testing and False-Success Prevention**) and Phase 03
-   (**Document Ingestion and Structured Extraction**) are implemented. Do not repeat
+   (**End-to-End Acceptance Testing and False-Success Prevention**), Phase 03
+   (**Document Ingestion and Structured Extraction**) and Phase 04
+   (**Multi-Source Intelligence and Domain Reasoning**) are implemented. Do not repeat
    them or substitute audit Phase 1a for them. The release-stabilization stage added
    documentation corrections, deployment hardening and the release package; it did not
    re-implement anything. The next engineering action starts only after the owner

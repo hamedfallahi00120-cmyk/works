@@ -83,6 +83,7 @@ SEMANTIC_ROLE_FA = {
 DATA_ROLE_TO_SEMANTIC = {
     DataRole.IDENTIFIER: SemanticRole.IDENTIFIER,
     DataRole.TEMPORAL_KEY: SemanticRole.TEMPORAL_KEY,
+    DataRole.PERIOD_MEASURE: SemanticRole.MEASURE,
     DataRole.NUMERIC_MEASURE: SemanticRole.MEASURE,
     DataRole.CATEGORICAL: SemanticRole.CATEGORY,
     DataRole.GROUP: SemanticRole.GROUP,

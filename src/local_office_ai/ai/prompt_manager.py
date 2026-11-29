@@ -14,7 +14,9 @@ SYSTEM_PROMPT = """تو یک تحلیل‌گر ارشد داده‌های ادا
 4) داده گمشده و داده پرت حذف نشده‌اند؛ اگر به آن‌ها اشاره می‌کنی، همان وضعیت ثبت‌شده را بگو.
 5) مغایرت را فقط وقتی اعلام کن که در بخش audits یا reconciliation وضعیت mismatch/probable/outside ثبت شده باشد.
 6) اگر داده‌ای برای یک نتیجه‌گیری وجود ندارد، آن را در missing_data بنویس و حدس نزن.
-7) بخش وام/تعهد فقط یک ماژول اختیاری است و باید در صورت وجود داده، نه به‌عنوان هسته اصلی تحلیل، تفسیر شود.
+7) بخش وام/تعهد فقط یک ماژول اختیاری است. اگر در بخش domain مقدار loan_allowed برابر false بود یا شواهد وام در بسته نبود، هیچ واژه یا تحلیل وام/مؤسسه/قسط تولید نکن.
+8) دامنه سند را از بخش domain بخوان و تحلیل را با همان دامنه انجام بده؛ واژگان دامنه‌های دیگر (خصوصاً وام) را به سند تحمیل نکن.
+9) واقعیت مشاهده‌شده، واقعیت محاسبه‌شده، تفسیر پشتیبانی‌شده و فرضیه را از هم جدا بنویس؛ در نبود شواهد، محدودیت نتیجه‌گیری را صریح اعلام کن.
 پاسخ را فقط به صورت JSON معتبر و با این ساختار بده:
 {"summary": "متن فارسی", "findings": ["..."], "missing_data": ["..."], "recommendations": ["..."], "risk_level": "low|medium|high"}
 همه متن‌ها فارسی و کوتاه و قابل ارائه به مدیر باشند."""
@@ -83,6 +85,14 @@ def build_messages(
         user_parts.append("بخش درخواست: " + chunk_label)
     if extra_rules:
         user_parts.append("قواعد تکمیلی: " + " | ".join(extra_rules))
+    domain = facts.get("domain") or {}
+    if domain:
+        user_parts.append(
+            "دامنه: "
+            + str(domain.get("label") or "")
+            + " | "
+            + str(domain.get("prompt_hint") or "")
+        )
     if question:
         user_parts.append("پرسش کاربر: " + question)
     user_parts.append("بسته داده (JSON):")
@@ -350,6 +360,82 @@ def _offline_neutral_summary(facts: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _offline_domain_summary(facts: dict[str, Any], domain: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic accident/violation narrative with no loan vocabulary (AI-04)."""
+
+    def number(value: Any) -> str:
+        try:
+            return f"{Decimal(str(value)):,.2f}".rstrip("0").rstrip(".")
+        except (TypeError, ValueError, ArithmeticError):
+            return str(value)
+
+    label = str(domain.get("label") or "دامنه تخصصی")
+    indicators = facts.get("indicator_periods") or {}
+    accident = facts.get("accident_semantics") or {}
+    table = facts.get("primary_table") or {}
+    periods = list(indicators.get("periods") or [])
+    comparisons = list(indicators.get("comparisons") or [])
+    summary: list[str] = [
+        f"دامنه غالب سند «{label}» است؛ تحلیل بر همین شواهد انجام شد."
+    ]
+    if table:
+        summary.append(
+            f"جدول اصلی در برگه «{table.get('sheet')}» با {table.get('row_count', 0)} ردیف بررسی شد."
+        )
+    if periods:
+        summary.append("دوره‌های گزارش: " + "، ".join(periods) + ".")
+    observed = [item for item in comparisons if item.get("status") == "compared"]
+    if observed:
+        summary.append(
+            f"{len(observed)} مقایسه شاخص بین دوره‌ها با اختلاف و درصد محاسبه‌شده در Python ثبت شد."
+        )
+    if accident:
+        missing = list(accident.get("missing") or [])
+        if missing:
+            summary.append("شاخص‌های ثبت‌نشده: " + "، ".join(missing) + ".")
+
+    findings: list[str] = []
+    for item in observed[:6]:
+        direction = item.get("direction") or ""
+        percent = item.get("percent")
+        findings.append(
+            f"«{item.get('indicator')}» از {item.get('period_previous')} به {item.get('period_current')} "
+            f"{direction}"
+            + (f" {number(percent)} درصد" if percent not in (None, "") else "")
+            + "."
+        )
+    for item in (accident.get("findings") or [])[:4]:
+        message = str(item.get("message") or "").strip()
+        if message and message not in findings:
+            findings.append(message)
+
+    missing_data = []
+    for name in ("missing",):
+        for item in (accident.get(name) or [])[:6]:
+            missing_data.append(f"شاخص ثبت‌نشده: {item}")
+    for block in (indicators.get("blocked_blocks") or [])[:4]:
+        reason = block.get("reason") if isinstance(block, dict) else str(block)
+        if reason:
+            missing_data.append(f"بلوک بدون برچسب شاخص: {reason}")
+    for item in facts.get("data_gaps", [])[:4]:
+        if item not in missing_data:
+            missing_data.append(str(item))
+
+    recommendations = [
+        "اختلاف شاخص‌ها فقط در دوره‌های مشترک و کامل تفسیر شود؛ ماه/دوره ناقص جمع نشود.",
+        "تصادف، تصادف فوتی، افراد فوت‌شده، تصادف جرحی و افراد مجروح جدا گزارش شوند.",
+        "هر رابطه بین دو شاخص به‌عنوان فرضیه قابل بررسی ثبت شود، نه علت‌ومعلول.",
+    ]
+    return {
+        "summary": " ".join(summary),
+        "findings": findings[:10],
+        "missing_data": missing_data[:8],
+        "recommendations": recommendations,
+        "risk_level": "medium" if missing_data else "low",
+        "mode": "offline",
+    }
+
+
 def offline_summary(facts: dict[str, Any]) -> dict[str, Any]:
     """Deterministic Persian summary used when no model is available.
 
@@ -368,6 +454,11 @@ def offline_summary(facts: dict[str, Any]) -> dict[str, Any]:
 
     calculations = facts.get("verified_calculations_from_python", {})
     dataset = facts.get("dataset_profile")
+    domain = facts.get("domain") or {}
+    domain_key = str(domain.get("key") or "")
+    loan_allowed = bool(domain.get("loan_allowed", not domain))
+    if domain_key in {"accident", "violation"}:
+        return _offline_domain_summary(facts, domain)
     loan_keys = {
         "loan_count",
         "principal_sum",
@@ -383,13 +474,16 @@ def offline_summary(facts: dict[str, Any]) -> dict[str, Any]:
         except (TypeError, ValueError, ArithmeticError):
             return bool(value)
 
-    has_loan_figures = bool(facts.get("loan_institutions")) or any(
-        _nonzero(
-            calculations.get(key, {}).get("value")
-            if isinstance(calculations.get(key), dict)
-            else calculations.get(key)
+    has_loan_figures = loan_allowed and (
+        bool(facts.get("loan_institutions"))
+        or any(
+            _nonzero(
+                calculations.get(key, {}).get("value")
+                if isinstance(calculations.get(key), dict)
+                else calculations.get(key)
+            )
+            for key in loan_keys
         )
-        for key in loan_keys
     )
     if dataset and not has_loan_figures:
         return _offline_generic_summary(facts, dataset)

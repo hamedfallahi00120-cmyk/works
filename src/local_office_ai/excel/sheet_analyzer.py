@@ -1197,6 +1197,19 @@ class SheetAnalyzer:
                 profile.notes.append(
                     "کلید زمانی (سال/ماه/روز) بر پایه عنوان و محتوا؛ در میانگین، واریانس و همبستگی وارد نمی‌شود."
                 )
+            elif (
+                profile.data_type is ValueKind.NUMBER
+                and not profile.parent_header
+                and self._is_period_header(profile.header)
+            ):
+                # The header is a reporting period, not a generic indicator.
+                # Keep it as a period-scoped measure so row-indicator comparison
+                # still sees it, but exclude it from pooled cross-year means.
+                profile.statistical_role = DataRole.PERIOD_MEASURE
+                profile.notes.append(
+                    "عنوان ستون یک دوره گزارش است؛ مقدار برای همان دوره معتبر است و "
+                    "در میانگین/واریانس عمومی با ستون سال دیگر ادغام نمی‌شود."
+                )
             elif id_evidence:
                 profile.statistical_role = DataRole.IDENTIFIER
                 profile.notes.extend(id_evidence)
@@ -1250,6 +1263,16 @@ class SheetAnalyzer:
                 except (TypeError, ValueError):
                     continue
         return values
+
+    @staticmethod
+    def _is_period_header(header: str) -> bool:
+        """True when the header itself names one reporting period."""
+
+        text = normalize_text(normalize_digits(header or "")).strip()
+        if not text:
+            return False
+        period = parse_period(text)
+        return bool(period is not None and period.year is not None)
 
     @staticmethod
     def _temporal_key_kind(header: str, values: list[float]) -> str | None:

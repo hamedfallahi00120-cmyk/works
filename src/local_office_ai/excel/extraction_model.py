@@ -96,7 +96,7 @@ def _role_confidence(profile: ColumnProfile) -> float:
     role = profile.statistical_role
     if role in {DataRole.IDENTIFIER, DataRole.TEMPORAL_KEY}:
         return max(0.8, profile.confidence)
-    if role is DataRole.NUMERIC_MEASURE:
+    if role in {DataRole.NUMERIC_MEASURE, DataRole.PERIOD_MEASURE}:
         return max(profile.numeric_ratio, profile.confidence)
     if role in {DataRole.CATEGORICAL, DataRole.GROUP}:
         return max(profile.text_ratio, profile.confidence)
