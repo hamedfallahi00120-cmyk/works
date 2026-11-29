@@ -8,36 +8,41 @@ enough, and a build or unit-test pass is not product acceptance.
 The implementation is on `phase-06-quality-gates-acceptance` and is not merged to
 `main`.  Owner acceptance is required before Phase 07.
 
-## 1. One gate, fifteen stages
+## 1. One gate, seventeen stages
 
 `src/local_office_ai/quality/models.py` defines `GateStage` in fixed order:
 
 | # | Stage | Pre-production | Final |
 | :- | :--- | :---: | :---: |
 | 1 | `SOURCE_AVAILABILITY` | yes | yes |
-| 2 | `FILE_READABILITY` | yes | yes |
-| 3 | `EXTRACTION_COMPLETENESS` | yes | yes |
-| 4 | `BLOCK_DETECTION` | yes | yes |
-| 5 | `PERIOD_IDENTIFICATION` | yes | yes |
-| 6 | `SEMANTIC_CLASSIFICATION` | yes | yes |
-| 7 | `DATA_QUALITY` | yes | yes |
-| 8 | `STATISTICAL_VALIDITY` | yes | yes |
-| 9 | `DUPLICATE_DETECTION` | yes | yes |
-| 10 | `CROSS_SOURCE_RECONCILIATION` | yes | yes |
-| 11 | `PROVENANCE_COMPLETENESS` | yes | yes |
-| 12 | `AI_PARTICIPATION` | after AI runs | yes |
-| 13 | `REQUEST_FULFILLMENT` | yes | yes |
-| 14 | `OUTPUT_FORMAT` | **no** | after the writer |
-| 15 | `DOCUMENT_INTEGRITY` | **no** | after the writer |
+| 2 | `SOURCE_INTEGRITY` | yes | yes |
+| 3 | `FILE_READABILITY` | yes | yes |
+| 4 | `EXTRACTION_COMPLETENESS` | yes | yes |
+| 5 | `BLOCK_DETECTION` | yes | yes |
+| 6 | `PERIOD_IDENTIFICATION` | yes | yes |
+| 7 | `SEMANTIC_CLASSIFICATION` | yes | yes |
+| 8 | `DATA_QUALITY` | yes | yes |
+| 9 | `STATISTICAL_VALIDITY` | yes | yes |
+| 10 | `DUPLICATE_DETECTION` | yes | yes |
+| 11 | `CROSS_SOURCE_RECONCILIATION` | yes | yes |
+| 12 | `PROVENANCE_COMPLETENESS` | yes | yes |
+| 13 | `AI_PARTICIPATION` | after AI runs | yes |
+| 14 | `REQUEST_FULFILLMENT` | yes | yes |
+| 15 | `OUTPUT_FORMAT` | **no** | after the writer |
+| 16 | `DOCUMENT_INTEGRITY` | **no** | after the writer |
+| 17 | `REPORT_COMPLETENESS` | **no** | after the writer |
 
 `QualityGateReport` keeps `pre_production` as a nested report, so the final gate
 can be traced back to the exact pre-production verdict.  `missing_stages` lists
-stages that were not evaluated.  `OUTPUT_FORMAT` and `DOCUMENT_INTEGRITY` are
-never evaluated before a real writer has produced a real file.
+stages that were not evaluated.  `OUTPUT_FORMAT`, `DOCUMENT_INTEGRITY` and
+`REPORT_COMPLETENESS` are never evaluated before a real writer has produced a
+real file.
 
 A blocking failure in a critical stage (source availability, readability,
 extraction, semantic classification, provenance, output format, document
-integrity) or an explicitly blocking finding sets `blocked=True`.  The
+integrity) or an explicitly blocking finding sets `blocked=True`.
+`SOURCE_INTEGRITY` compares the recorded SHA-256 with the current file; a changed
+source is a `FAIL` and a `FAILED` delivery, not a blocked gate.  The
 pre-production gate is checked before the writer: a blocked run returns
 `BLOCKED`, writes no report and never calls the generator.
 
@@ -139,15 +144,15 @@ and CLI exit code never call it an accepted final report.
 
 ```bash
 python -m pytest tests/test_phase06_quality_gates.py -o addopts="" -q
--> 15 passed in 2.59s (exit 0)
+-> 19 passed in 5.56s (exit 0)
 
 python -m pytest tests/test_phase06_quality_gates.py tests/test_quality_gate.py \
   tests/test_end_to_end_acceptance.py tests/test_cli.py \
   -o addopts="" -q -m "not requires_sample and not requires_ollama"
--> 54 passed, 3 deselected in 20.16s (exit 0)
+-> 58 passed, 3 deselected in 23.07s (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample and not requires_ollama"
--> 527 passed, 2 skipped, 37 deselected in 135.73s (exit 0)
+-> 531 passed, 2 skipped, 37 deselected in 142.16s (exit 0)
 
 python scripts/build_release.py --test-evidence ...
 -> archive: dist/Local-Office-AI_Integrated_Release_71eeca5.zip
@@ -170,7 +175,7 @@ installed environment and not real-file acceptance.
 
 The full public gate is green.  The suites directly affected by Phase 06 are:
 
-- `tests/test_phase06_quality_gates.py` — new, 15 tests;
+- `tests/test_phase06_quality_gates.py` — new, 19 tests (adds source-hash integrity, report completeness, explicit offline AI status in folder XLSX/DOCX and a three-source Word + analytical Excel run);
 - `tests/test_quality_gate.py` — 9 tests;
 - `tests/test_end_to_end_acceptance.py` — 24 tests;
 - `tests/test_cli.py` — 9 tests;
@@ -206,11 +211,14 @@ the Windows target where the real workbook exists.
 The real three-file scenario (five-month accident statistics, five-month
 violation statistics, old Word report) cannot be run here: the owner's files are
 not in the repository.  The synthetic equivalent is exercised by
-`tests/test_end_to_end_acceptance.py::test_acceptance_two_excel_sources_and_word_reference`
-and the folder Word tests in `tests/test_phase05_reporting.py`: two real
-openpyxl workbooks plus a real DOCX reference produce a new DOCX, per-source
-comparisons, grounded numbers and a valid acceptance audit.  This is pipeline
-evidence, not acceptance of the owner's data.
+`tests/test_phase06_quality_gates.py::test_three_source_folder_produces_word_and_analytical_excel`
+and by `tests/test_end_to_end_acceptance.py::test_acceptance_two_excel_sources_and_word_reference`:
+two real openpyxl workbooks plus a real DOCX reference produce a new DOCX, a
+folder analytical XLSX, per-source comparisons, a completed AI stage (fake model
+contract), grounded numbers, provenance and a final gate.  The model server is
+not available in this sandbox, so the test asserts the real `AIAnalyzer` call
+contract; real Qwen narrative remains owner-side.  This is pipeline evidence,
+not acceptance of the owner's data.
 
 ### AI participation report
 

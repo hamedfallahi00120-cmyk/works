@@ -64,6 +64,38 @@ def _name(item: Any) -> str:
     return str(getattr(item, "name", "") or getattr(item, "path", "") or "—")
 
 
+def _ai_status(result: Any) -> str:
+    ai = getattr(result, "ai", {}) or {}
+    label = ai.get("status_label") or ai.get("status")
+    if label:
+        return str(label)
+    gate = getattr(result, "quality_gate", None)
+    for stage in getattr(gate, "stages", []) or []:
+        if getattr(getattr(stage, "stage", None), "value", "") == "ai_participation":
+            evidence = getattr(stage, "evidence", {}) or {}
+            resolved = str(evidence.get("ai_status") or "")
+            if resolved in {"AI_NOT_REQUESTED", "AI_OFFLINE_ONLY"}:
+                return "درخواست نشد — خروجی قاعده‌محور و آفلاین"
+            return str(
+                evidence.get("ai_status_label")
+                or evidence.get("ai_status")
+                or getattr(stage, "summary", "—")
+            )
+    if not getattr(result, "ai_requested", False):
+        return "درخواست نشد — خروجی قاعده‌محور و آفلاین"
+    return "در دسترس نبود"
+
+
+def _ai_mode(result: Any) -> str:
+    ai = getattr(result, "ai", {}) or {}
+    mode = str(ai.get("mode") or "")
+    if mode == "model":
+        return "مدل محلی Qwen"
+    if getattr(result, "ai_requested", False):
+        return "آفلاین / قاعده‌محور (مدل پاسخ نداد)"
+    return "قاعده‌محور Python (مدل درخواست نشد)"
+
+
 def _sheet_names(analysis: Any) -> list[str]:
     meta = getattr(analysis, "meta", None)
     sheets = list(getattr(meta, "sheets", []) or []) if meta is not None else []
@@ -298,6 +330,9 @@ def build_folder_content(
             "",
         ),
         "gate.status": (_status(getattr(gate, "status", None)), "وضعیت دروازه کیفیت", "quality_gate", ""),
+        "ai.status": (_ai_status(result), "وضعیت تحلیل هوش مصنوعی", "ai", ""),
+        "ai.mode": (_ai_mode(result), "حالت اجرای مدل", "ai", ""),
+        "ai.model": (str((getattr(result, "ai", {}) or {}).get("model") or "—"), "مدل تحلیل", "ai", ""),
     }
 
     sections: list[ReportSection] = []
@@ -307,6 +342,8 @@ def build_folder_content(
         ReportRow("فایل‌های ناموفق", _text(len(failed))),
         ReportRow("دوره‌های شناسایی‌شده", "، ".join(periods) or "در دسترس نبود"),
         ReportRow("درخواست کاربر", request or getattr(result, "request", "") or "—"),
+        ReportRow("وضعیت تحلیل هوش مصنوعی", _ai_status(result)),
+        ReportRow("حالت اجرای مدل", _ai_mode(result)),
         ReportRow("تاریخ گزارش", stamp_text),
     ]
     sections.append(ReportSection("شناسنامه گزارش", identity_rows))
@@ -828,6 +865,7 @@ def build_folder_content(
         f"{len(all_blocks)} بلوک داده استخراج شد و {len(periods)} دوره شناسایی شد.",
         f"{len(compared)} شاخص در دو دوره با مقدار هر دو دوره مقایسه شد.",
         f"{matching_counts.get('ambiguous', 0)} تطبیق مبهم و {duplicate_counts.get('blocked', 0)} تصمیم تجمیع مسدود ثبت شد.",
+        f"وضعیت تحلیل هوش مصنوعی: {_ai_status(result)}؛ حالت اجرای مدل: {_ai_mode(result)}.",
     ]
     if not periods:
         executive_summary.append("دوره گزارش‌دهی به‌طور کامل شناسایی نشد؛ نتیجه مقایسه دوره‌ای معتبر نیست.")

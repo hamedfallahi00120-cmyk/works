@@ -180,7 +180,7 @@ stage -> backup -> copy -> verify -> report, with rollback on failure and no del
   `[WIN-TARGET]`.
 - `docs/PHASE_05_PROFESSIONAL_REPORTING.md` — shared content model, Word/Excel
   renderers, native charts, font fallback and template rewrite.
-- `docs/PHASE_06_QUALITY_GATES.md` — fifteen-stage gate, delivery statuses, exit
+- `docs/PHASE_06_QUALITY_GATES.md` — seventeen-stage gate, delivery statuses, exit
   codes, request fulfillment, AI participation and owner acceptance.
 - `docs/RELEASE_STABILIZATION_AUDIT.md` — the integration audit of this release.
 - `MASTER_PROJECT_HANDOVER_PUBLIC.txt`, `PHASE0_BASELINE_AUDIT.md` — accepted baseline.

@@ -10,8 +10,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from openpyxl import Workbook
+from docx import Document
+from openpyxl import Workbook, load_workbook
 
+from local_office_ai.ai.analyzer import AIOutcome
+from local_office_ai.ai.response_validator import ValidatedResponse
 from local_office_ai.ai.telemetry import (
     AI_ANALYSIS_COMPLETED,
     AI_ANALYSIS_FAILED,
@@ -63,6 +66,18 @@ def _workbook(path: Path, *, two_years: bool = False) -> Path:
 
 def _analysis(settings, path: Path) -> AnalysisResult:
     return ExcelIntelligenceWorkflow(settings).analyze_only(path, request="گزارش مدیریتی")
+
+
+def _indicator_workbook(path: Path, rows: list[tuple[str, int, int]]) -> Path:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "آمار"
+    sheet.append(["گزارش شاخص‌ها"])
+    sheet.append(["شاخص", "تعداد 1403", "تعداد 1404"])
+    for indicator, old, current in rows:
+        sheet.append([indicator, old, current])
+    workbook.save(path)
+    return path
 
 
 # ---------------------------------------------------------------------- #
@@ -304,6 +319,11 @@ def test_final_gate_contains_all_stages_and_keeps_the_pre_gate(
     assert gate.run_status == result.status
     assert gate.stage(GateStage.OUTPUT_FORMAT).status is GateStatus.PASS
     assert gate.stage(GateStage.DOCUMENT_INTEGRITY).status is GateStatus.PASS
+    completeness = gate.stage(GateStage.REPORT_COMPLETENESS)
+    assert completeness is not None
+    assert completeness.status is GateStatus.PASS
+    assert completeness.evidence["content_validated"] is True
+    assert completeness.evidence["sheets"]
     assert gate.stage(GateStage.AI_PARTICIPATION).evidence["ai_status"] == AI_NOT_REQUESTED
 
 
@@ -357,8 +377,187 @@ def test_folder_final_gate_includes_output_and_document_integrity(
     assert output.is_file()
 
 
+def test_source_integrity_failure_is_traceable(settings, tmp_path: Path) -> None:
+    analysis = _analysis(settings, _workbook(tmp_path / "data.xlsx"))
+    gate = QualityGate().evaluate(
+        analysis,
+        source_path=analysis.meta.path,
+        request="گزارش مدیریتی",
+        source_integrity=False,
+    )
+    stage = gate.stage(GateStage.SOURCE_INTEGRITY)
+    assert stage is not None
+    assert stage.status is GateStatus.FAIL
+    assert stage.evidence["input_unchanged"] is False
+    assert stage.evidence["source_integrity"] == "FAIL"
+    assert gate.blocked is False
+    assert run_status_from_gate(gate, input_unchanged=False) is RunStatus.FAILED
+
+
+def test_folder_report_states_offline_ai_explicitly(
+    settings, tmp_path: Path
+) -> None:
+    source = _workbook(tmp_path / "data.xlsx")
+    result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[source],
+        output=tmp_path / "folder-report.xlsx",
+        use_ai=False,
+    )
+    assert result.input_unchanged is True
+    assert result.quality_gate.stage(GateStage.SOURCE_INTEGRITY).evidence[
+        "input_unchanged"
+    ] is True
+    workbook = load_workbook(result.output_path, read_only=True)
+    try:
+        sheet = workbook["خلاصه پوشه"]
+        rows = {
+            str(row[0].value or ""): str(row[1].value or "")
+            for row in sheet.iter_rows(min_row=1, max_col=2)
+        }
+    finally:
+        workbook.close()
+    assert "قاعده‌محور" in rows["وضعیت تحلیل هوش مصنوعی"]
+    assert "مدل درخواست نشد" in rows["حالت اجرای مدل"]
+
+
+def test_folder_docx_states_offline_ai_explicitly(
+    settings, tmp_path: Path
+) -> None:
+    source = _workbook(tmp_path / "data.xlsx")
+    output = tmp_path / "folder-report.docx"
+    result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[source],
+        output=output,
+        use_ai=False,
+    )
+    assert output.is_file()
+    document = Document(output)
+    text = "\n".join(
+        [paragraph.text for paragraph in document.paragraphs]
+        + [
+            cell.text
+            for table in document.tables
+            for row in table.rows
+            for cell in row.cells
+        ]
+    )
+    assert "وضعیت تحلیل هوش مصنوعی" in text
+    assert "قاعده‌محور" in text
+    assert result.quality_gate.stage(GateStage.AI_PARTICIPATION).status is GateStatus.PASS
+
+
 # ---------------------------------------------------------------------- #
-# CLI exit-code contract
+# End-to-end three-source acceptance
+# ---------------------------------------------------------------------- #
+def test_three_source_folder_produces_word_and_analytical_excel(
+    settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    accidents = _indicator_workbook(
+        tmp_path / "accidents.xlsx",
+        [("تصادفات", 120, 150), ("تلفات", 12, 15)],
+    )
+    violations = _indicator_workbook(
+        tmp_path / "violations.xlsx",
+        [("تخلفات", 80, 95), ("جرایم", 40, 55)],
+    )
+    old_report = tmp_path / "old-report.docx"
+    document = Document()
+    document.add_heading("الگوی گزارش قبلی", level=1)
+    document.add_paragraph("ساختار گزارش قبلی؛ آمار 1402 و 1401 تاریخی است.")
+    document.save(old_report)
+
+    calls: list[str] = []
+
+    def fake_analyze(self, analysis, **kwargs):
+        calls.append(str(kwargs.get("question") or ""))
+        return AIOutcome(
+            mode="model",
+            response=ValidatedResponse(
+                summary="شاخص‌های دو منبع با مقادیر Python مقایسه شد.",
+                findings=["مقایسه تصادفات و تخلفات در دو دوره ثبت شد."],
+                recommendations=["شاخص مشترک برای گزارش بعدی تصویب شود."],
+            ),
+            model="qwen-test",
+            status=AI_ANALYSIS_COMPLETED,
+            telemetry=[
+                {
+                    "request_id": "REQ-06",
+                    "used_in_output": True,
+                    "model": "qwen-test",
+                }
+            ],
+        )
+
+    monkeypatch.setattr(
+        "local_office_ai.app.folder_workflow.AIAnalyzer.analyze", fake_analyze
+    )
+    word_output = tmp_path / "out" / "multi-source.docx"
+    result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[accidents, violations, old_report],
+        request="تصادفات و تخلفات را در دو سال مقایسه کن",
+        use_ai=True,
+        output=word_output,
+    )
+    assert calls
+    assert word_output.is_file()
+    gate = result.quality_gate
+    assert gate is not None and gate.finalized is True
+    assert {stage.stage for stage in gate.stages} == set(GateStage)
+    assert gate.stage(GateStage.AI_PARTICIPATION).evidence["ai_status"] == AI_COMPLETED
+    assert gate.stage(GateStage.OUTPUT_FORMAT).status is GateStatus.PASS
+    assert gate.stage(GateStage.DOCUMENT_INTEGRITY).status is GateStatus.PASS
+    assert gate.stage(GateStage.REPORT_COMPLETENESS).status is GateStatus.PASS
+    assert gate.stage(GateStage.REQUEST_FULFILLMENT).status is GateStatus.PASS
+    assert gate.run_status == result.status
+    statuses = {item.name: item.status for item in result.files}
+    assert statuses["accidents.xlsx"] == "تحلیل شد"
+    assert statuses["violations.xlsx"] == "تحلیل شد"
+    assert statuses["old-report.docx"] == "خوانده شد"
+    assert result.multi_source is not None
+    assert result.multi_source.roles
+    assert gate.provenance is not None
+    assert result.evidence is not None and result.evidence.claims
+    text = "\n".join(
+        [paragraph.text for paragraph in Document(word_output).paragraphs]
+        + [
+            cell.text
+            for table in Document(word_output).tables
+            for row in table.rows
+            for cell in row.cells
+        ]
+    )
+    assert "accidents.xlsx" in text
+    assert "violations.xlsx" in text
+    assert "وضعیت تحلیل هوش مصنوعی" in text
+
+    analytical_output = tmp_path / "out" / "multi-source.xlsx"
+    excel_result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[accidents, violations, old_report],
+        request="تصادفات و تخلفات را در دو سال مقایسه کن",
+        use_ai=False,
+        output=analytical_output,
+        profile="analytical",
+    )
+    assert excel_result.quality_gate is not None
+    assert excel_result.quality_gate.finalized is True
+    assert excel_result.quality_gate.stage(
+        GateStage.OUTPUT_FORMAT
+    ).evidence["output_format"] == "xlsx"
+    workbook = load_workbook(analytical_output, read_only=True)
+    try:
+        assert {"مقایسه چندمنبعی", "اعتبارسنجی و هشدارها", "ثبت شواهد"} <= set(
+            workbook.sheetnames
+        )
+    finally:
+        workbook.close()
+
+
+# ---------------------------------------------------------------------- #
+# CLI contract
 # ---------------------------------------------------------------------- #
 def test_cli_clean_run_returns_zero(project_root, tmp_path: Path) -> None:
     source = _workbook(tmp_path / "clean.xlsx")

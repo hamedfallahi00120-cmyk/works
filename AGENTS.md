@@ -462,12 +462,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 
 ### Prompt 05A quality gate and data provenance
 
-- `quality/models.py` — one `PASS` / `WARNING` / `FAIL` model for all fifteen stages
+- `quality/models.py` — one `PASS` / `WARNING` / `FAIL` model for all thirteen stages
   introduced by 05A: source availability, file readability, extraction completeness,
   block detection, period identification, semantic classification, data quality,
   statistical validity, duplicate/overlap detection, cross-source reconciliation,
   provenance completeness, output-format correctness and final document integrity.
-  Phase 06 adds AI participation and request fulfillment for fifteen stages. `GateFinding`,
+  Phase 06 adds source integrity, AI participation, request fulfillment and report completeness for seventeen stages. `GateFinding`,
   `GateStageResult` and `QualityGateReport` carry status, checks, evidence, blocking
   failures and the provenance ledger. A warning never sets
   `QualityGateReport.is_complete_success`; a blocking `FAIL` sets `blocked=True` and
@@ -799,11 +799,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 
 ### Phase 06 quality gates, delivery status and acceptance
 
-- `quality/models.py` defines the fixed fifteen-stage `GateStage` order: source
-  availability, readability, extraction completeness, block detection, period
+- `quality/models.py` defines the fixed seventeen-stage `GateStage` order: source availability, source
+  integrity, readability, extraction completeness, block detection, period
   identification, semantic classification, data quality, statistical validity,
   duplicate detection, cross-source reconciliation, provenance completeness, AI
-  participation, request fulfillment, output format and document integrity.
+  participation, request fulfillment, output format, document integrity and report
+  completeness.
   `QualityGateReport` keeps the pre-production report inside the final report and
   exposes `missing_stages`; `OUTPUT_FORMAT` and `DOCUMENT_INTEGRITY` are only
   evaluated after a real writer produced a real file.
@@ -828,11 +829,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   `--require-ai` is an explicit requirement; `--acceptance` returns 0/3/4/5.
 - The desktop result, folder result, banner and composer hint show blocked and
   partially completed runs as invalid/partial, never as an ordinary warning.
-- `tests/test_phase06_quality_gates.py` (15 tests) covers the status vocabulary,
-  exit codes, blocked pre-gate stop (no output file), the final fifteen-stage
-  report, AI status mapping, required-AI failure, request comparison fulfillment
-  and non-fulfillment, document-set gating and the CLI `--require-ai` switch.
-- Verified in this sandbox: public gate `527 passed, 2 skipped, 37 deselected`;
+- `tests/test_phase06_quality_gates.py` (19 tests) covers the status vocabulary,
+  exit codes, blocked pre-gate stop (no output file), the final seventeen-stage
+  report, source-hash integrity, AI status mapping, required-AI failure, request
+  comparison fulfillment and non-fulfillment, document-set gating, explicit
+  offline AI status in folder XLSX/DOCX reports and the CLI `--require-ai` switch.
+- Verified in this sandbox: public gate `531 passed, 2 skipped, 37 deselected`;
   the 38 `requires_sample` tests are 35 errors, 1 failure and 2 skips because the
   private workbook is not shipped. Real Qwen and real owner files remain
   owner-side. See `docs/PHASE_06_QUALITY_GATES.md`.
@@ -905,7 +907,7 @@ from the CI gate with `-m "not requires_sample"`; they are not counted as succes
 - `src/local_office_ai/ai/` — Ollama client, context builder, prompts, response validator,
   analyzer (model + deterministic fallback), ComfyUI image studio.
 - `src/local_office_ai/quality/` — the central gate and evidence layer:
-  `models.py` (`PASS`/`WARNING`/`FAIL`, fifteen stages, gate report, provenance
+  `models.py` (`PASS`/`WARNING`/`FAIL`, seventeen stages, gate report, provenance
   records), `status.py` (delivery statuses and CLI exit codes),
   `provenance.py` (ledger built from existing values and cells),
   `gate.py` (`QualityGate.evaluate` / `evaluate_folder`, reusing the existing analyzers)

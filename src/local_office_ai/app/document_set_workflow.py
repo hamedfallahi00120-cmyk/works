@@ -93,6 +93,9 @@ class DocumentSetResult:
     extraction_reports: list[ExtractionReport] = field(default_factory=list)
     extraction_report_paths: dict[str, str] = field(default_factory=dict)
     quality_gate: Any = None
+    ai_requested: bool = False
+    ai_required: bool = False
+    input_unchanged: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -112,6 +115,9 @@ class DocumentSetResult:
             "statistics": list(self.statistics),
             "extraction_reports": [report.to_dict() for report in self.extraction_reports],
             "extraction_report_paths": dict(self.extraction_report_paths),
+            "ai_requested": self.ai_requested,
+            "ai_required": self.ai_required,
+            "input_unchanged": self.input_unchanged,
             "quality_gate": (
                 self.quality_gate.to_dict()
                 if hasattr(self.quality_gate, "to_dict")
@@ -191,8 +197,11 @@ class DocumentSetWorkflow:
 
         result = DocumentSetResult(folder=source_label, request=(request or "").strip())
         ai_required = bool(require_ai or request_requires_ai(request))
+        result.ai_requested = bool(use_ai)
+        result.ai_required = ai_required
         contexts: list[str] = []
         content_hashes: dict[str, str] = {}
+        source_hashes: dict[str, str] = {}
         excel_workflow = None
         start = time.perf_counter()
         for index, path in enumerate(unique, start=1):
@@ -202,6 +211,7 @@ class DocumentSetWorkflow:
             try:
                 self._validate_source(path)
                 digest = self._sha256(path)
+                source_hashes[str(path)] = digest
                 prior = content_hashes.get(digest)
                 if prior:
                     outcome.status = "تکراری - نادیده گرفته شد"
@@ -318,6 +328,15 @@ class DocumentSetWorkflow:
 
         # Pre-production gate: a blocked gate stops the run before any report is
         # written.  No valid report is delivered from blocked evidence.
+        input_unchanged = all(
+            self._unchanged(Path(path), digest)
+            for path, digest in source_hashes.items()
+        )
+        result.input_unchanged = input_unchanged
+        if not input_unchanged:
+            result.warnings.append(
+                "فایل منبع پس از شروع پردازش تغییر کرده است؛ گزارش نهایی معتبر نیست."
+            )
         pre_gate = QualityGate().evaluate_folder(
             result,
             ai_status=result.ai_status,
@@ -325,6 +344,7 @@ class DocumentSetWorkflow:
             ai_requested=use_ai,
             ai_required=ai_required,
             request=result.request,
+            source_integrity=input_unchanged,
         )
         result.quality_gate = pre_gate
         if pre_gate.blocked:
@@ -373,6 +393,7 @@ class DocumentSetWorkflow:
             ai_required=ai_required,
             request=result.request,
             pre_production=pre_gate,
+            source_integrity=input_unchanged,
         )
         failed_files = [
             item
@@ -381,7 +402,7 @@ class DocumentSetWorkflow:
         ]
         status = run_status_from_gate(
             quality_gate,
-            input_unchanged=True,
+            input_unchanged=input_unchanged,
             output_present=bool(result.output_path) and Path(result.output_path).is_file(),
             partial=bool(failed_files) or not successful,
         )
@@ -415,6 +436,13 @@ class DocumentSetWorkflow:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                 digest.update(chunk)
         return digest.hexdigest()
+
+    @classmethod
+    def _unchanged(cls, path: Path, digest: str) -> bool:
+        try:
+            return cls._sha256(path) == digest
+        except OSError:
+            return False
 
     @staticmethod
     def _document_summary(document: ExtractedDocument, profiles: list[dict[str, Any]]) -> str:

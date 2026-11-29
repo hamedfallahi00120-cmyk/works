@@ -963,7 +963,7 @@ in review.
 
 - `src/local_office_ai/quality/models.py` (new): one status model for every stage —
   `GateStatus.PASS`, `GateStatus.WARNING`, `GateStatus.FAIL`; `GateStage` with the
-  thirteen required stages at Phase 05A (fifteen after Phase 06); `GateFinding`; `GateStageResult`; and `QualityGateReport`.
+  thirteen required stages at Phase 05A (seventeen after Phase 06); `GateFinding`; `GateStageResult`; and `QualityGateReport`.
   A warning can never be reported as complete success (`is_complete_success == False`).
   A blocking `FAIL` sets `blocked=True` and `can_claim_valid_report=False`. The report
   exposes `missing_stages`, stage lookup, counts, Persian labels, serialization and the
@@ -978,13 +978,14 @@ in review.
   reconciliation/comparison/average results. Loan-domain defaults do not become figures
   of a non-loan workbook.
 - `src/local_office_ai/quality/gate.py` (new): `QualityGate.evaluate` evaluates source
-  availability, file readability, extraction completeness, block detection, period
-  identification, semantic classification, data quality, statistical validity, duplicate
-  and overlap detection, cross-source reconciliation, provenance completeness, output
-  format correctness and final document integrity. It reuses `DataQualityAnalyzer`,
+  availability, source integrity, file readability, extraction completeness, block
+  detection, period identification, semantic classification, data quality, statistical
+  validity, duplicate and overlap detection, cross-source reconciliation, provenance
+  completeness, AI participation, request fulfillment, output format correctness,
+  final document integrity and report completeness. It reuses `DataQualityAnalyzer`,
   `StatisticalReconciliation`, `DuplicateControlAnalyzer`, `AnalysisResult.extraction`,
   `AnalysisResult.semantics` and `ProvenanceLedger`; there is no second validator.
-  `QualityGate.evaluate_folder` applies the same stages to multi-file reports (thirteen at Phase 05A, fifteen after Phase 06) and
+  `QualityGate.evaluate_folder` applies the same stages to multi-file reports (thirteen at Phase 05A, seventeen after Phase 06) and
   merges the per-file provenance ledger.
 - `src/local_office_ai/core/models.py`: `AnalysisResult.provenance`,
   `AnalysisResult.quality_gate`, `RunResult.quality_gate`; all serialize into the processed
@@ -1267,15 +1268,15 @@ the owner can produce that evidence on the target without changing the installed
 
 ```bash
 python -m pytest tests/test_phase06_quality_gates.py -o addopts="" -q
--> 15 passed in 2.59s (exit 0)
+-> 19 passed in 5.56s (exit 0)
 
 python -m pytest tests/test_phase06_quality_gates.py tests/test_quality_gate.py \
   tests/test_end_to_end_acceptance.py tests/test_cli.py \
   -o addopts="" -q -m "not requires_sample and not requires_ollama"
--> 54 passed, 3 deselected in 20.16s (exit 0)
+-> 58 passed, 3 deselected in 23.07s (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample and not requires_ollama"
--> 527 passed, 2 skipped, 37 deselected in 135.73s (exit 0)
+-> 531 passed, 2 skipped, 37 deselected in 142.16s (exit 0)
 
 python scripts/build_release.py --test-evidence ...
 -> archive: dist/Local-Office-AI_Integrated_Release_71eeca5.zip

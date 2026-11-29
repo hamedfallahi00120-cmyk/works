@@ -313,6 +313,7 @@ class ExcelIntelligenceWorkflow:
             # The final gate adds output-format correctness and document
             # integrity to the evidence already evaluated before delivery.
             # ---------------------------------------------------------------- #
+            input_unchanged = bundle.verify_unchanged()
             quality_gate = QualityGate().evaluate(
                 analysis,
                 source_path=source,
@@ -324,6 +325,7 @@ class ExcelIntelligenceWorkflow:
                 ai_required=ai_required,
                 request=request_text,
                 pre_production=pre_gate,
+                source_integrity=input_unchanged,
             )
             analysis.quality_gate = quality_gate
             if quality_gate.blocked:
@@ -343,7 +345,6 @@ class ExcelIntelligenceWorkflow:
                     "دروازه کیفیت: تحلیل با هشدار تکمیل شد؛ موفقیت کامل گزارش نمی‌شود."
                 )
 
-            input_unchanged = bundle.verify_unchanged()
             if not input_unchanged:
                 errors.append("هشدار: فایل ورودی پس از پردازش تغییر کرده است!")
                 analysis.warnings.append(errors[-1])

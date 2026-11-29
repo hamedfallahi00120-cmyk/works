@@ -80,13 +80,14 @@ def worst_status(statuses: Iterable[GateStatus | str | None]) -> GateStatus:
 class GateStage(str, Enum):
     """Every stage the quality-gate contract evaluates.
 
-    The first eleven stages plus request fulfillment are evidence available
+    The first twelve stages plus request fulfillment are evidence available
     before the writer runs.  ``AI_PARTICIPATION`` is added once the model has
-    run.  ``OUTPUT_FORMAT`` and ``DOCUMENT_INTEGRITY`` are only evaluated after
-    a real writer produced a real file.
+    run.  ``OUTPUT_FORMAT``, ``DOCUMENT_INTEGRITY`` and ``REPORT_COMPLETENESS``
+    are only evaluated after a real writer produced a real file.
     """
 
     SOURCE_AVAILABILITY = "source_availability"
+    SOURCE_INTEGRITY = "source_integrity"
     FILE_READABILITY = "file_readability"
     EXTRACTION_COMPLETENESS = "extraction_completeness"
     BLOCK_DETECTION = "block_detection"
@@ -101,6 +102,7 @@ class GateStage(str, Enum):
     REQUEST_FULFILLMENT = "request_fulfillment"
     OUTPUT_FORMAT = "output_format"
     DOCUMENT_INTEGRITY = "document_integrity"
+    REPORT_COMPLETENESS = "report_completeness"
 
     @property
     def label_fa(self) -> str:
@@ -109,6 +111,7 @@ class GateStage(str, Enum):
 
 STAGE_LABELS_FA = {
     GateStage.SOURCE_AVAILABILITY: "دسترس‌پذیری منبع",
+    GateStage.SOURCE_INTEGRITY: "صحت و تغییرناپذیری منبع",
     GateStage.FILE_READABILITY: "خوانایی فایل",
     GateStage.EXTRACTION_COMPLETENESS: "کامل بودن استخراج",
     GateStage.BLOCK_DETECTION: "تشخیص بلوک داده",
@@ -123,6 +126,7 @@ STAGE_LABELS_FA = {
     GateStage.REQUEST_FULFILLMENT: "تکمیل درخواست کاربر",
     GateStage.OUTPUT_FORMAT: "درستی قالب خروجی",
     GateStage.DOCUMENT_INTEGRITY: "یکپارچگی سند نهایی",
+    GateStage.REPORT_COMPLETENESS: "کامل بودن گزارش",
 }
 
 STAGE_ORDER: tuple[GateStage, ...] = tuple(GateStage)
