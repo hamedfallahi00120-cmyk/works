@@ -72,6 +72,10 @@ class ColumnStats:
     range_days: int | None = None
     top_values: list[tuple[str, int]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    component_status: str = "additive"
+    additive: bool = True
+    excluded_component_rows: list[int] = field(default_factory=list)
+    ambiguous_component_rows: list[int] = field(default_factory=list)
 
     @property
     def is_numeric(self) -> bool:
@@ -119,6 +123,10 @@ class ColumnStats:
             "range_days": self.range_days,
             "top_values": [[value, count] for value, count in self.top_values],
             "warnings": list(self.warnings),
+            "component_status": self.component_status,
+            "additive": self.additive,
+            "excluded_component_rows": list(self.excluded_component_rows),
+            "ambiguous_component_rows": list(self.ambiguous_component_rows),
         }
 
 
@@ -203,6 +211,8 @@ class GroupComparison:
     groups: list[GroupValue]
     missing_pairs: int
     note: str = ""
+    component_status: str = "additive"
+    additive: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -210,6 +220,8 @@ class GroupComparison:
             "group_header": self.group_header,
             "measure_key": self.measure_key,
             "measure_header": self.measure_header,
+            "component_status": self.component_status,
+            "additive": self.additive,
             "groups": [
                 {
                     "label": group.label,
@@ -467,8 +479,15 @@ class StatisticalAnalyzer:
         self.max_outliers = max(10, int(getattr(settings, "max_outliers", 120)))
 
     # ------------------------------------------------------------------ #
-    def analyze(self, grid: SheetGrid, table: TableCandidate, *, goal: str | None = None) -> GenericAnalysis:
-        channel = _TableChannel(grid, table, self.max_rows)
+    def analyze(
+        self,
+        grid: SheetGrid,
+        table: TableCandidate,
+        *,
+        goal: str | None = None,
+        component_set: Any = None,
+    ) -> GenericAnalysis:
+        channel = _TableChannel(grid, table, self.max_rows, component_set=component_set)
         if not channel.rows:
             quality = DataQuality(0, len(table.columns), 0, 0, 0.0, 0, 0)
             return GenericAnalysis(
@@ -525,6 +544,7 @@ class StatisticalAnalyzer:
             warnings.append("ستون عددی معتبری برای محاسبات آماری پیدا نشد.")
         if len(channel.rows) < 8:
             warnings.append("تعداد ردیف‌ها کم است؛ آماره‌های پرت و همبستگی قدرت پایینی دارند.")
+        warnings.extend(channel.component_warnings)
 
         return GenericAnalysis(
             table_sheet=table.sheet,
@@ -598,6 +618,19 @@ class StatisticalAnalyzer:
             unit_dimension=unit.dimension,
         )
 
+        decision = channel.decision(column)
+        stats.component_status = (
+            decision.status.value if decision is not None else "additive"
+        )
+        stats.additive = decision.authoritative if decision is not None else True
+        if decision is not None:
+            stats.excluded_component_rows = sorted(
+                item.row for item in decision.excluded_rows
+            )
+            stats.ambiguous_component_rows = sorted(
+                item.row for item in decision.ambiguous_rows
+            )
+
         if (
             kind is ValueKind.NUMBER
             and numbers
@@ -605,7 +638,25 @@ class StatisticalAnalyzer:
             and not identifier
             and not period_measure
         ):
-            self._fill_numeric(stats, numbers)
+            included_numbers = channel.measure_numbers(column)
+            self._fill_numeric(stats, included_numbers)
+            if decision is not None and decision.excluded_rows:
+                labels = "، ".join(
+                    item.label or str(item.row) for item in decision.excluded_rows
+                )
+                stats.warnings.append(
+                    f"ردیف‌های والد تأییدشده ({labels}) از محاسبه این ستون کنار "
+                    "گذاشته شدند تا با فرزندان دوبار شمرده نشوند."
+                )
+            if not stats.additive:
+                # Preserve every raw row, but never publish an authoritative
+                # total/mean from an unresolved component set.
+                stats.total = None
+                stats.mean = None
+                stats.warnings.append(
+                    "رابطه والد/فرزند این ستون حل‌نشده است؛ مجموع و میانگین به‌عنوان "
+                    "مقدار معتبر منتشر نشد و ردیف‌ها دست‌نخورده باقی ماندند."
+                )
             if unit.is_percentage:
                 # A percentage is a ratio: its mean is meaningful, its arithmetic
                 # sum is not a count.  Keep the values and drop the misleading total.
@@ -661,6 +712,10 @@ class StatisticalAnalyzer:
         values = sorted(numbers)
         n = len(values)
         stats.count = n
+        if not values:
+            stats.total = None
+            stats.mean = None
+            return
         stats.total = sum(values, ZERO)
         stats.mean = stats.total / Decimal(n)
         stats.median = _percentile(values, Decimal(50))
@@ -705,7 +760,12 @@ class StatisticalAnalyzer:
 
     # ------------------------------------------------------------------ #
     def _frequency_text(self, column: ColumnStats, channel: "_TableChannel") -> FrequencyTable:
-        values = [str(value) for value in channel.values[column.index]]
+        excluded = channel.policy_excluded_rows()
+        values = [
+            str(channel.value_map[(column.key, row)])
+            for row in channel.rows
+            if row not in excluded and (column.key, row) in channel.value_map
+        ]
         counts = Counter(values)
         total = len(values)
         rows: list[FrequencyRow] = []
@@ -725,13 +785,17 @@ class StatisticalAnalyzer:
         note = ""
         if other:
             note = f"{other} مقدار دیگر در {len(counts) - len(rows)} گروه یکتا نمایش داده نشده است."
+        if channel.has_unresolved_components():
+            note = (
+                note + " " if note else ""
+            ) + "سهم دسته‌ها به‌عنوان مقدار معتبر منتشر نشد؛ رابطه والد/فرزند حل‌نشده است."
         return FrequencyTable(
             column.key, column.header, column.letter, column.kind, total, len(counts),
             rows=rows, other_count=other, note=note,
         )
 
     def _frequency_numeric(self, column: ColumnStats, channel: "_TableChannel") -> FrequencyTable:
-        values = channel.numbers[column.index]
+        values = channel.measure_numbers(column)
         if not values:
             return FrequencyTable(column.key, column.header, column.letter, column.kind, 0, 0)
         n = len(values)
@@ -761,9 +825,15 @@ class StatisticalAnalyzer:
                     (Decimal(count) / Decimal(n) * HUNDRED).quantize(Decimal("0.01")),
                 )
             )
+        note = "بازه‌ها با قاعده استرجس و عرض مساوی ساخته شده‌اند."
+        if not column.additive:
+            note += (
+                " درصدهای این توزیع به‌عنوان سهم معتبر منتشر نشد؛ رابطه والد/فرزند "
+                "حل‌نشده است."
+            )
         return FrequencyTable(
             column.key, column.header, column.letter, column.kind, n, len(set(values)),
-            bins=bins, note="بازه‌ها با قاعده استرجس و عرض مساوی ساخته شده‌اند.",
+            bins=bins, note=note,
         )
 
     # ------------------------------------------------------------------ #
@@ -799,9 +869,14 @@ class StatisticalAnalyzer:
         group_column: ColumnStats,
         measure_column: ColumnStats,
     ) -> GroupComparison | None:
+        if not measure_column.additive:
+            return None
+        excluded = set(measure_column.excluded_component_rows)
         grouped: dict[str, list[Decimal]] = defaultdict(list)
         missing = 0
         for row in channel.rows:
+            if row in excluded:
+                continue
             group = channel.value_map.get((group_column.key, row))
             measure = channel.number_map.get((measure_column.key, row))
             if group is None or measure is None:
@@ -838,6 +913,8 @@ class StatisticalAnalyzer:
             groups[:40],
             missing,
             "میانگین و میانه هر گروه جداگانه محاسبه شده؛ تعداد مشاهدات هر گروه در ستون count است.",
+            component_status=measure_column.component_status,
+            additive=measure_column.additive,
         )
 
     # ------------------------------------------------------------------ #
@@ -1085,15 +1162,22 @@ class StatisticalAnalyzer:
     def _outliers(self, channel: "_TableChannel", numeric_columns: list[ColumnStats]) -> list[OutlierRecord]:
         results: list[OutlierRecord] = []
         for column in numeric_columns:
-            values = channel.numbers[column.index]
+            if not column.additive:
+                continue
+            values = channel.measure_numbers(column)
             if len(values) < 8 or column.q1 is None or column.q3 is None or column.iqr is None:
                 continue
             if column.iqr == 0:
                 continue
             lower = column.q1 - Decimal("1.5") * column.iqr
             upper = column.q3 + Decimal("1.5") * column.iqr
+            excluded = set(column.excluded_component_rows) | set(
+                column.ambiguous_component_rows
+            )
             found = 0
             for row in channel.rows:
+                if row in excluded:
+                    continue
                 value = channel.number_map.get((column.key, row))
                 if value is None or lower <= value <= upper:
                     continue
@@ -1205,8 +1289,19 @@ class StatisticalAnalyzer:
 class _TableChannel:
     """Read the table once and expose typed value maps by column."""
 
-    def __init__(self, grid: SheetGrid, table: TableCandidate, max_rows: int) -> None:
+    def __init__(
+        self,
+        grid: SheetGrid,
+        table: TableCandidate,
+        max_rows: int,
+        *,
+        component_set: Any = None,
+    ) -> None:
         self.grid = grid
+        self._table = table
+        self._component_set = component_set
+        self._decisions: dict[int, Any] = {}
+        self.component_warnings: list[str] = []
         self.values: dict[int, list[Any]] = {column.index: [] for column in table.columns}
         self.numbers: dict[int, list[Decimal]] = {column.index: [] for column in table.columns}
         self.dates: dict[int, list[date]] = {column.index: [] for column in table.columns}
@@ -1286,6 +1381,70 @@ class _TableChannel:
                 self.display_map[(key, row)] = str(parsed.value)
                 self.kinds[column.index][parsed.kind] += 1
             self.rows.append(row)
+
+    def _decision(self, column: Any) -> Any:
+        index = int(getattr(column, "index", 0) or 0)
+        if index in self._decisions:
+            return self._decisions[index]
+        decision = None
+        if self._component_set is not None:
+            try:
+                decision = self._component_set.decision(
+                    self.grid.sheet_name,
+                    str(getattr(self._table, "address", "") or ""),
+                    header=str(getattr(column, "header", "") or ""),
+                    column_index=index,
+                )
+            except AttributeError:
+                decision = None
+        self._decisions[index] = decision
+        if decision is not None:
+            for warning in getattr(decision, "warnings", []) or []:
+                if warning not in self.component_warnings:
+                    self.component_warnings.append(warning)
+        return decision
+
+    def decision(self, column: Any) -> Any:
+        return self._decision(column)
+
+    def excluded_rows(self, column: Any) -> set[int]:
+        decision = self._decision(column)
+        if decision is None:
+            return set()
+        return {int(item.row) for item in getattr(decision, "excluded_rows", []) or []}
+
+    def ambiguous_rows(self, column: Any) -> set[int]:
+        decision = self._decision(column)
+        if decision is None:
+            return set()
+        return {int(item.row) for item in getattr(decision, "ambiguous_rows", []) or []}
+
+    def policy_excluded_rows(self) -> set[int]:
+        excluded: set[int] = set()
+        for decision in self._decisions.values():
+            if decision is None:
+                continue
+            excluded.update(
+                int(item.row) for item in getattr(decision, "excluded_rows", []) or []
+            )
+        return excluded
+
+    def has_unresolved_components(self) -> bool:
+        return any(
+            decision is not None and not getattr(decision, "authoritative", True)
+            for decision in self._decisions.values()
+        )
+
+    def measure_numbers(self, column: Any) -> list[Decimal]:
+        excluded = self.excluded_rows(column)
+        key = f"{column.letter}:{column.header or column.letter}"
+        return [
+            value
+            for row in self.rows
+            if row not in excluded
+            for value in [self.number_map.get((key, row))]
+            if value is not None
+        ]
 
     def cell_address(self, row: int, column_index: int) -> str:
         cell = self.grid.get(row, column_index)

@@ -35,6 +35,7 @@ from local_office_ai.excel.calculations import FinancialCalculator
 from local_office_ai.excel.data_extractor import DataExtractor
 from local_office_ai.excel.accident_semantics import build_accident_semantics
 from local_office_ai.excel.data_quality import DataQualityAnalyzer
+from local_office_ai.excel.component_set import build_component_set
 from local_office_ai.excel.domain_profiles import detect_domain
 from local_office_ai.excel.duplicate_control import DuplicateControlAnalyzer
 from local_office_ai.excel.indicator_periods import build_indicator_periods
@@ -450,6 +451,18 @@ class ExcelIntelligenceWorkflow:
         )
         analysis.quality = DataQualityAnalyzer(self.settings).analyze(analysis, grids)
 
+        # One validated component set is resolved before any statistic is
+        # calculated.  Descriptive totals, means, shares, anomalies,
+        # reconciliation, accident checks and folder decisions read this same
+        # decision, so a parent row can never be excluded in one engine and
+        # counted in another.
+        analysis.component_set = build_component_set(
+            analysis, grids, source=Path(bundle.path).name
+        )
+        for warning in analysis.component_set.warnings:
+            if warning not in analysis.warnings:
+                analysis.warnings.append(warning)
+
         if primary is None:
             analysis.warnings.append("هیچ جدول داده قابل اتکایی شناسایی نشد؛ فقط ساختار فایل گزارش شد.")
             analysis.structure_confidence = 0.0
@@ -458,7 +471,9 @@ class ExcelIntelligenceWorkflow:
             analysis.column_profiles = list(primary.columns)
             analysis.structure_confidence = primary.confidence
             analysis.normalized_rows = extractor.extract_normalized_rows(grid, primary)
-            analysis.generic = StatisticalAnalyzer(self.settings).analyze(grid, primary, goal=goal)
+            analysis.generic = StatisticalAnalyzer(self.settings).analyze(
+                grid, primary, goal=goal, component_set=analysis.component_set
+            )
 
         # ---------------------------------------------------------------- #
         # Every sheet is inspected, not only the primary one.  Statistical
@@ -479,7 +494,10 @@ class ExcelIntelligenceWorkflow:
                     sheet_generic = analysis.generic
                 else:
                     sheet_generic = StatisticalAnalyzer(self.settings).analyze(
-                        grids[sheet_meta.title], sheet_primary, goal=goal
+                        grids[sheet_meta.title],
+                        sheet_primary,
+                        goal=goal,
+                        component_set=analysis.component_set,
                     )
             all_sheet_tables = structure.tables + structure.key_value_tables
             intel = structure_engine.inspect_sheet(
@@ -490,6 +508,7 @@ class ExcelIntelligenceWorkflow:
                 generic=sheet_generic,
                 known_sheets=known_sheets,
                 source_name=Path(bundle.path).name,
+                component_set=analysis.component_set,
             )
             intel.block_analyses = self._build_block_analyses(
                 grids[sheet_meta.title],
@@ -499,6 +518,7 @@ class ExcelIntelligenceWorkflow:
                 global_primary=primary,
                 global_generic=analysis.generic,
                 goal=goal,
+                component_set=analysis.component_set,
             )
             intel.block_relationships = self._block_relationships(all_sheet_tables)
             if len(intel.block_analyses) > 1:
@@ -545,7 +565,8 @@ class ExcelIntelligenceWorkflow:
         # overlapping categories are recorded before any cross-source total.
         analysis.duplicate_control = DuplicateControlAnalyzer(self.settings).analyze(analysis)
         for warning in analysis.intelligence.warnings:
-            analysis.warnings.append(warning)
+            if warning not in analysis.warnings:
+                analysis.warnings.append(warning)
 
         # ---------------------------------------------------------------- #
         # Merge every periodic sheet into one month x period x metric matrix and
@@ -657,7 +678,8 @@ class ExcelIntelligenceWorkflow:
                         )
                     )
             for warning in analysis.generic.warnings if analysis.generic else []:
-                analysis.warnings.append(warning)
+                if warning not in analysis.warnings:
+                    analysis.warnings.append(warning)
             loan_tables = [table for table in tables if table.kind is TableKind.LOAN]
             if len(loan_tables) > 1:
                 analysis.warnings.append(
@@ -811,6 +833,7 @@ class ExcelIntelligenceWorkflow:
         global_primary: TableCandidate | None,
         global_generic: Any,
         goal: str | None,
+        component_set: Any = None,
     ) -> list[dict[str, Any]]:
         """Analyze every valid block on the sheet, not only the best one."""
         analyses: list[dict[str, Any]] = []
@@ -820,7 +843,9 @@ class ExcelIntelligenceWorkflow:
             elif global_primary is not None and table is global_primary:
                 generic = global_generic
             else:
-                generic = StatisticalAnalyzer(self.settings).analyze(grid, table, goal=goal)
+                generic = StatisticalAnalyzer(self.settings).analyze(
+                    grid, table, goal=goal, component_set=component_set
+                )
             headers = list(table.header_rows or [table.header_row])
             roles = classify_block_rows(
                 grid, table, headers, block_end_row=table.block_end

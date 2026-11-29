@@ -1177,6 +1177,35 @@ class StatisticalReconciliationReport:
         }
 
 
+def _apply_component_status(
+    results: Sequence[Any],
+    component_set: Any,
+    sheet: str,
+    block: str,
+) -> None:
+    """Downgrade a PASS when the shared component set is not authoritative."""
+    if component_set is None:
+        return
+    for result in results:
+        header = str(getattr(result, "measure", "") or getattr(result, "label", "") or "")
+        if not header:
+            continue
+        try:
+            decision = component_set.decision(sheet, block, header=header)
+        except AttributeError:
+            decision = None
+        if decision is None or getattr(decision, "authoritative", True):
+            continue
+        if getattr(result, "status", None) is ReconciliationStatus.PASS:
+            result.status = ReconciliationStatus.WARNING
+        note = (
+            "مجموعه اجزای معتبر این ستون حل‌نشده است؛ مقدار محاسبه‌شده فقط برای "
+            "بازبینی است و به‌عنوان جمع معتبر منتشر نمی‌شود."
+        )
+        if note not in str(getattr(result, "explanation", "")):
+            result.explanation = f"{getattr(result, 'explanation', '')} {note}".strip()
+
+
 class StatisticalReconciler:
     """Build reconciliation evidence from the extracted workbook structure."""
 
@@ -1202,9 +1231,17 @@ class StatisticalReconciler:
                     table,
                     block,
                     parent_relations=self._parent_relations(analysis, table),
+                    component_set=getattr(analysis, "component_set", None),
                 )
             )
-            report.averages.extend(self._block_averages(grid, table, block))
+            report.averages.extend(
+                self._block_averages(
+                    grid,
+                    table,
+                    block,
+                    component_set=getattr(analysis, "component_set", None),
+                )
+            )
         report.reconciliations.extend(self._monthly_reconciliations(analysis))
         report.comparisons.extend(self._period_comparisons(analysis))
         report.changes.extend(item.change for item in report.comparisons)
@@ -1331,10 +1368,13 @@ class StatisticalReconciler:
         )
         if probable:
             note += " رابطه والد/فرزند احتمالی است و نیازمند بازبینی است."
+            if result.status is ReconciliationStatus.PASS:
+                result.status = ReconciliationStatus.WARNING
         else:
-            note += " رابطه والد/فرزند از تطابق مقدارها استنباط شده و نیازمند تأیید است."
-        if result.status is ReconciliationStatus.PASS:
-            result.status = ReconciliationStatus.WARNING
+            note += (
+                " رابطه والد/فرزند با شاهد ساختاری (ردیف جمع یا جمع کل اعلامی) "
+                "تأیید شده است."
+            )
         result.explanation = f"{result.explanation} {note}"
         return result
 
@@ -1345,6 +1385,7 @@ class StatisticalReconciler:
         block: SemanticBlock | None,
         *,
         parent_relations: Sequence[CategoryRelation] | None = None,
+        component_set: Any = None,
     ) -> list[ReconciliationResult]:
         fields = self._fields(block, table)
         headers = list(table.header_rows or [table.header_row])
@@ -1554,6 +1595,9 @@ class StatisticalReconciler:
                 results.append(
                     self._parent_note(result, excluded_parents, probable=probable_parent)
                 )
+        _apply_component_status(
+            results, component_set, grid.sheet_name, table.address
+        )
         return results
 
     def _components(
@@ -1615,6 +1659,8 @@ class StatisticalReconciler:
         grid: SheetGrid,
         table: TableCandidate,
         block: SemanticBlock | None,
+        *,
+        component_set: Any = None,
     ) -> list[AverageResult]:
         fields = self._fields(block, table)
         ratio_fields = [
@@ -1643,6 +1689,50 @@ class StatisticalReconciler:
             if record.role in data_roles
             and table.first_data_row <= record.row <= table.last_data_row
         ]
+        if component_set is not None:
+            skipped_rows: set[int] = set()
+            unresolved_ratio = False
+            for field in [*ratio_fields, *weight_fields]:
+                try:
+                    decision = component_set.decision(
+                        grid.sheet_name,
+                        str(getattr(table, "address", "") or ""),
+                        header=str(field.header or ""),
+                        column_index=int(field.column),
+                    )
+                except AttributeError:
+                    decision = None
+                if decision is None:
+                    continue
+                if not getattr(decision, "authoritative", True):
+                    unresolved_ratio = True
+                skipped_rows.update(
+                    int(item.row) for item in getattr(decision, "excluded_rows", []) or []
+                )
+                skipped_rows.update(
+                    int(item.row) for item in getattr(decision, "ambiguous_rows", []) or []
+                )
+            rows = [row for row in rows if row not in skipped_rows]
+            if unresolved_ratio:
+                return [
+                    AverageResult(
+                        value=None,
+                        unweighted=None,
+                        weighted=None,
+                        weights_required=True,
+                        weights_available=False,
+                        weighted_used=False,
+                        status=ReconciliationStatus.WARNING,
+                        explanation=(
+                            "میانگین نسبت‌ها منتشر نشد؛ مجموعه اجزای معتبر یکی از "
+                            "ستون‌های نسبت یا وزن حل‌نشده است."
+                        ),
+                        label=ratio.header or ratio.letter,
+                        unit=ratio.unit,
+                        observations=len(rows),
+                    )
+                    for ratio in ratio_fields
+                ]
         results: list[AverageResult] = []
         for ratio in ratio_fields:
             candidates = [

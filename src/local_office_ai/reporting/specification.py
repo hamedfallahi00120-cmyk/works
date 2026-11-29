@@ -449,6 +449,52 @@ def _multi_source_table(multi: Any) -> ReportTable | None:
     )
 
 
+def _component_set_table(analysis: Any) -> ReportTable | None:
+    report = getattr(analysis, "component_set", None)
+    if report is None:
+        return None
+    from local_office_ai.excel.component_set import COMPONENT_STATUS_FA
+
+    rows: list[list[str]] = []
+    for block in list(getattr(report, "blocks", []) or []):
+        for decision in list(getattr(block, "decisions", []) or [])[:20]:
+            rows.append(
+                [
+                    _cell_address(
+                        getattr(decision, "sheet", ""), getattr(decision, "block", "")
+                    )
+                    or "—",
+                    str(getattr(decision, "measure_header", "") or "—"),
+                    COMPONENT_STATUS_FA.get(
+                        getattr(decision, "status", ""),
+                        str(getattr(decision, "status", "") or "—"),
+                    ),
+                    "، ".join(
+                        str(getattr(item, "label", ""))
+                        for item in getattr(decision, "excluded_rows", []) or []
+                    )
+                    or "—",
+                    "، ".join(
+                        str(getattr(item, "label", ""))
+                        for item in getattr(decision, "ambiguous_rows", []) or []
+                    )
+                    or "—",
+                ]
+            )
+    if not rows:
+        return None
+    return ReportTable(
+        "مجموعه اجزای معتبر",
+        ["بلوک", "ستون", "وضعیت", "والد تأییدشده", "والد احتمالی"],
+        rows[:60],
+        caption="یک تصمیم واحد برای همه محاسبات؛ ردیف والد تأییدشده از جمع کنار می‌رود.",
+        source_note=(
+            "اگر رابطه والد/فرزند حل‌نشده باشد، جمع/میانگین/سهم آن ستون منتشر نمی‌شود "
+            "و ردیف‌ها دست‌نخورده باقی می‌مانند."
+        ),
+    )
+
+
 def _duplicate_control_table(analysis: Any) -> ReportTable | None:
     report = getattr(analysis, "duplicate_control", None)
     if report is None:
@@ -1186,6 +1232,7 @@ class ReportContent:
             _period_table(integration),
             _trend_table(getattr(analysis, "generic", None)),
             _multi_source_table(getattr(analysis, "multi_source", None)),
+            _component_set_table(analysis),
             _duplicate_control_table(analysis),
             _accident_table(analysis),
         ):

@@ -42,6 +42,7 @@ from local_office_ai.excel.indicator_periods import (
     combine_indicator_periods,
 )
 from local_office_ai.excel.multi_source_engine import analyze_multi_source
+from local_office_ai.excel.component_set import combine_component_sets
 from local_office_ai.excel.period_integration import PeriodIntegration
 from local_office_ai.excel.report_writer import ExcelReportWriter
 from local_office_ai.excel.semantic_matching import match_across_sources
@@ -146,6 +147,7 @@ class FolderResult:
     metrics: list[str] = field(default_factory=list)
     period: str = ""
     matching: Any = None
+    component_set: Any = None
     duplicate_control: Any = None
     indicator_periods: Any = None
     accident_semantics: Any = None
@@ -172,6 +174,11 @@ class FolderResult:
                 self.matching.to_dict()
                 if hasattr(self.matching, "to_dict")
                 else self.matching
+            ),
+            "component_set": (
+                self.component_set.to_dict()
+                if hasattr(self.component_set, "to_dict")
+                else self.component_set
             ),
             "duplicate_control": (
                 self.duplicate_control.to_dict()
@@ -381,6 +388,14 @@ class FolderWorkflow:
                 if item.analysis is not None
             ],
         )
+        result.component_set = combine_component_sets(
+            item.analysis.component_set
+            for item in result.files
+            if item.analysis is not None
+        )
+        for warning in result.component_set.warnings:
+            if warning not in result.warnings:
+                result.warnings.append(warning)
         result.duplicate_control = DuplicateControlAnalyzer(self.settings).analyze_sources(
             [
                 (item.name, item.analysis)
@@ -783,6 +798,7 @@ class FolderReportWriter(ExcelReportWriter):
         if merged is not None:
             self._file_comparison(workbook, result, merged)
         self._cross_source_matching(workbook, result)
+        self._component_set(workbook, result)
         self._duplicate_control(workbook, result)
         self._multi_source_intelligence(workbook, result)
         self._folder_issues(workbook, result)
@@ -1467,6 +1483,88 @@ class FolderReportWriter(ExcelReportWriter):
             row += 1
         self._body(ws, 4, row - 1, 1, 5)
         self._widths(ws, {"A": 40, "B": 12, "C": 24, "D": 90, "E": 24})
+        self._print_setup(ws)
+
+    def _component_set(self, wb: Workbook, result: FolderResult) -> None:
+        """Record the shared component decision for every file and measure."""
+        from local_office_ai.excel.component_set import COMPONENT_STATUS_FA
+
+        report = result.component_set
+        if report is None:
+            return
+        ws = wb.create_sheet("مجموعه اجزای معتبر")
+        self._rtl(ws)
+        self._title(ws, "مجموعه اجزای معتبر در همه فایل‌ها: تصمیم واحد", 9)
+        row = 3
+        counts = report.counts()
+        self._value_cell(ws, row, 1, "خلاصه")
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=9)
+        self._value_cell(
+            ws,
+            row,
+            2,
+            f"بلوک {counts['blocks']} — جمع‌پذیر {counts.get('additive', 0)} — "
+            f"غیرجمع‌پذیر {counts.get('non_additive', 0)} — نامشخص "
+            f"{counts.get('unresolved', 0)}",
+        )
+        row += 1
+        self._value_cell(ws, row, 1, "اصل کار")
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=9)
+        self._value_cell(
+            ws,
+            row,
+            2,
+            "همین تصمیم در آمار توصیفی، پرت‌ها، سهم دسته‌ها، تطبیق آماری، معنای "
+            "تصادفات و مقایسه چندمنبعی استفاده می‌شود. ردیف والد تأییدشده کنار "
+            "می‌رود؛ رابطه احتمالی جمع را نامعتبر می‌کند و هیچ ردیفی حذف نمی‌شود.",
+        )
+        row += 2
+        for warning in report.warnings:
+            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=9)
+            self._value_cell(ws, row, 1, "• " + warning)
+            self._fill(ws.cell(row, 1), YELLOW)
+            row += 1
+        if report.warnings:
+            row += 1
+        self._header(
+            ws,
+            row,
+            [
+                "فایل", "برگه", "بلوک", "ستون", "وضعیت", "جمع‌پذیر",
+                "ردیف‌های معتبر", "والد تأییدشده", "والد احتمالی",
+            ],
+        )
+        header_row = row
+        row += 1
+        for block in report.blocks:
+            for decision in block.decisions:
+                values = [
+                    decision.source,
+                    decision.sheet,
+                    decision.block,
+                    decision.measure_header,
+                    COMPONENT_STATUS_FA.get(decision.status, decision.status.value),
+                    "بله" if decision.authoritative else "خیر",
+                    "، ".join(str(item) for item in decision.included_rows) or "—",
+                    "، ".join(item.label for item in decision.excluded_rows) or "—",
+                    "، ".join(item.label for item in decision.ambiguous_rows) or "—",
+                ]
+                for offset, value in enumerate(values, start=1):
+                    self._value_cell(ws, row, offset, value)
+                self._fill(
+                    ws.cell(row, 5),
+                    GREEN if decision.authoritative else YELLOW,
+                )
+                row += 1
+        if row == header_row + 1:
+            ws.cell(row, 1, "ستون جمع‌پذیری با والد/فرزند ثبت نشد.")
+            row += 1
+        self._body(ws, header_row + 1, row - 1, 1, 9)
+        self._widths(
+            ws,
+            {"A": 32, "B": 18, "C": 18, "D": 24, "E": 30, "F": 10, "G": 22, "H": 22, "I": 22},
+        )
+        ws.freeze_panes = "A5"
         self._print_setup(ws)
 
     def _duplicate_control(self, wb: Workbook, result: FolderResult) -> None:

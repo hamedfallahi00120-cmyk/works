@@ -1474,6 +1474,106 @@ class GenericReportMixin:
         self._print_setup(ws)
 
     # ------------------------------------------------------------------ #
+    def _component_set_sheet(self, wb, analysis: AnalysisResult) -> None:
+        """Audit-only trace of the validated component set and every exclusion."""
+        from local_office_ai.excel.component_set import COMPONENT_STATUS_FA, ComponentStatus
+
+        report = getattr(analysis, "component_set", None)
+        ws = wb.create_sheet("مجموعه اجزای معتبر")
+        self._rtl(ws)
+        self._title(ws, "مجموعه اجزای معتبر: تصمیم واحد برای همه محاسبات", 11)
+        row = 3
+        if report is None:
+            self._value_cell(ws, row, 1, "مجموعه اجزای معتبر برای این فایل ساخته نشد.")
+            self._print_setup(ws)
+            return
+        counts = report.counts()
+        self._value_cell(ws, row, 1, "خلاصه")
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=10)
+        self._value_cell(
+            ws,
+            row,
+            2,
+            f"بلوک {counts['blocks']} — جمع‌پذیر {counts.get('additive', 0)} — "
+            f"غیرجمع‌پذیر {counts.get('non_additive', 0)} — نامشخص "
+            f"{counts.get('unresolved', 0)}",
+        )
+        row += 1
+        self._value_cell(ws, row, 1, "اصل کار")
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=10)
+        self._value_cell(
+            ws,
+            row,
+            2,
+            "همین تصمیم در آمار توصیفی، پرت‌ها، سهم دسته‌ها، تطبیق آماری، معنای "
+            "تصادفات و تحلیل چندمنبعی استفاده می‌شود. ردیف والد تأییدشده از جمع "
+            "کنار می‌رود؛ رابطه احتمالی جمع را نامعتبر می‌کند و هیچ ردیفی حذف نمی‌شود.",
+        )
+        row += 2
+        if report.warnings:
+            self._section(ws, row, "هشدارهای مجموعه اجزا", 10)
+            row += 1
+            for warning in report.warnings:
+                self._value_cell(ws, row, 1, "هشدار")
+                ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=10)
+                self._value_cell(ws, row, 2, warning)
+                self._fill(ws.cell(row, 1), YELLOW)
+                row += 1
+            row += 1
+        for block in report.blocks:
+            self._section(ws, row, f"بلوک {block.sheet}!{block.block}", 10)
+            row += 1
+            self._header(
+                ws,
+                row,
+                [
+                    "ستون", "وضعیت", "جمع‌پذیر", "ردیف‌های معتبر", "والد تأییدشده",
+                    "والد احتمالی", "ردیف", "برچسب", "مقدار", "دلیل",
+                ],
+            )
+            header_row = row
+            row += 1
+            for decision in block.decisions:
+                status_label = COMPONENT_STATUS_FA.get(decision.status, decision.status.value)
+                color = (
+                    GREEN
+                    if decision.status is ComponentStatus.ADDITIVE
+                    else YELLOW
+                    if decision.status is ComponentStatus.NON_ADDITIVE
+                    else RED
+                )
+                base = [
+                    decision.measure_header,
+                    status_label,
+                    "بله" if decision.authoritative else "خیر",
+                    "، ".join(str(item) for item in decision.included_rows) or "—",
+                    "، ".join(item.label for item in decision.excluded_rows) or "—",
+                    "، ".join(item.label for item in decision.ambiguous_rows) or "—",
+                ]
+                for offset, value in enumerate(base, start=1):
+                    self._value_cell(ws, row, offset, value)
+                self._fill(ws.cell(row, 2), color)
+                row += 1
+                for item in [*decision.excluded_rows, *decision.ambiguous_rows]:
+                    self._value_cell(ws, row, 1, decision.measure_header)
+                    self._value_cell(ws, row, 2, item.kind_label)
+                    self._value_cell(ws, row, 3, "خیر" if item.kind != "included" else "بله")
+                    self._value_cell(ws, row, 7, item.row)
+                    self._value_cell(ws, row, 8, item.label)
+                    self._value_cell(ws, row, 9, item.value or "")
+                    self._value_cell(ws, row, 10, item.reason)
+                    self._fill(ws.cell(row, 2), YELLOW)
+                    row += 1
+                for evidence in decision.evidence[:4]:
+                    self._value_cell(ws, row, 1, decision.measure_header)
+                    self._value_cell(ws, row, 10, evidence)
+                    row += 1
+            self._body(ws, header_row + 1, row - 1, 1, 10)
+            row += 1
+        ws.freeze_panes = "A5"
+        self._widths(ws, {"A": 28, "B": 26, "C": 10, "D": 22, "E": 22, "F": 22, "G": 8, "H": 22, "I": 12, "J": 60})
+        self._print_setup(ws)
+
     def _duplicate_control_sheet(self, wb, analysis: AnalysisResult) -> None:
         """Audit-only trace of duplicates, derived sheets and aggregation gates."""
         from local_office_ai.excel.duplicate_control import (

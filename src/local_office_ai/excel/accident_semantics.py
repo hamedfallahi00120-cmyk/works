@@ -323,10 +323,17 @@ def _decimal(value: Any) -> Decimal | None:
         return None
 
 
-def build_accident_semantics(analysis: Any, *, source: str = "") -> AccidentSemanticReport:
+def build_accident_semantics(
+    analysis: Any,
+    *,
+    source: str = "",
+    component_set: Any = None,
+) -> AccidentSemanticReport:
     from local_office_ai.excel.indicator_periods import build_indicator_periods
 
     report = AccidentSemanticReport(source=source)
+    if component_set is None:
+        component_set = getattr(analysis, "component_set", None)
     extraction = getattr(analysis, "extraction", None)
     if extraction is None:
         return report
@@ -376,7 +383,7 @@ def build_accident_semantics(analysis: Any, *, source: str = "") -> AccidentSema
                         address=str(getattr(column, "header_address", "") or ""),
                     )
                 )
-            _inspect_block(block, report)
+            _inspect_block(block, report, component_set=component_set)
 
     report.tables = len(accident_blocks)
     if report.tables and report.places:
@@ -477,7 +484,9 @@ def build_accident_semantics(analysis: Any, *, source: str = "") -> AccidentSema
     return report
 
 
-def _inspect_block(block: Any, report: AccidentSemanticReport) -> None:
+def _inspect_block(
+    block: Any, report: AccidentSemanticReport, *, component_set: Any = None
+) -> None:
     from local_office_ai.excel.indicator_periods import _cells_by_address
 
     cells = _cells_by_address(block)
@@ -540,7 +549,9 @@ def _inspect_block(block: Any, report: AccidentSemanticReport) -> None:
                 )
             )
         else:
-            _check_declared_total(block, cells, measure_columns, total_rows, report)
+            _check_declared_total(
+                block, cells, measure_columns, total_rows, report, component_set
+            )
 
 
 def _place_kind(header: str) -> str:
@@ -639,6 +650,7 @@ def _check_declared_total(
     measure_columns: list[Any],
     total_rows: set[int],
     report: AccidentSemanticReport,
+    component_set: Any = None,
 ) -> None:
     if not total_rows:
         return
@@ -647,7 +659,49 @@ def _check_declared_total(
         for item in getattr(block, "row_roles", []) or []
         if isinstance(item, dict) and item.get("role") in {"data", "data_missing", "category"}
     }
+    block_address = str(
+        (getattr(block, "boundaries", {}) or {}).get("address")
+        or getattr(block, "block_id", "")
+        or ""
+    )
     for column in measure_columns:
+        decision = None
+        if component_set is not None:
+            try:
+                decision = component_set.decision(
+                    getattr(block, "sheet", ""),
+                    block_address,
+                    header=str(getattr(column, "header", "") or ""),
+                    column_index=int(getattr(column, "index", 0) or 0),
+                )
+            except AttributeError:
+                decision = None
+        if decision is not None and not decision.authoritative:
+            report.findings.append(
+                AccidentFinding(
+                    code="declared_total_unresolved",
+                    status=STATUS_WARNING,
+                    message=(
+                        f"جمع ردیف‌های تفصیلی ستون «{getattr(column, 'header', '')}» "
+                        "محاسبه و به‌عنوان مقدار معتبر منتشر نشد؛ رابطه والد/فرزند "
+                        "حل‌نشده است و ردیف‌ها دست‌نخورده حفظ شدند."
+                    ),
+                    sheet=getattr(block, "sheet", ""),
+                    block=getattr(block, "block_id", ""),
+                    evidence={
+                        "column": getattr(column, "letter", ""),
+                        "component_status": getattr(
+                            getattr(decision, "status", None), "value", ""
+                        ),
+                    },
+                )
+            )
+            continue
+        excluded_rows = (
+            {int(item.row) for item in getattr(decision, "excluded_rows", []) or []}
+            if decision is not None
+            else set()
+        )
         for total_row in total_rows:
             cell = cells.get((total_row, column.index))
             declared = _decimal(getattr(cell, "value", None)) if cell is not None else None
@@ -656,6 +710,7 @@ def _check_declared_total(
             components = [
                 _decimal(getattr(cells.get((row, column.index)), "value", None))
                 for row in sorted(roles)
+                if row not in excluded_rows
             ]
             values = [value for value in components if value is not None]
             if not values:
