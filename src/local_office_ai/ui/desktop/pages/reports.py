@@ -53,7 +53,7 @@ class ReportsPage(Page):
         card.add(
             SectionHeader(
                 "گزارش‌های قبلی",
-                "فقط فایل‌های xlsx پوشه خروجی نمایش داده می‌شوند؛ چیزی حذف یا بازنویسی نمی‌شود.",
+                "فایل‌های xlsx و docx پوشه خروجی نمایش داده می‌شوند؛ چیزی حذف یا بازنویسی نمی‌شود.",
             )
         )
         toolbar = QHBoxLayout()
@@ -91,7 +91,7 @@ class ReportsPage(Page):
 
         actions = QHBoxLayout()
         self.preview_button = CallbackButton("پیش‌نمایش", self._preview, object_name="Primary", icon_name="eye")
-        self.open_button = CallbackButton("بازکردن در Excel", self._open_selected, object_name="Ghost", icon_name="external")
+        self.open_button = CallbackButton("بازکردن فایل", self._open_selected, object_name="Ghost", icon_name="external")
         self.status = make_label("", "Caption")
         actions.addWidget(self.preview_button)
         actions.addWidget(self.open_button)

@@ -1314,3 +1314,54 @@ successful; the owner must run them on Windows.
 
 See `docs/PHASE_06_QUALITY_GATES.md` for the full gate design, exit-code contract,
 end-to-end evidence and the owner acceptance command.
+
+## Phase 07 — Hardware, UX and stable release (sandbox evidence)
+
+Branch: `phase-07-hardware-ux-stable-release`.
+
+### Implemented
+
+- Real Ollama runtime status from `/api/ps` and `/api/show`: loaded model, `size_vram`,
+  processor placement, context length, parameter size, quantization and inference state.
+- Honest GPU offload assessment: `verified` only for positive `size_vram`; RX 580/Polaris
+  is `unverified` without a real observation.
+- LibreHardwareMonitor bridge status (`available`, `sensor_count`, `last_sample_at`,
+  `last_error`, retry window) and UI state label.
+- Resource monitoring enabled by default; technical sheets remain audit-only.
+- Visible AI phases with no chain-of-thought content, plus a result card that states
+  whether Qwen was called, whether a final answer arrived, whether it was validated,
+  what Python did and when it finished.
+- Word report preview and `.docx` listing in «گزارش‌های قبلی».
+- `Deploy_Update.bat` now transfers `.github`, stages `config` defaults without
+  overwriting values, and copies `RELEASE_MANIFEST.json` / `RELEASE_FILES.sha256`.
+- Read-only `run_engine.py --hardware-status [--json PATH]` report.
+- Persian user guide and install guide.
+
+### Commands run in this sandbox
+
+```bash
+python -m pytest tests/test_phase07_hardware_ux.py -o addopts="" -q
+# 15 passed, 1 skipped (PySide6 preview test skipped: libEGL.so.1 absent)
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 548 passed, 4 skipped, 36 deselected in 143.40s
+```
+
+Skipped in the public gate:
+
+- `tests/test_modern_ui.py` — PySide6 unusable (`libEGL.so.1` absent).
+- `tests/test_floating_monitor.py` — same.
+- `tests/test_phase07_hardware_ux.py` DOCX preview test — same.
+- `tests/test_real_ollama_phase02.py` — no Ollama/Qwen in the sandbox.
+
+### Not verified here
+
+- Windows GPU counters and LibreHardwareMonitor sensors on the owner's RX 580.
+- Real Ollama/Qwen narrative and real VRAM allocation.
+- The desktop window and 1366×768 layout.
+- A trial deployment on the Windows target.
+
+### Acceptance status
+
+**NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED.** See
+`docs/PHASE_07_HARDWARE_UX_RELEASE.md`.

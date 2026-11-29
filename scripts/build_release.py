@@ -168,6 +168,14 @@ KNOWN_LIMITATIONS = [
     "A DOCX template is optional; template placeholders inside hyperlinks, text boxes, footnotes and "
     "comments are outside the replacement pass.",
     "Duplicate/overlap detection is fingerprint-based; an edited near-duplicate is REVIEW, not proof.",
+    "Phase 07 hardware/UX evidence is sandbox-side only: Windows GPU counters, LibreHardwareMonitor, "
+    "the RX 580, real Ollama/Qwen and the desktop window are not verified here.",
+    "GPU offload is reported as verified only when Ollama /api/ps returns size_vram > 0; a card name "
+    "or a driver installation is never treated as GPU support.",
+    "Resource monitoring is enabled by default, but its technical sheet is written only by the audit "
+    "profile; the clean profile stays free of monitoring sheets.",
+    "A trial deployment to a separate path is documented but has not been executed on the owner's "
+    "Windows target in this environment.",
 ]
 
 
@@ -453,7 +461,10 @@ Excel، مدیریت فونت و RTL، بازنویسی ساختاری قالب 
 می‌کند. Phase 06 یک دروازهٔ کیفیت هفده‌مرحله‌ای، وضعیت‌های تحویل و کدهای خروج
 استاندارد را بر همهٔ مسیرهای گزارش اعمال می‌کند و پذیرش سرتاسری چندمنبعی را می‌سنجد.
 تثبیت انتشار، ممیزی یکپارچگی، اصلاح مستندات ناسازگار، ایمن‌سازی استقرار و ساخت همین
-بسته نیز در همین نسخه انجام شده است.
+بسته نیز در همین نسخه انجام شده است. Phase 07 پایش واقعی `/api/ps` و VRAM مدل، ارزیابی
+صادقانه GPU Offload، وضعیت LibreHardwareMonitor، مراحل شفاف اجرای Qwen، پیش‌نمایش
+گزارش‌های Word، و اصلاح انتقال `.github`/`config`/متادیتای انتشار در استقرار را اضافه
+می‌کند.
 
 | مورد | مقدار |
 | :--- | :--- |

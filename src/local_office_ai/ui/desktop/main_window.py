@@ -68,6 +68,7 @@ class MainWindow(QMainWindow):
         self._palette = palette_for(self.state.ui.theme)
         self._active_worker: Any = None
         self._ollama_worker: OllamaWorker | None = None
+        self._ollama_runtime: Any = None
         self._scan_worker: FolderScanWorker | None = None
         self._scan_queue: list[Path] = []
         self._scan_base: list[Path] = []
@@ -850,15 +851,16 @@ class MainWindow(QMainWindow):
         self._manual_probe = manual
         if manual:
             self.header.ollama_chip.set_status("در حال بررسی…", "info")
-        worker = OllamaWorker(self.state.settings)
+        worker = OllamaWorker(self.state.settings, model=self.state.model)
         worker.completed.connect(self._ollama_done)
         worker.finished.connect(self._ollama_cleanup)
         self._ollama_worker = worker
         worker.start()
 
-    def _ollama_done(self, online: bool, models: Any, error: str) -> None:
+    def _ollama_done(self, online: bool, models: Any, error: str, runtime: Any = None) -> None:
         self.state.set_models(bool(online), list(models or []), error)
-        self.header.update_ollama(bool(online), self.state.model, error)
+        self._ollama_runtime = runtime
+        self.header.update_ollama(bool(online), self.state.model, error, runtime)
         if self._manual_probe:
             if online:
                 self.banner.show_message(
@@ -879,7 +881,12 @@ class MainWindow(QMainWindow):
             worker.deleteLater()
 
     def _refresh_ollama_header(self) -> None:
-        self.header.update_ollama(self.state.ollama_online, self.state.model, self.state.ollama_error)
+        self.header.update_ollama(
+            self.state.ollama_online,
+            self.state.model,
+            self.state.ollama_error,
+            self._ollama_runtime,
+        )
 
     # ------------------------------------------------------------------ #
     def apply_theme(self, force: bool = False) -> None:
@@ -926,6 +933,7 @@ class MainWindow(QMainWindow):
             self.state.ollama_online,
             self.state.model,
             self.state.ollama_error,
+            self._ollama_runtime,
         )
         self._refresh_ollama_header()
 

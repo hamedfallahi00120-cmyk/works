@@ -110,6 +110,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json", dest="json_path", help="ذخیره خلاصه ماشین‌خوان در این مسیر")
     parser.add_argument("--list-models", action="store_true", help="فهرست مدل‌های نصب‌شده Ollama")
+    parser.add_argument(
+        "--hardware-status",
+        action="store_true",
+        help="گزارش فقط‌خواندنی سخت‌افزار، Ollama، VRAM و وضعیت GPU Offload",
+    )
     parser.add_argument("--list-checkpoints", action="store_true", help="فهرست checkpoint های ComfyUI")
     parser.add_argument(
         "--image",
@@ -166,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
 
         return launch(settings)
 
+    if args.hardware_status:
+        return _hardware_status(settings, args)
     if args.list_models:
         return _list_models(settings)
     if args.list_checkpoints:
@@ -356,6 +363,17 @@ def _parse_report_date(value: str | None) -> date | None:
         return date(year, month, day)
     except ValueError as exc:
         raise ValueError(f"تاریخ گزارش معتبر نیست: {value}") from exc
+
+
+def _hardware_status(settings, args) -> int:
+    from local_office_ai.monitoring.status_report import collect_hardware_status, write_status_report
+
+    report = collect_hardware_status(settings, model=args.model or "")
+    print(report.to_text())
+    if args.json_path:
+        path = write_status_report(report, args.json_path)
+        print(f"خلاصه JSON: {path}")
+    return 0
 
 
 def _run_folder(

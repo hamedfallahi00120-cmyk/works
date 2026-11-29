@@ -87,9 +87,10 @@ class Settings:
     monitor_interval_seconds: float = 1.0
     gpu_interval_seconds: float = 2.5
     enable_gpu_monitoring: bool = True
-    # Resource sampling is developer diagnostics only; normal runs skip it so the
-    # delivered workbook never carries CPU/RAM/GPU sheets.
-    enable_resource_monitoring: bool = False
+    # CPU/RAM/GPU samples are always collected for diagnostics.  They are only
+    # written to the workbook by the audit profile; the clean profile never
+    # contains a technical monitoring sheet.
+    enable_resource_monitoring: bool = True
     # "clean" writes only the sheets the request needs; "audit" adds the
     # internal traceability/performance sheets for development.
     report_profile: str = "clean"

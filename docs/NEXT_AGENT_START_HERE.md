@@ -52,6 +52,14 @@ charts, RTL font resolution, structural template rewrite, the single-file and
 folder/multi-source analytical XLSX profiles, folder DOCX delivery and an explicit
 `--report-date`; see `docs/PHASE_05_PROFESSIONAL_REPORTING.md`.
 
+## Phase 07 (current)
+
+Branch `phase-07-hardware-ux-stable-release` implements real Ollama `/api/ps` runtime
+status, honest GPU offload assessment, LibreHardwareMonitor state, visible AI phases,
+Word report preview, a read-only `--hardware-status` report and deploy/manifest fixes.
+Status is **NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED**; real RX 580, LHM,
+Ollama/Qwen and desktop checks are owner-side. Read `docs/PHASE_07_HARDWARE_UX_RELEASE.md`.
+
 ## 2. Architecture in one screen
 
 ```text

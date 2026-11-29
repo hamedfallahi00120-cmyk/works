@@ -197,8 +197,13 @@ class HeaderBar(QFrame):
         self.ollama_chip = Chip("در حال بررسی اتصال…", "info")
         self.model_chip = Chip("مدل: —", "muted")
         self.model_chip.setToolTip("مدل فعال Ollama برای نوشتن متن مدیریتی")
+        self.runtime_chip = Chip("VRAM: —", "muted")
+        self.runtime_chip.setToolTip(
+            "تخصیص واقعی VRAM از /api/ps خوانده می‌شود؛ اگر Ollama مقدار ندهد «—» نمایش داده می‌شود."
+        )
         layout.addWidget(self.ollama_chip)
         layout.addWidget(self.model_chip)
+        layout.addWidget(self.runtime_chip)
         self.refresh_button = IconButton("refresh", "بررسی دوباره اتصال Ollama")
         self.monitor_button = IconButton("monitor", "نمایش یا پنهان‌کردن ویجت شناور سخت‌افزار")
         self.settings_button = IconButton("settings", "تنظیمات")
@@ -216,10 +221,17 @@ class HeaderBar(QFrame):
         self.subtitle.setText(subtitle)
         self.subtitle.setVisible(bool(subtitle))
 
-    def update_ollama(self, online: bool | None, model: str, error: str = "") -> None:
+    def update_ollama(
+        self,
+        online: bool | None,
+        model: str,
+        error: str = "",
+        runtime: Any = None,
+    ) -> None:
         if online is None:
             self.ollama_chip.set_status("در حال بررسی اتصال…", "info")
             self.model_chip.set_status("مدل: —", "muted")
+            self.runtime_chip.set_status("VRAM: —", "muted")
             return
         if online:
             self.ollama_chip.set_status("Ollama متصل", "success")
@@ -232,6 +244,38 @@ class HeaderBar(QFrame):
             self.ollama_chip.set_status("Ollama در دسترس نیست", "warning")
             self.ollama_chip.setToolTip(error or "سرویس Ollama در حال اجرا نیست.")
             self.model_chip.set_status("بدون مدل — قواعد قطعی", "muted")
+        self._update_runtime(runtime)
+
+    def _update_runtime(self, runtime: Any) -> None:
+        if runtime is None:
+            self.runtime_chip.set_status("VRAM: —", "muted")
+            self.runtime_chip.setToolTip("وضعیت بارگذاری مدل هنوز خوانده نشده است.")
+            return
+        if not getattr(runtime, "reachable", False):
+            self.runtime_chip.set_status("VRAM: در دسترس نیست", "warning")
+            self.runtime_chip.setToolTip(str(getattr(runtime, "error", "") or "Ollama پاسخ نداد."))
+            return
+        loaded = getattr(runtime, "loaded_model", None)
+        if loaded is None:
+            self.runtime_chip.set_status("مدل بارگذاری نشده", "muted")
+            self.runtime_chip.setToolTip("Ollama در دسترس است اما هیچ مدلی در حافظه نیست.")
+            return
+        vram_gb = getattr(loaded, "vram_gb", None)
+        placement = getattr(loaded, "placement_label", "نامشخص")
+        if vram_gb is None:
+            self.runtime_chip.set_status(f"VRAM: — • {placement}", "warning")
+        else:
+            self.runtime_chip.set_status(f"VRAM: {vram_gb:g} GB • {placement}", "accent")
+        details = [
+            f"مدل: {getattr(loaded, 'name', '')}",
+            f"وضعیت: {getattr(runtime, 'inference_state_label', '')}",
+            f"پردازنده: {placement}",
+        ]
+        context = getattr(loaded, "context_length", None)
+        if context:
+            details.append(f"Context: {context}")
+        details.append(f"بک‌اند: {getattr(runtime, 'backend', 'نامشخص')}")
+        self.runtime_chip.setToolTip("\n".join(details))
 
     def apply_palette(self, palette: Palette) -> None:
         self._palette = palette
@@ -332,10 +376,13 @@ class HardwarePanel(QFrame):
         self.state = state
         self._palette = palette
         self._worker: Any = None
+        self._runtime_worker: Any = None
         self._retired: list[Any] = []
+        self._runtime_retired: list[Any] = []
         self._expanded = False
         self._gpu_tiles: list[_HardwareTile] = []
         self._cpu_temperature: float | None = None
+        self._lhm_state = "بررسی نشده"
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 6, 18, 6)
@@ -354,6 +401,9 @@ class HardwarePanel(QFrame):
         bar.addWidget(self.monitor_icon)
         bar.addWidget(self.title)
         bar.addWidget(self.summary, 1)
+        self.lhm_label = QLabel("LibreHardwareMonitor: بررسی نشده")
+        self.lhm_label.setObjectName("Caption")
+        bar.addWidget(self.lhm_label)
         self.provider_label = QLabel("")
         self.provider_label.setObjectName("Caption")
         self.provider_label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -383,6 +433,12 @@ class HardwarePanel(QFrame):
         self.tiles_layout.addWidget(self._ram_tile)
         self._gpu_placeholder = _HardwareTile("gpu", "GPU", palette)
         self.tiles_layout.addWidget(self._gpu_placeholder)
+        self._ollama_tile = _HardwareTile("sparkles", "مدل فعال Ollama", palette)
+        self._vram_tile = _HardwareTile("database", "VRAM مدل", palette)
+        self._placement_tile = _HardwareTile("activity", "پردازنده مدل", palette)
+        self.tiles_layout.addWidget(self._ollama_tile)
+        self.tiles_layout.addWidget(self._vram_tile)
+        self.tiles_layout.addWidget(self._placement_tile)
 
         self.toggle_button.clicked.connect(self.toggle)
         state.settings_changed.connect(self._on_settings_changed)
@@ -420,22 +476,47 @@ class HardwarePanel(QFrame):
         worker.start()
         self._worker = worker
 
+        from local_office_ai.ui.desktop.workers import OllamaRuntimeWorker
+
+        runtime = OllamaRuntimeWorker(
+            self.state.settings,
+            model=str(getattr(self.state, "model", "") or ""),
+            interval=max(2.0, float(self.state.ui.hardware_interval)),
+        )
+        runtime.status.connect(self._on_runtime)
+        runtime.failed.connect(self._on_runtime_failure)
+        runtime.start()
+        self._runtime_worker = runtime
+
     def _stop(self, *, wait: bool = False) -> None:
         worker = self._worker
         self._worker = None
-        if worker is None:
-            return
-        worker.stop()
+        runtime = self._runtime_worker
+        self._runtime_worker = None
+        for item in (worker, runtime):
+            if item is None:
+                continue
+            item.stop()
         if wait:
-            worker.wait(6000)
-            worker.deleteLater()
+            for item in (worker, runtime):
+                if item is not None and item.wait(6000):
+                    item.deleteLater()
             return
-        self._retired.append(worker)
-        worker.finished.connect(lambda: self._retire_done(worker))
+        if worker is not None:
+            self._retired.append(worker)
+            worker.finished.connect(lambda: self._retire_done(worker))
+        if runtime is not None:
+            self._runtime_retired.append(runtime)
+            runtime.finished.connect(lambda: self._retire_runtime(runtime))
 
     def _retire_done(self, worker: Any) -> None:
         if worker in self._retired:
             self._retired.remove(worker)
+        worker.deleteLater()
+
+    def _retire_runtime(self, worker: Any) -> None:
+        if worker in self._runtime_retired:
+            self._runtime_retired.remove(worker)
         worker.deleteLater()
 
     def shutdown(self) -> None:
@@ -444,6 +525,10 @@ class HardwarePanel(QFrame):
             worker.stop()
             if worker.wait(2500):
                 self._retire_done(worker)
+        for worker in list(self._runtime_retired):
+            worker.stop()
+            if worker.wait(2500):
+                self._retire_runtime(worker)
 
     def _on_settings_changed(self) -> None:
         if self._expanded:
@@ -451,6 +536,46 @@ class HardwarePanel(QFrame):
 
     def _on_failure(self, message: str) -> None:
         self.provider_label.setText(f"خطای پایش: {message}")
+
+    def _on_runtime_failure(self, message: str) -> None:
+        self._ollama_tile.set_values(None, message)
+
+    def _on_runtime(self, runtime: Any) -> None:
+        if not self._expanded:
+            return
+        model = getattr(runtime, "loaded_model", None)
+        state = str(getattr(runtime, "inference_state_label", "") or "")
+        if model is None:
+            self._ollama_tile.set_values(None, state or "مدلی بارگذاری نشده است")
+        else:
+            context = getattr(model, "context_length", None)
+            detail = [state]
+            if context:
+                detail.append(f"Context: {context}")
+            if getattr(model, "parameter_size", ""):
+                detail.append(str(model.parameter_size))
+            self._ollama_tile.set_values(model.name, " • ".join(detail))
+        vram_bytes = getattr(model, "vram_bytes", None) if model is not None else None
+        size_bytes = getattr(model, "size_bytes", None) if model is not None else None
+        if vram_bytes is None:
+            self._vram_tile.set_values(None, "Ollama مقدار VRAM را برنگرداند")
+        else:
+            vram_mb = vram_bytes / (1024 ** 2)
+            size_mb = size_bytes / (1024 ** 2) if size_bytes else None
+            detail = (
+                f"{format_mb(vram_mb)} از {format_mb(size_mb)}"
+                if size_mb is not None
+                else format_mb(vram_mb)
+            )
+            self._vram_tile.set_values(format_mb(vram_mb), detail)
+        if model is None:
+            self._placement_tile.set_values(None, "بدون مدل فعال")
+        else:
+            placement = getattr(model, "placement_label", "نامشخص")
+            offload = (
+                "شاهد VRAM مثبت" if getattr(model, "gpu_offload_verified", False) else "بدون شاهد GPU"
+            )
+            self._placement_tile.set_values(placement, offload)
 
     def _on_snapshot(self, snapshot: Any) -> None:
         if not self._expanded:
@@ -503,6 +628,14 @@ class HardwarePanel(QFrame):
                 names.append(str(value))
         source = " • ".join(ltr(name) for name in names) if names else "سیستم"
         self.provider_label.setText(source)
+        lhm = getattr(snapshot, "lhm", None)
+        if lhm is not None:
+            self._lhm_state = getattr(lhm, "state_label", "بررسی نشده")
+            self.lhm_label.setText(f"LibreHardwareMonitor: {self._lhm_state}")
+            self.lhm_label.setToolTip(
+                getattr(lhm, "last_error", "")
+                or f"{getattr(lhm, 'sensor_count', 0)} سنسور خوانده شد."
+            )
         tips = [f"به‌روزرسانی هر {self.state.ui.hardware_interval:.1f} ثانیه"]
         tips.extend(getattr(snapshot, "notes", None) or [])
         self.provider_label.setToolTip("\n".join(tips))

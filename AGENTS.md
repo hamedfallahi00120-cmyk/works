@@ -839,6 +839,53 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   private workbook is not shipped. Real Qwen and real owner files remain
   owner-side. See `docs/PHASE_06_QUALITY_GATES.md`.
 
+### Phase 07 hardware, UX and stable release (branch `phase-07-hardware-ux-stable-release`)
+
+- `ai/model_status.py` reads the real loaded model from `/api/ps` plus `/api/show`:
+  model name, size, `size_vram`, processor placement (`gpu`/`partial`/`cpu`/`unknown`),
+  context length, parameter size, quantization, `loaded_idle`/`inference`/`not_loaded`/`offline`.
+  VRAM is never invented; a missing value is «در دسترس نیست».
+- `ai/ollama_client.py` adds `running_models()` (`/api/ps`), `version()` and bounded
+  timeouts on discovery calls. `AIChatService` remains the only chat entry point.
+- `monitoring/gpu_backend.py` reports GPU offload honestly: `verified` only when
+  `size_vram > 0`; `not_observed` for a loaded CPU-only model; `unverified` otherwise.
+  RX 580/Polaris is never declared GPU-supported without a real offload observation.
+  No driver/runtime/tool is installed or replaced.
+- `monitoring/status_report.py` and `run_engine.py --hardware-status [--json PATH]`
+  produce the read-only hardware/Ollama/GPU report. Missing values are never zero.
+- `enable_resource_monitoring` is now `True` by default; the clean profile still
+  writes no technical monitoring sheet. `build_performance_report` can skip the
+  expensive environment probe (`include_environment=False`) for normal runs.
+- `ui/desktop/hardware.py` records LibreHardwareMonitor state (`available`,
+  `sensor_count`, `last_sample_at`, `last_error`, retry window) and never fabricates
+  a sensor. `LhmStatus.state_label` is «متصل/قطع/بررسی نشده». The panel shows the
+  state and reason; the floating widget reuses the same monitor.
+- `ui/desktop/chrome.py` adds an Ollama runtime chip and three hardware tiles
+  (active model, model VRAM, processor placement). `OllamaWorker` emits runtime
+  status; `OllamaRuntimeWorker` refreshes it while the panel is open.
+- `ai/progress.py` defines the visible phases (waiting, extracting, processing,
+  calling Qwen, model thinking, receiving response, validating, reporting,
+  completed/partial/failed). `AIAnalyzer.analyze(..., progress=...)` emits them
+  through the existing `شروع مرحله/پایان مرحله` messages; thinking is a state,
+  never chain-of-thought content. The results summary shows whether Qwen was
+  called, whether a final response arrived, whether it was validated, what Python
+  did and when it finished.
+- `ui/desktop/preview.py` previews Word reports (headings, paragraphs, tables) and
+  `ReportsScanWorker` lists `.xlsx/.xlsm/.docx`; the reports page is no longer
+  Excel-only.
+- `Deploy_Update.bat` now stages/backs up/applies/rolls back `.github`, stages
+  `config` defaults without overwriting existing values, and copies
+  `RELEASE_MANIFEST.json`/`RELEASE_FILES.sha256` with the package. `tests/
+  test_deploy_manifest.py` enforces it.
+- `tests/test_phase07_hardware_ux.py` covers `/api/ps` + `/api/show` parsing,
+  VRAM/placement/context, inference and offline states, GPU offload evidence,
+  RX 580 unverified status, LHM last sample/outage, resource-monitoring defaults,
+  performance environment skipping, AI progress phases and Word preview.
+- Honest status: **NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED**. Real RX 580,
+  LHM, Ollama/Qwen, GPU counters and the desktop window are owner-side checks.
+  See `docs/PHASE_07_HARDWARE_UX_RELEASE.md`, `docs/USER_GUIDE_FA.md` and
+  `docs/INSTALL_GUIDE_FA.md`.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted

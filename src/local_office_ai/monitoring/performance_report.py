@@ -163,6 +163,7 @@ def build_performance_report(
     ai_metadata: dict[str, Any] | None = None,
     input_sha256: str = "",
     output_path: str = "",
+    include_environment: bool = True,
 ) -> PerformanceReport:
     samples = monitor.samples
     inference_samples = [sample for sample in samples if sample.get("phase") == "استنتاج مدل"]
@@ -232,7 +233,7 @@ def build_performance_report(
         inference_resources=inference_resources,
         gpu=gpu,
         model=model,
-        environment=environment_snapshot(),
+        environment=environment_snapshot() if include_environment else {},
         limitations=limitations,
         errors=list(monitor.errors),
         sample_count=len(samples),

@@ -122,3 +122,25 @@ def test_bat_handles_a_missing_or_corrupt_package_before_copying():
     assert "the source package is incomplete" in text
     assert "staging failed; the target was not touched" in text
     assert "nothing was copied" in text.lower() or "nothing was replaced" in text.lower()
+
+
+def test_bat_ships_github_workflow_config_defaults_and_release_metadata():
+    text = _bat_text()
+    manifest = _bat_manifest(text)
+    assert ".github" in manifest
+    assert "RELEASE_MANIFEST.json" in manifest
+    assert "RELEASE_FILES.sha256" in manifest
+    assert ".github\\workflows\\python-ci.yml" in text
+    assert "Config defaults are staged only to create missing files" in text
+    assert "kept existing config" in text
+    # the deployed manifest must match the copied package metadata
+    assert "for %%F in (RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (" in text
+    assert r'copy /Y "%STAGE%\%%F"' in text
+
+
+def test_bat_rollback_covers_github_and_release_metadata():
+    text = _bat_text()
+    rollback = text.split(":rollback", 1)[1]
+    assert 'xcopy "%BACKUP%\\.github"' in rollback
+    assert "RELEASE_MANIFEST.json" in rollback
+    assert "RELEASE_FILES.sha256" in rollback
