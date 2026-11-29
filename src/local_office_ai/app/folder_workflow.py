@@ -20,6 +20,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
+from local_office_ai.ai.analyzer import AIAnalyzer
+from local_office_ai.ai.context_builder import allowed_numbers
 from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
 from local_office_ai.core.exceptions import EngineError
 from local_office_ai.core.logging_config import get_logger
@@ -38,10 +40,14 @@ from local_office_ai.excel.indicator_periods import (
     build_indicator_periods,
     combine_indicator_periods,
 )
+from local_office_ai.excel.multi_source_engine import analyze_multi_source
 from local_office_ai.excel.period_integration import PeriodIntegration
 from local_office_ai.excel.report_writer import ExcelReportWriter
 from local_office_ai.excel.semantic_matching import match_across_sources
+from local_office_ai.ingestion.reader import DocumentReader
 from local_office_ai.quality import GateStatus, QualityGate
+from local_office_ai.quality.evidence import EvidenceBuilder
+from local_office_ai.reasoning.pipeline import ReasoningPipeline
 from local_office_ai.reporting.formats import (
     OutputFormat,
     ReportFormatError,
@@ -84,6 +90,7 @@ class FileOutcome:
     error: str = ""
     analysis: Any = None
     integration: Any = None
+    document: Any = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -100,6 +107,7 @@ class FileOutcome:
             "issues": self.issues,
             "status": self.status,
             "error": self.error,
+            "file_type": getattr(self.document, "kind", "") if self.document is not None else "xlsx",
         }
 
 
@@ -116,6 +124,10 @@ class FolderResult:
     indicator_periods: Any = None
     accident_semantics: Any = None
     quality_gate: Any = None
+    multi_source: Any = None
+    evidence: Any = None
+    reasoning: Any = None
+    ai: dict[str, Any] = field(default_factory=dict)
     report: Any = None
     warnings: list[str] = field(default_factory=list)
     status: str = "completed"
@@ -152,6 +164,22 @@ class FolderResult:
                 if hasattr(self.quality_gate, "to_dict")
                 else self.quality_gate
             ),
+            "multi_source": (
+                self.multi_source.to_dict()
+                if hasattr(self.multi_source, "to_dict")
+                else self.multi_source
+            ),
+            "evidence": (
+                self.evidence.to_dict()
+                if hasattr(self.evidence, "to_dict")
+                else self.evidence
+            ),
+            "reasoning": (
+                self.reasoning.to_dict()
+                if hasattr(self.reasoning, "to_dict")
+                else self.reasoning
+            ),
+            "ai": dict(self.ai),
             "report": (
                 self.report.to_dict()
                 if hasattr(self.report, "to_dict")
@@ -188,6 +216,7 @@ class FolderWorkflow:
         profile: str = "clean",
         selected: Sequence[Path | str] | None = None,
         sources: Sequence[Path | str] | None = None,
+        documents: Sequence[Path | str] | None = None,
         template: Path | str | None = None,
         keep_template_figures: bool = False,
     ) -> FolderResult:
@@ -210,6 +239,13 @@ class FolderWorkflow:
         if selected is not None:
             allowed = {Path(item).expanduser().resolve() for item in selected}
             files = [path for path in files if path.resolve() in allowed]
+        documents_paths = [Path(item).expanduser().resolve() for item in (documents or [])]
+        # A selected source list may contain Word/PDF/PPTX alongside workbooks:
+        # those are read as supporting/pattern documents, never as Excel data.
+        for path in list(files):
+            if path.suffix.lower() not in {".xlsx", ".xlsm"}:
+                documents_paths.append(path)
+                files.remove(path)
         intent = resolve_output_intent(
             explicit_format=output_format,
             output_path=output,
@@ -222,9 +258,9 @@ class FolderWorkflow:
                 "قالب با قالب خروجی انتخاب‌شده هم‌خوان نیست."
             )
         result = FolderResult(folder=str(source), request=(request or "").strip())
-        if not files:
+        if not files and not documents_paths:
             result.status = "no_files"
-            result.warnings.append("در این پوشه فایل Excel قابل پردازش پیدا نشد.")
+            result.warnings.append("در این پوشه فایل Excel یا سند قابل پردازش پیدا نشد.")
             return result
 
         workflows = ExcelIntelligenceWorkflow(
@@ -270,6 +306,27 @@ class FolderWorkflow:
                 LOGGER.warning("folder file failed: %s (%s)", path, exc)
             result.files.append(outcome)
 
+        if documents_paths:
+            reader = DocumentReader(self.settings)
+            for path in documents_paths:
+                if self.abort_event is not None and self.abort_event.is_set():
+                    break
+                self.progress(f"خواندن سند: {path.name}")
+                outcome = FileOutcome(path=str(path), name=path.name)
+                try:
+                    document = reader.read(path)
+                    outcome.document = document
+                    outcome.sheets = 1 if document.kind in {"pdf", "image"} else max(document.page_count, document.slide_count, 1)
+                    outcome.rows = document.extracted_rows
+                    outcome.columns = max((len(table.headers) for table in document.tables), default=0)
+                    outcome.status = "خوانده شد"
+                except Exception as exc:  # noqa: BLE001
+                    outcome.status = "خطا"
+                    outcome.error = f"{type(exc).__name__}: {exc}"
+                    result.warnings.append(f"{path.name}: {outcome.error}")
+                    LOGGER.warning("folder document failed: %s (%s)", path, exc)
+                result.files.append(outcome)
+
         usable = [item for item in result.files if item.integration is not None]
         merged = self._merge(usable)
         result.metrics = merged.metric_names if merged is not None else []
@@ -300,6 +357,87 @@ class FolderWorkflow:
             for item in result.files
             if item.analysis is not None
         )
+        analyzed = [
+            (item.name, item.analysis)
+            for item in result.files
+            if item.analysis is not None
+        ]
+        result.multi_source = analyze_multi_source(
+            analyzed,
+            settings=self.settings,
+            documents=[
+                item.document for item in result.files if item.document is not None
+            ],
+            matching=result.matching,
+            duplicate_control=result.duplicate_control,
+            indicator_periods=result.indicator_periods,
+            accident_semantics=result.accident_semantics,
+        )
+        primary_outcome = max(
+            (item for item in result.files if item.analysis is not None),
+            key=lambda item: (item.metrics, item.rows),
+            default=None,
+        )
+        if primary_outcome is not None:
+            primary_outcome.analysis.multi_source = result.multi_source
+
+        # The AI switch must really control model execution.  With ``use_ai``
+        # false no model is called; evidence and reasoning stay deterministic.
+        ai = None
+        builder = EvidenceBuilder()
+        builder.from_multi_source(result.multi_source, source_name=source.name)
+        if primary_outcome is not None:
+            builder.from_analysis(primary_outcome.analysis)
+        if use_ai and primary_outcome is not None:
+            self.progress("تحلیل مدل برای مجموعه منابع")
+            ai = AIAnalyzer(self.settings).analyze(
+                primary_outcome.analysis,
+                model=model,
+                question=request or "",
+                use_ai=True,
+                cancel_event=self.abort_event,
+            )
+            result.ai = ai.to_dict()
+            if ai.error:
+                result.warnings.append(f"تحلیل مدل انجام نشد: {ai.error}")
+            if ai.response is not None:
+                builder.add_narrative(
+                    ai.response,
+                    request_id=str(
+                        next(
+                            (
+                                item.get("request_id") or item.get("conversation_id")
+                                for item in ai.telemetry
+                                if isinstance(item, dict)
+                                and (item.get("request_id") or item.get("conversation_id"))
+                            ),
+                            "",
+                        )
+                    ),
+                    allowed_numbers=allowed_numbers(primary_outcome.analysis),
+                    source_ids=[
+                        item.source_id for item in builder.package.sources[:12]
+                    ],
+                )
+        elif not use_ai:
+            result.warnings.append(
+                "تحلیل مدل خاموش است؛ خروجی فقط بر پایه محاسبات و قواعد Python است."
+            )
+        elif primary_outcome is None:
+            result.warnings.append(
+                "تحلیل مدل اجرا نشد: هیچ فایل Excel با جدول قابل تحلیل در منابع نبود؛ "
+                "اسناد بدون جدول عددی منبع آمار نیستند."
+            )
+        result.evidence = builder.finalize()
+        result.reasoning = ReasoningPipeline(self.settings).build(
+            analysis=primary_outcome.analysis if primary_outcome is not None else None,
+            evidence=result.evidence,
+            multi_source=result.multi_source,
+            ai_outcome=ai,
+            request=request or "",
+        )
+        if result.reasoning.causal_request:
+            result.warnings.append(result.reasoning.causal_answer)
 
         specification = None
         generation = None
@@ -502,6 +640,7 @@ class FolderReportWriter(ExcelReportWriter):
             self._file_comparison(workbook, result, merged)
         self._cross_source_matching(workbook, result)
         self._duplicate_control(workbook, result)
+        self._multi_source_intelligence(workbook, result)
         self._folder_issues(workbook, result)
         workbook.properties.title = "Local Office AI - تحلیل پوشه"
         workbook.properties.creator = "Local Office AI Engine"
@@ -533,7 +672,7 @@ class FolderReportWriter(ExcelReportWriter):
         row = 3
         self._header(ws, row, ["موضوع", "مقدار"])
         row += 1
-        analyzed = sum(1 for item in result.files if item.status == "تحلیل شد")
+        analyzed = sum(1 for item in result.files if item.status in {"تحلیل شد", "خوانده شد"})
         failed = len(result.files) - analyzed
         info = [
             ("پوشه", result.folder),
@@ -636,6 +775,221 @@ class FolderReportWriter(ExcelReportWriter):
                 f"سهم فایل بزرگ {share:.2f}٪ از جمع پوشه ({total:,.0f})."
             )
         return ""
+
+    def _multi_source_intelligence(self, wb: Workbook, result: FolderResult) -> None:
+        report = getattr(result, "multi_source", None)
+        evidence = getattr(result, "evidence", None)
+        reasoning = getattr(result, "reasoning", None)
+        if report is None and evidence is None and reasoning is None:
+            return
+        ws = wb.create_sheet("هوشمندی چندمنبعی")
+        self._rtl(ws)
+        self._title(ws, "هوشمندی چندمنبعی — دامنه، تطبیق، تعارض و استدلال", 8)
+        row = 3
+        self._header(ws, row, ["موضوع", "مقدار"])
+        row += 1
+        info = [
+            ("وضعیت موتور چندمنبعی", getattr(report, "status", "") if report is not None else "—"),
+            ("تعداد منبع", len(getattr(report, "sources", []) or []) if report is not None else 0),
+            ("تعداد تطبیق", len(getattr(report, "matches", []) or []) if report is not None else 0),
+            ("تعارض منابع", len(getattr(report, "conflicts", []) or []) if report is not None else 0),
+            ("شکاف پوشش", len(getattr(report, "coverage_gaps", []) or []) if report is not None else 0),
+            ("تعداد ادعا", len(getattr(evidence, "claims", []) or []) if evidence is not None else 0),
+            ("وضعیت شواهد", getattr(evidence, "status", "") if evidence is not None else "—"),
+            (
+                "تعداد پیشنهاد مدیریتی",
+                len(getattr(reasoning, "recommendations", []) or []) if reasoning is not None else 0,
+            ),
+        ]
+        for label, value in info:
+            self._value_cell(ws, row, 1, label)
+            self._value_cell(ws, row, 2, value)
+            row += 1
+        self._body(ws, 4, row - 1, 1, 2)
+
+        if report is not None and getattr(report, "sources", None):
+            row += 2
+            self._section(ws, row, "منابع و دامنه", 8)
+            row += 1
+            self._header(ws, row, ["منبع", "دامنه", "نقش", "شاخص", "دوره‌ها", "الگو"])
+            row += 1
+            roles = {getattr(item, "source", ""): getattr(item, "label_fa", "") for item in getattr(report, "roles", []) or []}
+            for source in report.sources:
+                self._value_cell(ws, row, 1, getattr(source, "name", ""))
+                self._value_cell(ws, row, 2, getattr(source, "domain_label", ""))
+                self._value_cell(ws, row, 3, roles.get(getattr(source, "name", ""), ""))
+                self._value_cell(ws, row, 4, len(getattr(source, "metrics", []) or []))
+                self._value_cell(ws, row, 5, "، ".join(getattr(source, "periods", []) or []) or "—")
+                self._value_cell(ws, row, 6, "بله" if getattr(source, "is_report_pattern", False) else "خیر")
+                row += 1
+            self._body(ws, row - len(report.sources), row - 1, 1, 6)
+
+        if report is not None and getattr(report, "conflicts", None):
+            row += 2
+            self._section(ws, row, "تعارض‌های منابع", 8)
+            row += 1
+            self._header(ws, row, ["نوع", "منابع", "توضیح", "تأیید انسانی"])
+            row += 1
+            for conflict in report.conflicts:
+                self._value_cell(ws, row, 1, getattr(conflict, "kind", ""))
+                self._value_cell(ws, row, 2, "، ".join(getattr(conflict, "sources", []) or []))
+                self._value_cell(ws, row, 3, getattr(conflict, "detail", ""))
+                self._value_cell(ws, row, 4, "بله" if getattr(conflict, "review_required", True) else "خیر")
+                row += 1
+            self._body(ws, row - len(report.conflicts), row - 1, 1, 4)
+
+        if report is not None and getattr(report, "comparisons", None):
+            row += 2
+            self._section(ws, row, "مقایسه شاخص‌ها بین دوره‌ها و منابع", 10)
+            row += 1
+            self._header(
+                ws,
+                row,
+                ["نوع", "شاخص", "منبع اول", "منبع دوم", "دوره اول", "دوره دوم", "مقدار اول", "مقدار دوم", "اختلاف", "وضعیت"],
+            )
+            row += 1
+            for item in report.comparisons:
+                self._value_cell(ws, row, 1, getattr(item, "kind", ""))
+                self._value_cell(ws, row, 2, getattr(item, "indicator", ""))
+                self._value_cell(ws, row, 3, getattr(item, "source_a", ""))
+                self._value_cell(ws, row, 4, getattr(item, "source_b", ""))
+                self._value_cell(ws, row, 5, getattr(item, "period_a", ""))
+                self._value_cell(ws, row, 6, getattr(item, "period_b", ""))
+                self._value_cell(ws, row, 7, getattr(item, "value_a", None))
+                self._value_cell(ws, row, 8, getattr(item, "value_b", None))
+                self._value_cell(ws, row, 9, getattr(item, "difference", None))
+                self._value_cell(ws, row, 10, getattr(item, "status", ""))
+                row += 1
+            self._body(ws, row - len(report.comparisons), row - 1, 1, 10)
+
+        if report is not None and getattr(report, "matches", None):
+            row += 2
+            self._section(ws, row, "تطبیق معنایی ستون‌ها بین منابع", 10)
+            row += 1
+            self._header(
+                ws,
+                row,
+                ["وضعیت", "منبع اول", "ستون اول", "منبع دوم", "ستون دوم", "قابل مقایسه", "دلیل"],
+            )
+            row += 1
+            for item in report.matches:
+                self._value_cell(ws, row, 1, getattr(item, "decision", ""))
+                self._value_cell(ws, row, 2, getattr(item, "source_a", ""))
+                self._value_cell(ws, row, 3, getattr(item, "field_a", ""))
+                self._value_cell(ws, row, 4, getattr(item, "source_b", ""))
+                self._value_cell(ws, row, 5, getattr(item, "field_b", ""))
+                self._value_cell(ws, row, 6, "بله" if getattr(item, "comparable", False) else "خیر")
+                self._value_cell(ws, row, 7, "؛ ".join(getattr(item, "reasons", []) or []))
+                row += 1
+            self._body(ws, row - len(report.matches), row - 1, 1, 7)
+
+        if report is not None and getattr(report, "coverage_gaps", None):
+            row += 2
+            self._section(ws, row, "شکاف پوشش شاخص‌ها", 10)
+            row += 1
+            self._header(ws, row, ["منبع فاقد شاخص", "شاخص غایب", "منابعی که شاخص را دارند", "توضیح"])
+            row += 1
+            for item in report.coverage_gaps:
+                self._value_cell(ws, row, 1, getattr(item, "source", ""))
+                self._value_cell(ws, row, 2, getattr(item, "indicator", ""))
+                self._value_cell(ws, row, 3, "، ".join(getattr(item, "other_sources", []) or []))
+                self._value_cell(ws, row, 4, getattr(item, "detail", ""))
+                row += 1
+            self._body(ws, row - len(report.coverage_gaps), row - 1, 1, 4)
+
+        if report is not None and getattr(report, "duplicates", None):
+            row += 2
+            self._section(ws, row, "تکرار و روابط تجمیع", 10)
+            row += 1
+            self._header(ws, row, ["نوع", "منابع", "توضیح", "تجمیع مجاز"])
+            row += 1
+            for item in report.duplicates:
+                self._value_cell(ws, row, 1, getattr(item, "kind", ""))
+                self._value_cell(ws, row, 2, "، ".join(getattr(item, "sources", []) or []))
+                self._value_cell(ws, row, 3, getattr(item, "detail", ""))
+                self._value_cell(ws, row, 4, "بله" if getattr(item, "safe_to_aggregate", False) else "خیر")
+                row += 1
+            self._body(ws, row - len(report.duplicates), row - 1, 1, 4)
+
+        if report is not None and getattr(report, "geography", None):
+            row += 2
+            self._section(ws, row, "تفاوت محدوده جغرافیایی", 10)
+            row += 1
+            self._header(ws, row, ["بعد", "منبع اول", "منبع دوم", "مشترک", "فقط اول", "فقط دوم"])
+            row += 1
+            for item in report.geography:
+                self._value_cell(ws, row, 1, getattr(item, "dimension", ""))
+                self._value_cell(ws, row, 2, getattr(item, "source_a", ""))
+                self._value_cell(ws, row, 3, getattr(item, "source_b", ""))
+                self._value_cell(ws, row, 4, "، ".join(getattr(item, "common", []) or []) or "—")
+                self._value_cell(ws, row, 5, "، ".join(getattr(item, "only_a", []) or []) or "—")
+                self._value_cell(ws, row, 6, "، ".join(getattr(item, "only_b", []) or []) or "—")
+                row += 1
+            self._body(ws, row - len(report.geography), row - 1, 1, 6)
+
+        if reasoning is not None and getattr(reasoning, "qwen_roles", None):
+            row += 2
+            self._section(ws, row, "نقش Qwen و میزان استفاده از پاسخ", 10)
+            row += 1
+            self._header(ws, row, ["نقش", "برچسب", "درخواست", "استفاده", "وضعیت", "شناسه درخواست", "سهم"])
+            row += 1
+            for role in reasoning.qwen_roles:
+                self._value_cell(ws, row, 1, getattr(role, "role", ""))
+                self._value_cell(ws, row, 2, getattr(role, "label", ""))
+                self._value_cell(ws, row, 3, "بله" if getattr(role, "requested", False) else "خیر")
+                self._value_cell(ws, row, 4, "بله" if getattr(role, "used", False) else "خیر")
+                self._value_cell(ws, row, 5, getattr(role, "status", ""))
+                self._value_cell(ws, row, 6, "، ".join(getattr(role, "request_ids", []) or []) or "—")
+                self._value_cell(ws, row, 7, getattr(role, "contribution", ""))
+                row += 1
+            self._body(ws, row - len(reasoning.qwen_roles), row - 1, 1, 7)
+
+        if reasoning is not None and getattr(reasoning, "recommendations", None):
+            row += 2
+            self._section(ws, row, "پیشنهادهای مدیریتی", 8)
+            row += 1
+            self._header(
+                ws,
+                row,
+                ["شناسه", "مسئله", "شواهد", "اقدام", "واحد مسئول", "شاخص سنجش", "پشتوانه"],
+            )
+            row += 1
+            for item in reasoning.recommendations:
+                self._value_cell(ws, row, 1, item.recommendation_id)
+                self._value_cell(ws, row, 2, item.problem)
+                self._value_cell(ws, row, 3, item.evidence)
+                self._value_cell(ws, row, 4, item.action)
+                self._value_cell(ws, row, 5, item.responsible_unit)
+                self._value_cell(ws, row, 6, item.success_metric)
+                self._value_cell(ws, row, 7, "دارد" if item.backed_by_data else "نیازمند داده")
+                row += 1
+            self._body(ws, row - len(reasoning.recommendations), row - 1, 1, 7)
+
+        if evidence is not None and getattr(evidence, "claims", None):
+            row += 2
+            self._section(ws, row, "نمونه بسته شواهد", 8)
+            row += 1
+            self._header(ws, row, ["شناسه", "نوع", "متن", "اعتبار", "منبع", "شناسه درخواست Qwen"])
+            row += 1
+            for claim in evidence.claims[:80]:
+                self._value_cell(ws, row, 1, claim.claim_id)
+                self._value_cell(ws, row, 2, claim.type_label)
+                self._value_cell(ws, row, 3, claim.claim_text)
+                self._value_cell(ws, row, 4, claim.python_validation)
+                self._value_cell(ws, row, 5, "، ".join(claim.source_ids) or "—")
+                self._value_cell(ws, row, 6, claim.qwen_request_id or "—")
+                row += 1
+            self._body(ws, row - min(len(evidence.claims), 80), row - 1, 1, 6)
+
+        if reasoning is not None and getattr(reasoning, "limitations", None):
+            row += 2
+            self._section(ws, row, "محدودیت‌های نتیجه‌گیری", 8)
+            for item in reasoning.limitations[:20]:
+                row += 1
+                ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
+                self._value_cell(ws, row, 1, "• " + item)
+        self._widths(ws, {"A": 30, "B": 30, "C": 52, "D": 34, "E": 30, "F": 26, "G": 26, "H": 18})
+        self._print_setup(ws)
 
     def _file_list(self, wb: Workbook, result: FolderResult) -> None:
         ws = wb.create_sheet("فهرست فایل‌ها")

@@ -486,7 +486,7 @@ def _inspect_block(block: Any, report: AccidentSemanticReport) -> None:
         column
         for column in block.columns
         if column.semantic_role
-        in {DataRole.NUMERIC_MEASURE.value, DataRole.CALCULATED.value}
+        in {DataRole.NUMERIC_MEASURE.value, DataRole.PERIOD_MEASURE.value, DataRole.CALCULATED.value}
     ]
     total_rows = {
         int(item.get("row"))

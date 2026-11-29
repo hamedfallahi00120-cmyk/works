@@ -44,6 +44,7 @@ class ColumnStats:
     coverage: float
     is_identifier: bool = False
     is_temporal_key: bool = False
+    is_period_measure: bool = False
     is_percentage: bool = False
     unit: str = ""
     unit_dimension: str = ""
@@ -90,6 +91,7 @@ class ColumnStats:
             "coverage": round(self.coverage, 4),
             "is_identifier": self.is_identifier,
             "is_temporal_key": self.is_temporal_key,
+            "is_period_measure": self.is_period_measure,
             "is_percentage": self.is_percentage,
             "unit": self.unit,
             "unit_dimension": self.unit_dimension,
@@ -485,7 +487,10 @@ class StatisticalAnalyzer:
         numeric = [
             column
             for column in columns
-            if column.is_numeric and not column.is_identifier and not column.is_temporal_key
+            if column.is_numeric
+            and not column.is_identifier
+            and not column.is_temporal_key
+            and not column.is_period_measure
         ]
         date_columns = [column for column in columns if column.kind is ValueKind.DATE]
         temporal_columns = [column for column in columns if column.is_temporal_key]
@@ -569,7 +574,10 @@ class StatisticalAnalyzer:
         unit = detect_unit(column.header)
         identifier = self._is_identifier(column, values, texts, numbers, kind)
         temporal = column.statistical_role is DataRole.TEMPORAL_KEY
+        period_measure = column.statistical_role is DataRole.PERIOD_MEASURE
         if temporal:
+            identifier = False
+        if period_measure:
             identifier = False
         stats = ColumnStats(
             key=key,
@@ -584,12 +592,19 @@ class StatisticalAnalyzer:
             coverage=non_empty / max(1, len(channel.rows)),
             is_identifier=identifier,
             is_temporal_key=temporal,
+            is_period_measure=period_measure,
             is_percentage=unit.is_percentage,
             unit=unit.canonical,
             unit_dimension=unit.dimension,
         )
 
-        if kind is ValueKind.NUMBER and numbers and not temporal and not identifier:
+        if (
+            kind is ValueKind.NUMBER
+            and numbers
+            and not temporal
+            and not identifier
+            and not period_measure
+        ):
             self._fill_numeric(stats, numbers)
             if unit.is_percentage:
                 # A percentage is a ratio: its mean is meaningful, its arithmetic
@@ -598,6 +613,11 @@ class StatisticalAnalyzer:
                 stats.warnings.append("ستون درصد است؛ مجموع حسابی آن به‌عنوان شمارش گزارش نشد.")
             elif unit.unit:
                 stats.warnings.append(f"واحد ستون از عنوان: {unit.canonical}")
+        elif period_measure:
+            stats.warnings.append(
+                "ستون دوره است؛ میانگین/واریانس عمومی روی آن محاسبه نشد و "
+                "مقایسه آن با همان شاخص در دوره دیگر انجام می‌شود."
+            )
         elif kind is ValueKind.DATE and dates:
             methods = channel.date_methods.get(column.index, Counter())
             jalali_count = sum(count for method, count in methods.items() if method.startswith("jalali"))

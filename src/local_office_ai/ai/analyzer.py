@@ -427,9 +427,15 @@ class AIAnalyzer:
                     reasons = list(context_meta.get("trim_reasons") or [])
                     reasons.append("http_400_context_shrink")
                     context_meta["trim_reasons"] = reasons
+                    preserved = list(reasons)
                     messages, prompt_chars, estimated_tokens, context_meta = self._fit_prompt(
                         facts, context_meta, task, question, label, budget
                     )
+                    merged = list(context_meta.get("trim_reasons") or [])
+                    for reason in preserved:
+                        if reason not in merged:
+                            merged.append(reason)
+                    context_meta["trim_reasons"] = merged
                     continue
                 raise
         raise AIServiceError(f"درخواست مدل اجرا نشد: {last_error}", kind="failed")
@@ -512,11 +518,48 @@ class AIAnalyzer:
                 "main_period": period.get("main_period"),
                 "comparison": (period.get("comparison") or [])[:3],
             }
+        domain = facts.get("domain") or {}
+        compact_domain = None
+        if domain:
+            compact_domain = {
+                "key": domain.get("key"),
+                "label": domain.get("label"),
+                "loan_allowed": domain.get("loan_allowed"),
+                "prompt_hint": domain.get("prompt_hint"),
+            }
+        indicators = facts.get("indicator_periods") or {}
+        compact_indicators = None
+        if indicators:
+            compact_indicators = {
+                "periods": indicators.get("periods"),
+                "comparisons": (indicators.get("comparisons") or [])[:6],
+            }
+        accident = facts.get("accident_semantics") or {}
+        compact_accident = None
+        if accident:
+            compact_accident = {
+                "status": accident.get("status"),
+                "metrics": (accident.get("metrics") or [])[:8],
+                "missing": (accident.get("missing") or [])[:6],
+            }
+        multi = facts.get("multi_source") or {}
+        compact_multi = None
+        if multi:
+            compact_multi = {
+                "status": multi.get("status"),
+                "sources": (multi.get("sources") or [])[:6],
+                "conflicts": (multi.get("conflicts") or [])[:4],
+                "coverage_gaps": (multi.get("coverage_gaps") or [])[:4],
+            }
         return {
             "file": facts.get("file") or {},
+            "domain": compact_domain,
             "verified_calculations_from_python": compact_calculations,
             "dataset_profile": compact_dataset,
             "period_analysis": compact_period,
+            "indicator_periods": compact_indicators,
+            "accident_semantics": compact_accident,
+            "multi_source": compact_multi,
             "request_answers": (facts.get("request_answers") or [])[:3],
             "request_text": facts.get("request_text"),
             "note": "بسته داده برای رعایت سقف Context به حداقل تأییدشده خلاصه شد.",

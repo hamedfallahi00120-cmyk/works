@@ -7,13 +7,14 @@ character budget so a large workbook can never overflow the model context.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from local_office_ai.core.models import AnalysisResult
 from local_office_ai.core.settings import Settings
-from local_office_ai.excel.normalization import canonical_number
+from local_office_ai.excel.normalization import canonical_number, normalize_digits
 
 KEY_CALCULATIONS = (
     "loan_count",
@@ -336,6 +337,144 @@ def _intelligence_facts(analysis: AnalysisResult) -> dict[str, Any] | None:
     }
 
 
+def _domain_facts(analysis: AnalysisResult) -> dict[str, Any] | None:
+    detection = getattr(analysis, "domain", None)
+    if detection is None:
+        return None
+    return {
+        "key": getattr(detection, "primary", ""),
+        "label": getattr(detection, "label_fa", ""),
+        "status": getattr(detection, "status", ""),
+        "confidence": getattr(detection, "confidence", 0.0),
+        "loan_allowed": bool(getattr(detection, "loan_allowed", False)),
+        "evidence": [
+            {"word": item.matched, "source": item.source, "location": item.location}
+            for item in (getattr(detection, "evidence", None) or [])[:12]
+        ],
+        "notes": list(getattr(detection, "notes", None) or []),
+        "prompt_hint": detection.prompt_hint() if hasattr(detection, "prompt_hint") else "",
+    }
+
+
+def _indicator_facts(analysis: AnalysisResult) -> dict[str, Any] | None:
+    report = getattr(analysis, "indicator_periods", None)
+    if report is None:
+        return None
+    if not (getattr(report, "periods", None) or getattr(report, "comparisons", None)):
+        return None
+    comparisons = [
+        {
+            "indicator": item.indicator,
+            "period_previous": item.previous_period,
+            "period_current": item.current_period,
+            "previous": _num(item.previous),
+            "current": _num(item.current),
+            "difference": _num(item.difference),
+            "percent": _num(item.percent),
+            "direction": item.direction,
+            "status": item.status,
+            "unit": item.unit,
+            "sheet": item.sheet,
+            "previous_address": item.previous_address,
+            "current_address": item.current_address,
+        }
+        for item in (getattr(report, "comparisons", None) or [])[:50]
+    ]
+    return {
+        "periods": list(getattr(report, "periods", None) or []),
+        "comparisons": comparisons,
+        "blocked_blocks": list(getattr(report, "blocked_blocks", None) or [])[:10],
+        "excluded_rows": list(getattr(report, "excluded_rows", None) or [])[:10],
+        "warnings": list(getattr(report, "warnings", None) or []),
+    }
+
+
+def _accident_facts(analysis: AnalysisResult) -> dict[str, Any] | None:
+    report = getattr(analysis, "accident_semantics", None)
+    if report is None or not getattr(report, "metrics", None):
+        return None
+    return {
+        "status": getattr(report, "status", ""),
+        "metrics": [
+            {"label": item.label, "kind": item.kind, "kind_label": item.kind_label, "sheet": item.sheet, "address": item.address}
+            for item in report.metrics[:60]
+        ],
+        "zones": list(report.zones),
+        "passages": list(report.passages),
+        "findings": [item.to_dict() for item in report.findings[:20]],
+        "missing": list(report.missing),
+    }
+
+
+def _multi_source_facts(analysis: AnalysisResult) -> dict[str, Any] | None:
+    report = getattr(analysis, "multi_source", None)
+    if report is None:
+        return None
+    return {
+        "status": getattr(report, "status", ""),
+        "sources": [
+            {
+                "name": getattr(item, "name", ""),
+                "domain": getattr(item, "domain_label", ""),
+                "metrics": len(getattr(item, "metrics", None) or []),
+                "periods": list(getattr(item, "periods", None) or [])[:6],
+                "pattern_only": bool(getattr(item, "is_report_pattern", False)),
+            }
+            for item in (getattr(report, "sources", None) or [])[:10]
+        ],
+        "roles": [
+            {"source": getattr(item, "source", ""), "role": getattr(item, "label_fa", "")}
+            for item in (getattr(report, "roles", None) or [])[:10]
+        ],
+        "comparisons": [
+            item.to_dict() for item in (getattr(report, "comparisons", None) or [])[:20]
+        ],
+        "conflicts": [item.to_dict() for item in (getattr(report, "conflicts", None) or [])[:10]],
+        "coverage_gaps": [item.to_dict() for item in (getattr(report, "coverage_gaps", None) or [])[:10]],
+        "duplicates": [
+            item.to_dict() for item in (getattr(report, "duplicates", None) or [])[:10]
+        ],
+        "aggregation_relations": list(getattr(report, "aggregation_relations", None) or [])[:10],
+        "matches": [
+            {
+                "source_a": getattr(item, "source_a", ""),
+                "field_a": getattr(item, "field_a", ""),
+                "source_b": getattr(item, "source_b", ""),
+                "field_b": getattr(item, "field_b", ""),
+                "decision": getattr(item, "decision", ""),
+                "comparable": bool(getattr(item, "comparable", False)),
+            }
+            for item in (getattr(report, "matches", None) or [])[:20]
+        ],
+        "geography": [item.to_dict() for item in (getattr(report, "geography", None) or [])[:6]],
+        "review_items": list(getattr(report, "review_items", None) or [])[:10],
+        "warnings": list(getattr(report, "warnings", None) or [])[:10],
+    }
+
+
+def _unit_facts(analysis: AnalysisResult) -> list[dict[str, Any]]:
+    units: list[dict[str, Any]] = []
+    generic = getattr(analysis, "generic", None)
+    for column in getattr(generic, "columns", []) or []:
+        if not getattr(column, "is_numeric", False):
+            continue
+        unit = getattr(column, "unit", "")
+        period_measure = bool(getattr(column, "is_period_measure", False))
+        temporal = bool(getattr(column, "is_temporal_key", False))
+        if not unit and not period_measure and not temporal:
+            continue
+        units.append(
+            {
+                "header": getattr(column, "header", ""),
+                "unit": unit,
+                "unit_dimension": getattr(column, "unit_dimension", ""),
+                "is_period_measure": bool(getattr(column, "is_period_measure", False)),
+                "is_temporal_key": bool(getattr(column, "is_temporal_key", False)),
+            }
+        )
+    return units[:80]
+
+
 def build_facts(
     analysis: AnalysisResult,
     settings: Settings,
@@ -406,9 +545,14 @@ def build_facts(
             "error_cells": analysis.meta.total_error_cells,
         },
         "verified_calculations_from_python": calculations,
+        "domain": _domain_facts(analysis),
         "dataset_profile": _generic_facts(analysis),
         "workbook_intelligence": _intelligence_facts(analysis),
         "period_analysis": _period_facts(analysis),
+        "indicator_periods": _indicator_facts(analysis),
+        "accident_semantics": _accident_facts(analysis),
+        "multi_source": _multi_source_facts(analysis),
+        "unit_separation": _unit_facts(analysis),
         "request_answers": [
             {"title": answer.title, "value": answer.value, "text": answer.text}
             for answer in (getattr(analysis, "request_answers", None) or [])[:14]
@@ -707,12 +851,44 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
                 meta["trimmed_reconciliation"] += 1
                 note("statistical_reconciliation")
                 payload = json.dumps(facts, ensure_ascii=False)
+    indicators = facts.get("indicator_periods")
+    if indicators:
+        while len(payload) > budget and len(indicators.get("comparisons") or []) > 4:
+            indicators["comparisons"] = indicators["comparisons"][:-1]
+            meta["trimmed_generic"] += 1
+            note("indicator_comparisons")
+            payload = json.dumps(facts, ensure_ascii=False)
     if len(payload) > budget:
         facts["sample_rows"] = []
         facts["rules"] = facts["rules"][:2]
         facts["data_gaps"] = facts["data_gaps"][:5]
         if facts.get("primary_table"):
             facts["primary_table"]["headers"] = facts["primary_table"]["headers"][:10]
+        payload = json.dumps(facts, ensure_ascii=False)
+    if len(payload) > budget:
+        # Medium trim before the last resort: structural narrative is valuable,
+        # but a repeated workbook map must not crowd out the verified figures.
+        facts["workbook_intelligence"] = None
+        facts["primary_table"] = None
+        facts["important_anomalies"] = []
+        facts["reconciliation_counts"] = None
+        dataset = facts.get("dataset_profile")
+        if dataset:
+            facts["dataset_profile"] = {
+                "table": dataset.get("table"),
+                "quality": dataset.get("quality"),
+            }
+        domain = facts.get("domain")
+        if domain:
+            facts["domain"] = {
+                "key": domain.get("key"),
+                "label": domain.get("label"),
+                "status": domain.get("status"),
+                "loan_allowed": domain.get("loan_allowed"),
+            }
+        facts["request_answers"] = list(facts.get("request_answers") or [])[:1]
+        facts["rules"] = list(facts.get("rules") or [])[:1]
+        note("medium_payload_trim")
         payload = json.dumps(facts, ensure_ascii=False)
     if len(payload) > budget:
         # Last resort: keep only the verified figures and a note.
@@ -740,14 +916,56 @@ def _trim(facts: dict[str, Any], budget: int) -> tuple[dict[str, Any], dict[str,
                 ],
                 "note": period.get("note"),
             }
+        domain = facts.get("domain")
+        compact_domain = (
+            {
+                "key": domain.get("key"),
+                "label": domain.get("label"),
+                "status": domain.get("status"),
+                "loan_allowed": domain.get("loan_allowed"),
+            }
+            if domain
+            else None
+        )
         facts = {
             "file": facts["file"],
+            "domain": compact_domain,
             "verified_calculations_from_python": facts["verified_calculations_from_python"],
             "dataset_profile": (
                 {"table": dataset.get("table"), "quality": dataset.get("quality")}
                 if dataset else None
             ),
             "period_analysis": compact_period,
+            "indicator_periods": (
+                {
+                    "periods": (facts.get("indicator_periods") or {}).get("periods"),
+                    "comparisons": ((facts.get("indicator_periods") or {}).get("comparisons") or [])[:6],
+                }
+                if facts.get("indicator_periods")
+                else None
+            ),
+            "accident_semantics": (
+                {
+                    "status": (facts.get("accident_semantics") or {}).get("status"),
+                    "metrics": ((facts.get("accident_semantics") or {}).get("metrics") or [])[:8],
+                    "missing": ((facts.get("accident_semantics") or {}).get("missing") or [])[:6],
+                }
+                if facts.get("accident_semantics")
+                else None
+            ),
+            "multi_source": (
+                {
+                    "status": (facts.get("multi_source") or {}).get("status"),
+                    "sources": ((facts.get("multi_source") or {}).get("sources") or [])[:6],
+                    "roles": ((facts.get("multi_source") or {}).get("roles") or [])[:6],
+                    "comparisons": ((facts.get("multi_source") or {}).get("comparisons") or [])[:6],
+                    "conflicts": ((facts.get("multi_source") or {}).get("conflicts") or [])[:4],
+                    "coverage_gaps": ((facts.get("multi_source") or {}).get("coverage_gaps") or [])[:4],
+                    "duplicates": ((facts.get("multi_source") or {}).get("duplicates") or [])[:4],
+                }
+                if facts.get("multi_source")
+                else None
+            ),
             "request_answers": [
                 {"title": item.get("title"), "value": item.get("value")}
                 for item in (facts.get("request_answers") or [])[:10]
@@ -965,6 +1183,36 @@ def allowed_numbers(analysis: AnalysisResult) -> set[str]:
         for count in statistical.counts().values():
             allowed.add(str(count))
         allowed.add(str(len(statistical.warnings)))
+    indicators = getattr(analysis, "indicator_periods", None)
+    if indicators is not None:
+        for label in getattr(indicators, "periods", None) or []:
+            for token in re.findall(r"\d{2,4}", normalize_digits(str(label))):
+                try:
+                    allowed.add(canonical_number(Decimal(token)))
+                except ArithmeticError:
+                    continue
+        for item in getattr(indicators, "observations", None) or []:
+            if isinstance(item.value, Decimal):
+                allowed.add(canonical_number(item.value))
+        for item in getattr(indicators, "comparisons", None) or []:
+            for value in (item.previous, item.current, item.difference, item.percent):
+                if isinstance(value, Decimal):
+                    allowed.add(canonical_number(value))
+    integration = getattr(analysis, "integration", None)
+    for label in getattr(integration, "periods", None) or []:
+        for token in re.findall(r"\d{2,4}", normalize_digits(str(label))):
+            try:
+                allowed.add(canonical_number(Decimal(token)))
+            except ArithmeticError:
+                continue
+    accidents = getattr(analysis, "accident_semantics", None)
+    if accidents is not None:
+        for finding in getattr(accidents, "findings", None) or []:
+            for value in (getattr(finding, "evidence", {}) or {}).values():
+                if isinstance(value, Decimal):
+                    allowed.add(canonical_number(value))
+        for name in ("zones", "passages", "missing", "metrics"):
+            allowed.add(str(len(getattr(accidents, name, None) or [])))
     for loan in analysis.loans:
         for value in (loan.principal, loan.installment, loan.installment_count, loan.contract_repayment):
             if isinstance(value, Decimal):

@@ -130,7 +130,7 @@ def _is_identifier_column(column: ColumnProfile) -> bool:
 
 
 def _is_measure_column(column: ColumnProfile) -> bool:
-    return column.statistical_role in {DataRole.NUMERIC_MEASURE, DataRole.CALCULATED}
+    return column.statistical_role in {DataRole.NUMERIC_MEASURE, DataRole.PERIOD_MEASURE, DataRole.CALCULATED}
 
 
 def _numeric_cells(

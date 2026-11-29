@@ -103,7 +103,7 @@ def build_folder_content(
 
     report_title = title or "گزارش تحلیلی چندمنبعی"
     analyses_count = len(analyses)
-    failed = [item for item in files if getattr(item, "status", "") != "تحلیل شد"]
+    failed = [item for item in files if getattr(item, "status", "") not in {"تحلیل شد", "خوانده شد"}]
     all_blocks = [block for item in analyses for block in _blocks(item.analysis)]
     periods = sorted({period for item in analyses for period in getattr(item.analysis.integration, "periods", []) or []})
     if not periods and indicators is not None:
@@ -233,18 +233,31 @@ def build_folder_content(
 
     if matching is not None:
         rows = []
-        for decision in list(getattr(matching, "decisions", []) or [])[:60]:
-            members = "؛ ".join(
-                _text(getattr(member, "display_label", "")) for member in getattr(decision, "members", []) or []
-            )
+        for bucket in ("matches", "probable", "ambiguities"):
+            for decision in list(getattr(matching, bucket, []) or [])[:20]:
+                members = "؛ ".join(
+                    _text(getattr(member, "display_label", ""))
+                    for member in getattr(decision, "members", []) or []
+                )
+                rows.append(
+                    [
+                        _text(getattr(decision, "status_label", "")),
+                        _text(getattr(decision, "kind_label", "")),
+                        _text(getattr(decision, "normalized_label", "")),
+                        members or "—",
+                        "بله" if getattr(decision, "comparable", False) else "خیر",
+                        _text(getattr(decision, "reason", "")),
+                    ]
+                )
+        for rejection in list(getattr(matching, "rejections", []) or [])[:20]:
             rows.append(
                 [
-                    _text(getattr(decision, "status", "")),
-                    _text(getattr(decision, "kind_label", "")),
-                    _text(getattr(decision, "normalized_label", "")),
-                    members or "—",
-                    "بله" if getattr(decision, "comparable", False) else "خیر",
-                    _text(getattr(decision, "reason", "")),
+                    "رد‌شده",
+                    "—",
+                    _text(getattr(getattr(rejection, "left", None), "normalized_label", "")),
+                    _text(getattr(getattr(rejection, "left", None), "display_label", "")),
+                    "خیر",
+                    _text(getattr(rejection, "reason", "")),
                 ]
             )
         if rows and len(analyses) > 1:
@@ -460,6 +473,189 @@ def build_folder_content(
             warnings.append(
                 "دروازه کیفیت پیش از تولید سند وضعیت قبول ندارد؛ این سند موفقیت کامل گزارش نمی‌شود."
             )
+
+    multi = getattr(result, "multi_source", None)
+    evidence = getattr(result, "evidence", None)
+    reasoning = getattr(result, "reasoning", None)
+    if multi is not None:
+        roles = {
+            _text(getattr(item, "source", "")): _text(getattr(item, "label_fa", ""))
+            for item in (getattr(multi, "roles", []) or [])
+        }
+        rows = []
+        for source in list(getattr(multi, "sources", []) or [])[:20]:
+            source_name = _text(getattr(source, "name", ""))
+            rows.append(
+                [
+                    source_name,
+                    _text(getattr(source, "domain_label", "")),
+                    _text(len(getattr(source, "metrics", []) or [])),
+                    "، ".join(list(getattr(source, "periods", []) or [])[:5]) or "—",
+                    roles.get(source_name, "—"),
+                ]
+            )
+        sections.append(
+            ReportSection(
+                "شناسنامه منابع چندگانه",
+                [
+                    ReportRow("وضعیت", _text(getattr(multi, "status", ""))),
+                    ReportRow("تعداد منبع", _text(len(getattr(multi, "sources", []) or []))),
+                    ReportRow("تعارض منابع", _text(len(getattr(multi, "conflicts", []) or []))),
+                    ReportRow("شکاف پوشش", _text(len(getattr(multi, "coverage_gaps", []) or []))),
+                ],
+            )
+        )
+        if rows:
+            tables.append(
+                ReportTable(
+                    "منابع، دامنه و دوره",
+                    ["منبع", "دامنه موضوعی", "تعداد شاخص", "دوره‌ها", "نقش"],
+                    rows,
+                    caption="نقش هر منبع از شواهد محتوایی تعیین شده است؛ فایل الگو منبع آمار نیست.",
+                )
+            )
+        if getattr(multi, "conflicts", None):
+            tables.append(
+                ReportTable(
+                    "تعارض‌های بین منابع",
+                    ["نوع", "منابع", "توضیح"],
+                    [
+                        [
+                            _text(getattr(item, "kind", "")),
+                            "، ".join(getattr(item, "sources", []) or []),
+                            _text(getattr(item, "detail", "")),
+                        ]
+                        for item in list(getattr(multi, "conflicts", []))[:30]
+                    ],
+                    caption="هیچ مقدار متناقض حذف یا اصلاح نشد.",
+                )
+            )
+        if getattr(multi, "coverage_gaps", None):
+            tables.append(
+                ReportTable(
+                    "شکاف پوشش شاخص‌ها",
+                    ["منبع فاقد شاخص", "شاخص غایب", "منابع دارای شاخص"],
+                    [
+                        [
+                            _text(getattr(item, "source", "")),
+                            _text(getattr(item, "indicator", "")),
+                            "، ".join(getattr(item, "other_sources", []) or []) or "—",
+                        ]
+                        for item in list(getattr(multi, "coverage_gaps", []))[:30]
+                    ],
+                    caption="شاخص غایب صفر فرض نشد و در محدودیت نتیجه‌گیری ثبت شد.",
+                )
+            )
+        shared = [
+            item
+            for item in list(getattr(multi, "comparisons", []) or [])
+            if getattr(item, "kind", "") == "shared_indicator"
+        ]
+        if shared:
+            tables.append(
+                ReportTable(
+                    "مقایسه شاخص‌های مشترک بین منابع",
+                    ["شاخص", "دوره", "منبع اول", "مقدار اول", "منبع دوم", "مقدار دوم", "اختلاف", "وضعیت"],
+                    [
+                        [
+                            _text(getattr(item, "indicator", "")),
+                            _text(getattr(item, "period_a", "")),
+                            _text(getattr(item, "source_a", "")),
+                            _number(getattr(item, "value_a", None)),
+                            _text(getattr(item, "source_b", "")),
+                            _number(getattr(item, "value_b", None)),
+                            _number(getattr(item, "difference", None)),
+                            _text(getattr(item, "status", "")),
+                        ]
+                        for item in shared[:40]
+                    ],
+                    caption="همین شاخص و همین دوره در دو منبع جداگانه مقایسه شد؛ هیچ جمع بین منبعی ساخته نشد.",
+                    source_note="آدرس سلول هر دو سوی مقایسه در بسته شواهد ثبت است.",
+                )
+            )
+        if getattr(multi, "duplicates", None):
+            tables.append(
+                ReportTable(
+                    "تکرار و روابط تجمیع",
+                    ["نوع", "منابع", "توضیح", "تجمیع مجاز"],
+                    [
+                        [
+                            _text(getattr(item, "kind", "")),
+                            "، ".join(getattr(item, "sources", []) or []) or "—",
+                            _text(getattr(item, "detail", "")),
+                            "بله" if getattr(item, "safe_to_aggregate", False) else "خیر",
+                        ]
+                        for item in list(getattr(multi, "duplicates", []))[:30]
+                    ],
+                    caption="تکرار، جمع کل و زیرمجموعه بدون حذف داده ثبت می‌شوند؛ هیچ ردیفی با تصمیم مدل حذف نشد.",
+                )
+            )
+    if reasoning is not None:
+        sections.append(
+            ReportSection(
+                "تفکیک واقعیت و استنباط",
+                [
+                    ReportRow("واقعیت مشاهده‌شده", _text(len(getattr(reasoning, "observed_facts", []) or []))),
+                    ReportRow("واقعیت محاسبه‌شده", _text(len(getattr(reasoning, "calculated_facts", []) or []))),
+                    ReportRow(
+                        "تفسیر پشتیبانی‌شده",
+                        _text(len(getattr(reasoning, "supported_interpretations", []) or [])),
+                    ),
+                    ReportRow("فرضیه قابل بررسی", _text(len(getattr(reasoning, "hypotheses", []) or []))),
+                    ReportRow("نامشخص", _text(len(getattr(reasoning, "unknowns", []) or []))),
+                    ReportRow("پیشنهاد مدیریتی", _text(len(getattr(reasoning, "recommendations", []) or []))),
+                ],
+            )
+        )
+        rec_rows = []
+        for item in list(getattr(reasoning, "recommendations", []) or [])[:30]:
+            rec_rows.append(
+                [
+                    _text(getattr(item, "recommendation_id", "")),
+                    _text(getattr(item, "problem", "")),
+                    _text(getattr(item, "evidence", "")),
+                    _text(getattr(item, "analysis", "")),
+                    _text(getattr(item, "action", "")),
+                    _text(getattr(item, "responsible_unit", "")),
+                    _text(getattr(item, "success_metric", "")),
+                    "دارد" if getattr(item, "backed_by_data", False) else "نیازمند داده",
+                ]
+            )
+        if rec_rows:
+            tables.append(
+                ReportTable(
+                    "پیشنهادهای مدیریتی",
+                    ["شناسه", "مسئله", "شواهد", "نتیجه تحلیل", "اقدام", "واحد مسئول", "شاخص سنجش", "پشتوانه"],
+                    rec_rows,
+                    caption="پیشنهاد بدون پشتوانه آماری به‌عنوان نتیجه قطعی ارائه نمی‌شود.",
+                    source_note="هر پیشنهاد به شناسه‌های شواهد در بسته شواهد متصل است.",
+                )
+            )
+        if getattr(reasoning, "limitations", None):
+            sections.append(
+                ReportSection(
+                    "محدودیت‌های نتیجه‌گیری",
+                    [ReportRow("محدودیت", item) for item in list(reasoning.limitations)[:20]],
+                )
+            )
+        if getattr(reasoning, "causal_request", False):
+            sections.append(
+                ReportSection(
+                    "پاسخ به درخواست علّی",
+                    [ReportRow("وضعیت", reasoning.causal_answer or "شواهد علّی کافی نیست.")],
+                )
+            )
+    if evidence is not None:
+        sections.append(
+            ReportSection(
+                "بسته شواهد",
+                [
+                    ReportRow("وضعیت اعتبار شواهد", _text(getattr(evidence, "status", ""))),
+                    ReportRow("تعداد ادعا", _text(len(getattr(evidence, "claims", []) or []))),
+                    ReportRow("تعداد منبع سلولی", _text(len(getattr(evidence, "sources", []) or []))),
+                ],
+            )
+        )
 
     executive_summary = [
         f"{len(files)} فایل منبع شناسایی شد و {analyses_count} فایل تحلیل شد.",

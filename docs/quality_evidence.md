@@ -31,6 +31,9 @@ this file; it is never presented as the result of a later run.
 | Release-stabilization changes | Documentation, deployment hardening, release builder and tests only; no analysis, calculation, report or UI behaviour changed |
 | Phase 03 implementation | `feat/phase-03-document-ingestion`; adaptive headers, merge consolidation, row roles, intermediate records, Word/PDF/PPTX extraction and extraction reports |
 | Phase 03 sandbox evidence | 466 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -m "not requires_sample"`) |
+| Phase 04 implementation | `phase-04-multi-source-intelligence`; DOM-01..03, domain profiles, multi-source engine, evidence package, reasoning pipeline, folder `use_ai` control |
+| Phase 04 sandbox evidence | 485 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"`) |
+| Phase 04 review correction | shared-indicator cross-source comparisons, record-duplicate evidence, missing-side comparisons, document domain evidence, report Qwen-role/coverage sections, duplicate model-narrative guard |
 
 ## Evidence labels
 
@@ -38,6 +41,67 @@ this file; it is never presented as the result of a later run.
 - `[GHA-WIN]`: GitHub-hosted Windows Actions runner. This is CI evidence, not the user's local installation.
 - `[WIN-TARGET]`: the actual user environment at `F:\Local-Office-AI`, Python 3.14.7. Not accessed or validated from this session.
 
+
+## Phase 04 evidence (multi-source intelligence and domain reasoning)
+
+### Implemented in the sandbox [SBX]
+
+- Domain profiles score filename, sheet names, titles, headers, block titles,
+  row labels and document text. Loan wording stays inactive without its own
+  evidence and never overrides stronger accident/violation evidence (AI-04).
+- Weekly/annual/quarterly/half-year/monthly period support and row-indicator
+  comparison; a missing side is `None` with `previous_missing` /
+  `current_missing`, never a fabricated zero.
+- The multi-source engine consumes existing analyzers only. It reports source
+  roles, field matches, within-source period changes, same-indicator
+  comparisons between different sources, conflicts with cell addresses,
+  coverage gaps, geography and duplicate/total relations. Record-level
+  duplicates are a separate kind from exact table groups.
+- Evidence claims carry source IDs, file/sheet/location, raw and calculated
+  values, method, Qwen request ID, validation, confidence and limitations.
+  Model text with an unapproved number becomes `unknown`/`FAIL`.
+- Reasoning separates observed facts, calculated facts, supported
+  interpretations, hypotheses, recommendations and unknowns. A relationship
+  request gets a non-causal hypothesis; a causal request without controlled
+  evidence is refused. At least ten management recommendations carry problem,
+  evidence, analysis, action, responsible unit and success metric.
+- The workflow admits a model narrative once; the reasoning pipeline does not
+  add the same request ID again. Every Qwen role is reported when the model
+  response was used, and `used_in_output` is derived from a successful
+  non-empty call.
+- Excel audit sheets «بسته شواهد» and «استدلال و پیشنهادها» show claims and
+  Qwen role/call usage. Folder XLSX and DOCX reports show roles, comparisons,
+  matches, gaps, duplicates, geography, recommendations and limitations.
+- Folder `use_ai` really controls the analyzer call; `use_ai=False` records no
+  model call, and a folder with only non-tabular documents states that no AI
+  data analysis ran instead of silently appearing enabled.
+
+### Test run [SBX]
+
+```text
+python -m pytest tests/test_phase04_multi_source.py -o addopts="" -q
+-> 19 passed (exit 0)
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+-> 485 passed, 3 skipped, 36 deselected (exit 0)
+```
+
+The 3 skips are the two PySide6 UI tests (no `libEGL.so.1`) and the opt-in real
+Ollama test (no Ollama service/model). The 36 `requires_sample` tests still need
+the private workbook.
+
+### Known Phase 04 limits [SBX]
+
+`NOT VERIFIED — OWNER WINDOWS TARGET ACCEPTANCE REQUIRED`: the three reference
+documents (`5ماهه تصادفات.xlsx`, `شهريار 5 ماهه 1405.xlsx`, `دیییییی.docx`) are
+not in this repository, and no real Qwen narrative was produced in this sandbox.
+The synthetic tests exercise the contract, not the owner's files.
+
+- Matching is pairwise and has no large-folder performance guarantee.
+- An unknown synonym is `ambiguous`, not guessed.
+- Extracted document tables are supporting evidence; their values are not
+  pooled into Excel totals.
+- The relationship output is a hypothesis for review, not a correlation test.
 
 ## Phase 03 evidence (document ingestion and structured extraction)
 
@@ -624,7 +688,7 @@ Sandbox: Linux, CPython 3.13.15, pytest 9.2.0. Not Windows-target validation.
 
 ```text
 python -m pytest tests/test_duplicate_control.py -o addopts="" -q
--> 18 passed in 2.84s (exit 0)
+-> 19 passed in 2.84s (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
 -> 300 passed, 2 skipped, 36 deselected, 1 xfailed in 36.52s (exit 0)
@@ -1053,7 +1117,7 @@ python -m pytest tests/test_semantic_matching.py -o addopts="" -q -m "not requir
 -> 23 passed in 1.91s (exit 0)
 
 python -m pytest tests/test_duplicate_control.py -o addopts="" -q
--> 18 passed in 2.32s (exit 0)
+-> 19 passed in 2.32s (exit 0)
 
 python -m pytest tests/test_quality_gate.py -o addopts="" -q
 -> 9 passed in 1.48s (exit 0)

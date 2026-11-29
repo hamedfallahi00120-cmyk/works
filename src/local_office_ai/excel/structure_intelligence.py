@@ -1333,6 +1333,7 @@ class StructureIntelligenceAnalyzer:
 
         measures = {
             DataRole.NUMERIC_MEASURE,
+            DataRole.PERIOD_MEASURE,
             DataRole.CALCULATED,
         }
         period_columns = [

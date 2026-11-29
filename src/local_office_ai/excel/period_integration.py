@@ -26,7 +26,11 @@ from typing import Any, Iterable
 from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.models import ColumnRole, ValueKind
 from local_office_ai.core.settings import Settings
-from local_office_ai.excel.normalization import parse_value
+from local_office_ai.excel.normalization import (
+    gregorian_to_jalali,
+    parse_value,
+)
+from local_office_ai.excel.period_alignment import NormalizedPeriod, parse_period
 from local_office_ai.excel.sheet_analyzer import JALALI_MONTHS, SheetGrid
 
 LOGGER = get_logger(__name__)
@@ -59,10 +63,16 @@ class PeriodTotal:
     declared_total: Decimal | None = None
     verification: str = NOT_CHECKED
     note: str = ""
+    # A monthly cell keeps a month name; a year/quarter sheet has no month
+    # name and is bucketed by its period span (``year`` or ``1-3``).  The
+    # bucket key pairs like-for-like positions across two periods.
+    granularity: str = "month"
+    bucket: str = ""
+    bucket_index: int | None = None
 
     @property
     def label(self) -> str:
-        return f"{self.month} {self.period}".strip()
+        return f"{self.bucket or self.month} {self.period}".strip()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -70,6 +80,9 @@ class PeriodTotal:
             "period": self.period,
             "month": self.month,
             "month_index": self.month_index,
+            "granularity": self.granularity,
+            "bucket": self.bucket or self.month,
+            "bucket_index": self.bucket_index,
             "source": self.source,
             "total": _text(self.total),
             "observations": self.observations,
@@ -93,6 +106,9 @@ class ChangeResult:
     months_missing: list[str] = field(default_factory=list)
     incomplete_excluded: list[str] = field(default_factory=list)
     note: str = ""
+    granularity: str = "month"
+    buckets_used: list[str] = field(default_factory=list)
+    buckets_missing: list[str] = field(default_factory=list)
 
     @property
     def direction(self) -> str:
@@ -117,6 +133,9 @@ class ChangeResult:
             "months_missing": list(self.months_missing),
             "incomplete_excluded": list(self.incomplete_excluded),
             "note": self.note,
+            "granularity": self.granularity,
+            "buckets_used": list(self.buckets_used),
+            "buckets_missing": list(self.buckets_missing),
         }
 
 
@@ -139,6 +158,24 @@ class MetricSeries:
             if cell.period == period and cell.month == month:
                 return cell
         return None
+
+    def buckets(self, period: str | None = None) -> list[str]:
+        """Bucket keys in order: month names, or ``year``/``1-3`` for y/q data."""
+
+        seen: dict[str, int] = {}
+        for cell in self.cells:
+            if period is not None and cell.period != period:
+                continue
+            key = cell.bucket or cell.month
+            if not key:
+                continue
+            index = cell.bucket_index if cell.bucket_index is not None else 999
+            if key not in seen or index < seen[key]:
+                seen[key] = index
+        return [key for key, _ in sorted(seen.items(), key=lambda item: (item[1], item[0]))]
+
+    def granularities(self) -> set[str]:
+        return {cell.granularity for cell in self.cells if cell.total is not None}
 
     # -- aggregates ---------------------------------------------------- #
     def total(self, period: str, *, include_incomplete: bool = False) -> Decimal | None:
@@ -218,6 +255,10 @@ class MetricSeries:
         return result
 
     def compare(self, period_a: str, period_b: str) -> ChangeResult:
+        cells_a_all = [cell for cell in self.cells if cell.period == period_a]
+        cells_b_all = [cell for cell in self.cells if cell.period == period_b]
+        if not self._is_monthly(cells_a_all + cells_b_all):
+            return self._compare_buckets(period_a, period_b, cells_a_all, cells_b_all)
         cells_a = {cell.month: cell for cell in self.cells if cell.period == period_a}
         cells_b = {cell.month: cell for cell in self.cells if cell.period == period_b}
         months = [
@@ -294,6 +335,95 @@ class MetricSeries:
             note=" ".join(note_parts),
         )
 
+    @staticmethod
+    def _is_monthly(cells: list[PeriodTotal]) -> bool:
+        if not cells:
+            return True
+        return all(cell.granularity == "month" and bool(cell.month) for cell in cells)
+
+    def _compare_buckets(
+        self,
+        period_a: str,
+        period_b: str,
+        cells_a: list[PeriodTotal],
+        cells_b: list[PeriodTotal],
+    ) -> ChangeResult:
+        """Compare year/quarter buckets without inventing a month series.
+
+        The pairing key is the bucket label inside the period (``year`` or
+        ``1-3``); the period provides the year.  A metric that exists in only one
+        period keeps a ``None`` side and a ``WARNING``, never zero.
+        """
+
+        granularity = next(
+            (cell.granularity for cell in [*cells_a, *cells_b] if cell.granularity), "period"
+        )
+        by_bucket_a: dict[str, list[PeriodTotal]] = {}
+        by_bucket_b: dict[str, list[PeriodTotal]] = {}
+        for cell in cells_a:
+            by_bucket_a.setdefault(cell.bucket or cell.period, []).append(cell)
+        for cell in cells_b:
+            by_bucket_b.setdefault(cell.bucket or cell.period, []).append(cell)
+        common = [
+            bucket
+            for bucket in self.buckets(period_a)
+            if bucket in by_bucket_b
+        ]
+        missing = [bucket for bucket in by_bucket_a if bucket not in by_bucket_b] + [
+            bucket for bucket in by_bucket_b if bucket not in by_bucket_a
+        ]
+        complete = [
+            bucket
+            for bucket in common
+            if all(cell.total is not None and cell.complete for cell in by_bucket_a[bucket] + by_bucket_b[bucket])
+        ]
+        if not complete:
+            return ChangeResult(
+                period_a=period_a,
+                period_b=period_b,
+                total_a=None,
+                total_b=None,
+                months_missing=[],
+                note="هیچ دوره مشترک و کاملی برای مقایسه سالانه/فصلی وجود ندارد.",
+                granularity=granularity,
+                buckets_used=[],
+                buckets_missing=common or missing,
+            )
+        total_a = sum(
+            (cell.total for bucket in complete for cell in by_bucket_a[bucket]),
+            ZERO,
+        )
+        total_b = sum(
+            (cell.total for bucket in complete for cell in by_bucket_b[bucket]),
+            ZERO,
+        )
+        difference = total_b - total_a
+        percent = (
+            (difference / abs(total_a) * HUNDRED).quantize(Decimal("0.01"))
+            if total_a != ZERO
+            else None
+        )
+        note = (
+            "مقایسه سالانه/فصلی فقط روی دوره‌های مشترک و کامل انجام شد؛ "
+            "هیچ ماه یا بخشی از دوره به‌صورت ناقص جمع نشد."
+        )
+        if missing:
+            note += " دوره بدون داده در یک طرف: " + "، ".join(missing) + "."
+        return ChangeResult(
+            period_a=period_a,
+            period_b=period_b,
+            total_a=total_a,
+            total_b=total_b,
+            difference=difference,
+            percent=percent,
+            months_used=complete,
+            months_missing=[],
+            note=note,
+            granularity=granularity,
+            buckets_used=complete,
+            buckets_missing=missing,
+        )
+
     def to_dict(self) -> dict[str, Any]:
         periods = self.periods()
         return {
@@ -342,6 +472,10 @@ class IntegrationCheck:
 class PeriodIntegration:
     source_kind: str = "workbook"
     months: list[str] = field(default_factory=list)
+    # Year/quarter data has no month names; bucket labels keep the comparison
+    # position (``year``, ``1-3``) explicit instead of pretending to be monthly.
+    buckets: list[str] = field(default_factory=list)
+    granularity: str = "month"
     periods: list[str] = field(default_factory=list)
     series: list[MetricSeries] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
@@ -397,11 +531,33 @@ class PeriodIntegration:
         }
         return [name for name in JALALI_MONTHS if name in months]
 
+    def period_buckets(self, period: str) -> list[str]:
+        seen: dict[str, int] = {}
+        for item in self.series:
+            for cell in item.cells:
+                if cell.period != period or cell.total is None or not cell.complete:
+                    continue
+                key = cell.bucket or cell.month
+                if not key:
+                    continue
+                index = cell.bucket_index if cell.bucket_index is not None else 999
+                if key not in seen or index < seen[key]:
+                    seen[key] = index
+        return [key for key, _ in sorted(seen.items(), key=lambda item: (item[1], item[0]))]
+
     def periods_summary(self) -> str:
         """Human label per period: month count plus a flag for partly covered periods."""
 
         if not self.periods:
             return "—"
+        if not self.months:
+            labels = []
+            widest = max(len(self.period_buckets(period)) for period in self.periods)
+            for period in self.periods:
+                count = len(self.period_buckets(period))
+                suffix = " — فقط بخشی از دوره‌ها" if 0 < count < widest else ""
+                labels.append(f"{period} ({count} دوره{suffix})")
+            return "، ".join(labels)
         widest = max(len(self.period_months(period)) for period in self.periods)
         labels = []
         for period in self.periods:
@@ -426,7 +582,7 @@ class PeriodIntegration:
         return max(
             self.periods,
             key=lambda period: (
-                len(self.period_months(period)),
+                len(self.period_months(period) or self.period_buckets(period)),
                 self.period_observations(period),
                 period,
             ),
@@ -435,23 +591,31 @@ class PeriodIntegration:
     def comparison_periods(self) -> list[str]:
         """The two periods that are actually comparable in this workbook."""
 
-        substantial = [
-            period
-            for period in self.periods
-            if len(self.period_months(period)) >= 2
-        ]
+        if not self.months:
+            substantial = [
+                period for period in self.periods if self.period_buckets(period)
+            ]
+        else:
+            substantial = [
+                period
+                for period in self.periods
+                if len(self.period_months(period)) >= 2
+            ]
         if len(substantial) < 2:
             return substantial
         return substantial[-2:]
 
     @property
     def is_usable(self) -> bool:
-        return len(self.months) >= 2 and bool(self.series)
+        has_positions = len(self.months) >= 2 or len(self.buckets) >= 2
+        return has_positions and bool(self.series)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "source_kind": self.source_kind,
             "months": list(self.months),
+            "buckets": list(self.buckets),
+            "granularity": self.granularity,
             "periods": list(self.periods),
             "sources": list(self.sources),
             "excluded_sources": list(self.excluded_sources),
@@ -465,6 +629,101 @@ class PeriodIntegration:
             "warnings": list(self.warnings),
             "series": [item.to_dict() for item in self.series],
         }
+
+
+# --------------------------------------------------------------------------- #
+# Year / quarter helpers
+# --------------------------------------------------------------------------- #
+def _jalali_month_span(period: NormalizedPeriod) -> list[int]:
+    if period.start is None or period.end is None:
+        return []
+    jy1, jm1, _ = gregorian_to_jalali(period.start.year, period.start.month, period.start.day)
+    jy2, jm2, _ = gregorian_to_jalali(period.end.year, period.end.month, period.end.day)
+    months: list[int] = []
+    year, month = jy1, jm1
+    while (year, month) <= (jy2, jm2) and len(months) < 12:
+        months.append(month)
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+    return months
+
+
+def _period_granularity(text: str) -> str:
+    period = parse_period(text)
+    if period is None or period.year is None:
+        return ""
+    if period.granularity == "year":
+        return "year"
+    if period.granularity == "range":
+        span = _jalali_month_span(period)
+        if len(span) == 3:
+            return "quarter"
+        if len(span) == 6:
+            return "half_year"
+        return "range"
+    if period.granularity == "month":
+        return "month"
+    return period.granularity or "period"
+
+
+def _bucket_key(text: str, granularity: str) -> str:
+    period = parse_period(text)
+    if period is None or period.year is None:
+        return ""
+    if granularity == "year":
+        return "year"
+    if granularity in {"quarter", "half_year", "range"}:
+        span = _jalali_month_span(period)
+        if span:
+            return f"{min(span)}-{max(span)}"
+        return granularity
+    if period.month is not None:
+        return f"{period.month:02d}"
+    return granularity
+
+
+def _bucket_index(text: str, granularity: str) -> int | None:
+    period = parse_period(text)
+    if period is None:
+        return None
+    if granularity == "year":
+        return 1
+    if period.month is not None:
+        return period.month
+    span = _jalali_month_span(period)
+    return min(span) if span else None
+
+
+def _sheet_period_info(sheet: Any) -> tuple[str, str, str, int | None]:
+    """Return the sheet's own period label, granularity, bucket and index."""
+
+    candidates = [str(item) for item in (getattr(sheet, "periods", []) or [])]
+    candidates.extend(str(item) for item in (getattr(sheet, "sheet_years", []) or []))
+    candidates.extend(str(item) for item in (getattr(sheet, "title_years", []) or []))
+    for raw in candidates:
+        granularity = _period_granularity(raw)
+        if not granularity:
+            continue
+        bucket = _bucket_key(raw, granularity)
+        if not bucket:
+            continue
+        period = parse_period(raw)
+        label = str(raw)
+        if period is not None and period.year is not None:
+            label = str(period.year) if granularity == "year" else (period.label or raw)
+        return label, granularity, bucket, _bucket_index(raw, granularity)
+    return "", "", "", None
+
+
+def _combine_granularity(values: Iterable[str]) -> str:
+    present = {value for value in values if value}
+    if not present:
+        return "month"
+    if len(present) == 1:
+        return next(iter(present))
+    return "mixed"
 
 
 # --------------------------------------------------------------------------- #
@@ -490,6 +749,8 @@ class PeriodIntegrator:
         integration = PeriodIntegration(source_kind=source_kind)
         series: dict[str, MetricSeries] = {}
         month_set: set[str] = set()
+        bucket_set: set[str] = set()
+        granularity_set: set[str] = set()
         period_set: set[str] = set()
         sources: list[str] = []
         checked = 0
@@ -504,7 +765,11 @@ class PeriodIntegrator:
                 continue
             month = getattr(sheet, "month", "") or ""
             month_index = getattr(sheet, "month_index", None)
-            if not month or month_index is None:
+            monthly = bool(month and month_index is not None)
+            sheet_period, sheet_granularity, sheet_bucket, sheet_bucket_index = (
+                _sheet_period_info(sheet)
+            )
+            if not monthly and not sheet_period:
                 if sheet.column_totals:
                     integration.excluded_sources.append(sheet.sheet)
                 continue
@@ -521,7 +786,22 @@ class PeriodIntegrator:
                 metric = str(record.get("metric") or "")
                 total = record.get("total")
                 letter = str(record.get("letter") or "")
-                if not metric or not period or letter == "":
+                if not metric or letter == "":
+                    continue
+                cell_granularity = "month"
+                cell_bucket = month
+                cell_bucket_index = month_index
+                if monthly:
+                    if not period:
+                        continue
+                else:
+                    period = period or sheet_period
+                    cell_granularity = _period_granularity(period) or sheet_granularity
+                    cell_bucket = _bucket_key(period, cell_granularity) or sheet_bucket
+                    cell_bucket_index = _bucket_index(period, cell_granularity)
+                    if cell_bucket_index is None:
+                        cell_bucket_index = sheet_bucket_index
+                if not period or not cell_bucket:
                     continue
                 if isinstance(total, (int, float)) and not isinstance(total, bool):
                     total = Decimal(str(total))
@@ -537,6 +817,9 @@ class PeriodIntegrator:
                     observations=int(record.get("count") or 0),
                     complete=completeness,
                     total_address=f"{letter}{total_row_number}" if total_row_number else "",
+                    granularity=cell_granularity,
+                    bucket=cell_bucket,
+                    bucket_index=cell_bucket_index,
                 )
                 if grid is not None:
                     verification, recomputed = self._verify(grid, sheet, letter, total)
@@ -550,13 +833,25 @@ class PeriodIntegrator:
                     cell.declared_total = declared
                 bucket = series.setdefault(metric, MetricSeries(metric=metric))
                 bucket.cells.append(cell)
-                month_set.add(month)
+                granularity_set.add(cell_granularity)
+                if monthly:
+                    month_set.add(month)
+                else:
+                    bucket_set.add(cell_bucket)
                 period_set.add(period)
 
         for bucket in series.values():
-            bucket.cells.sort(key=lambda item: (item.month_index or 99, item.period))
+            bucket.cells.sort(
+                key=lambda item: (
+                    item.month_index if item.month_index is not None else 99,
+                    item.bucket_index if item.bucket_index is not None else 99,
+                    item.period,
+                )
+            )
 
         integration.months = [name for name in JALALI_MONTHS if name in month_set]
+        integration.buckets = sorted(bucket_set)
+        integration.granularity = _combine_granularity(granularity_set)
         integration.periods = _ordered_periods(period_set)
         newest = integration.periods[-1] if integration.periods else ""
         integration.series = sorted(
@@ -584,16 +879,22 @@ class PeriodIntegrator:
         merged = PeriodIntegration(source_kind=source_kind)
         buckets: dict[str, MetricSeries] = {}
         months: set[str] = set()
+        period_buckets: set[str] = set()
+        granularities: set[str] = set()
         periods: set[str] = set()
         for integration in integrations:
             for sheet in integration.excluded_sources:
                 merged.excluded_sources.append(sheet)
             for name in integration.sources:
                 merged.sources.append(name)
+            granularities.add(integration.granularity)
             for bucket in integration.series:
                 target = buckets.setdefault(bucket.metric, MetricSeries(metric=bucket.metric))
                 target.cells.extend(bucket.cells)
                 months.update(bucket.months())
+                for cell in bucket.cells:
+                    if cell.granularity != "month" and cell.bucket:
+                        period_buckets.add(cell.bucket)
                 periods.update(bucket.periods())
             merged.verified_cells += integration.verified_cells
             merged.mismatched_cells += integration.mismatched_cells
@@ -603,9 +904,14 @@ class PeriodIntegrator:
                     merged.warnings.append(warning)
         merged.series = list(buckets.values())
         merged.months = [name for name in JALALI_MONTHS if name in months]
+        merged.buckets = sorted(period_buckets)
+        merged.granularity = _combine_granularity(granularities)
         merged.periods = _ordered_periods(periods)
         merged.suspicious_periods = _suspicious_periods(merged)
         merged.checks = self._checks(merged)
+        for warning in self._warnings(merged):
+            if warning not in merged.warnings:
+                merged.warnings.append(warning)
         return merged
 
     # ------------------------------------------------------------------ #
@@ -851,8 +1157,12 @@ def _suspicious_periods(integration: PeriodIntegration) -> list[str]:
 
     if not integration.periods:
         return []
-    main = integration.main_period()
     coverage = {period: len(integration.period_months(period)) for period in integration.periods}
+    if not any(coverage.values()):
+        # Year/quarter data has no month coverage; it is not a mislabelled
+        # monthly period and must not be marked suspicious.
+        return []
+    main = integration.main_period()
     threshold = max(2, coverage.get(main, 0) // 2)
     return [
         period

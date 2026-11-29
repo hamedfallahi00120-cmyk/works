@@ -63,6 +63,7 @@ KIND_FA = {
 DATA_ROLE_FA = {
     DataRole.IDENTIFIER: "شناسه",
     DataRole.TEMPORAL_KEY: "کلید زمانی",
+    DataRole.PERIOD_MEASURE: "اندازه دوره‌ای",
     DataRole.NUMERIC_MEASURE: "متغیر اندازه‌گیری",
     DataRole.CATEGORICAL: "دسته‌بندی",
     DataRole.GROUP: "گروه‌بندی",

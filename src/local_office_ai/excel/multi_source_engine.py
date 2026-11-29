@@ -1,0 +1,889 @@
+"""Cross-source intelligence over already-analyzed administrative sources.
+
+This engine never re-parses a cell and never recalculates an aggregate.  It
+reads the evidence Python already produced (semantic matching, indicator
+periods, accident semantics, duplicate control, statistical reconciliation and
+the period matrix) and answers the multi-source questions:
+
+* which source is primary, secondary, or only a report pattern;
+* which fields mean the same thing and which only look alike;
+* which indicators are comparable across periods and which are not;
+* where two sources disagree on a value, a unit or a period;
+* which indicator is absent from a source (coverage gap);
+* whether the geographic scope (zone/passage) is the same;
+* which duplicate/total/subtotal relation already blocks aggregation.
+
+Every ambiguity is a ``REVIEW`` item for a human.  Nothing is deleted, merged or
+summed here, and no model decision is accepted as a data edit.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+
+from local_office_ai.core.logging_config import get_logger
+
+LOGGER = get_logger(__name__)
+
+ROLE_PRIMARY = "primary"
+ROLE_SECONDARY = "secondary"
+ROLE_PATTERN = "pattern_only"
+ROLE_SUPPORTING = "supporting_document"
+ROLE_UNKNOWN = "unknown"
+
+ROLE_FA = {
+    ROLE_PRIMARY: "منبع اصلی",
+    ROLE_SECONDARY: "منبع فرعی",
+    ROLE_PATTERN: "الگوی گزارش (منبع آمار نیست)",
+    ROLE_SUPPORTING: "سند پشتیبان",
+    ROLE_UNKNOWN: "نامشخص",
+}
+
+STATUS_PASS = "PASS"
+STATUS_WARNING = "WARNING"
+STATUS_FAIL = "FAIL"
+STATUS_REVIEW = "REVIEW"
+
+ZERO = Decimal("0")
+HUNDRED = Decimal("100")
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, Decimal):
+        return format(value.normalize(), "f") if value != value.to_integral_value() else str(int(value))
+    return str(value)
+
+
+def _decimal(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return value
+    try:
+        return Decimal(str(value))
+    except (ArithmeticError, TypeError, ValueError):
+        return None
+
+
+@dataclass
+class SourceProfile:
+    name: str
+    path: str = ""
+    file_type: str = "xlsx"
+    domain: str = ""
+    domain_label: str = ""
+    sheets: int = 0
+    rows: int = 0
+    metrics: list[str] = field(default_factory=list)
+    periods: list[str] = field(default_factory=list)
+    units: dict[str, str] = field(default_factory=dict)
+    has_tables: bool = False
+    is_report_pattern: bool = False
+    status: str = "unknown"
+    notes: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "path": self.path,
+            "file_type": self.file_type,
+            "domain": self.domain,
+            "domain_label": self.domain_label,
+            "sheets": self.sheets,
+            "rows": self.rows,
+            "metrics": list(self.metrics),
+            "periods": list(self.periods),
+            "units": dict(self.units),
+            "has_tables": self.has_tables,
+            "is_report_pattern": self.is_report_pattern,
+            "status": self.status,
+            "notes": list(self.notes),
+        }
+
+
+@dataclass
+class SourceRole:
+    source: str
+    role: str
+    score: float = 0.0
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def label_fa(self) -> str:
+        return ROLE_FA.get(self.role, self.role)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "role": self.role,
+            "label_fa": self.label_fa,
+            "score": round(self.score, 3),
+            "reasons": list(self.reasons),
+        }
+
+
+@dataclass
+class FieldMatch:
+    source_a: str
+    field_a: str
+    source_b: str
+    field_b: str
+    decision: str
+    comparable: bool = False
+    period_a: str = ""
+    period_b: str = ""
+    unit_a: str = ""
+    unit_b: str = ""
+    reasons: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_a": self.source_a,
+            "field_a": self.field_a,
+            "source_b": self.source_b,
+            "field_b": self.field_b,
+            "decision": self.decision,
+            "comparable": self.comparable,
+            "period_a": self.period_a,
+            "period_b": self.period_b,
+            "unit_a": self.unit_a,
+            "unit_b": self.unit_b,
+            "reasons": list(self.reasons),
+        }
+
+
+@dataclass
+class CrossSourceComparison:
+    indicator: str
+    source_a: str
+    source_b: str
+    period_a: str
+    period_b: str
+    value_a: Decimal | None = None
+    value_b: Decimal | None = None
+    difference: Decimal | None = None
+    percent: Decimal | None = None
+    address_a: str = ""
+    address_b: str = ""
+    status: str = ""
+    note: str = ""
+    # ``period_change`` is the within-source previous/current change;
+    # ``shared_indicator`` compares the same indicator in two sources.
+    kind: str = "period_change"
+
+    @property
+    def direction(self) -> str:
+        if self.difference is None:
+            return "قابل مقایسه نیست"
+        if self.difference > 0:
+            return "افزایش"
+        if self.difference < 0:
+            return "کاهش"
+        return "بدون تغییر"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "indicator": self.indicator,
+            "source_a": self.source_a,
+            "source_b": self.source_b,
+            "period_a": self.period_a,
+            "period_b": self.period_b,
+            "value_a": _text(self.value_a),
+            "value_b": _text(self.value_b),
+            "difference": _text(self.difference),
+            "percent": _text(self.percent),
+            "direction": self.direction,
+            "address_a": self.address_a,
+            "address_b": self.address_b,
+            "status": self.status,
+            "note": self.note,
+            "kind": self.kind,
+        }
+
+
+@dataclass
+class SourceConflict:
+    kind: str
+    sources: list[str]
+    detail: str
+    severity: str = STATUS_WARNING
+    values: dict[str, Any] = field(default_factory=dict)
+    review_required: bool = True
+    addresses: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "sources": list(self.sources),
+            "detail": self.detail,
+            "severity": self.severity,
+            "values": {key: _text(value) for key, value in self.values.items()},
+            "review_required": self.review_required,
+            "addresses": list(self.addresses),
+        }
+
+
+@dataclass
+class CoverageGap:
+    indicator: str
+    source: str
+    other_sources: list[str] = field(default_factory=list)
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "indicator": self.indicator,
+            "source": self.source,
+            "other_sources": list(self.other_sources),
+            "detail": self.detail,
+        }
+
+
+@dataclass
+class GeographicDifference:
+    dimension: str
+    source_a: str
+    source_b: str
+    values_a: list[str] = field(default_factory=list)
+    values_b: list[str] = field(default_factory=list)
+    common: list[str] = field(default_factory=list)
+    only_a: list[str] = field(default_factory=list)
+    only_b: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dimension": self.dimension,
+            "source_a": self.source_a,
+            "source_b": self.source_b,
+            "values_a": list(self.values_a),
+            "values_b": list(self.values_b),
+            "common": list(self.common),
+            "only_a": list(self.only_a),
+            "only_b": list(self.only_b),
+        }
+
+
+@dataclass
+class DuplicateEvidence:
+    kind: str
+    detail: str
+    sources: list[str] = field(default_factory=list)
+    status: str = STATUS_REVIEW
+    safe_to_aggregate: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "detail": self.detail,
+            "sources": list(self.sources),
+            "status": self.status,
+            "safe_to_aggregate": self.safe_to_aggregate,
+        }
+
+
+@dataclass
+class MultiSourceReport:
+    sources: list[SourceProfile] = field(default_factory=list)
+    roles: list[SourceRole] = field(default_factory=list)
+    matches: list[FieldMatch] = field(default_factory=list)
+    comparisons: list[CrossSourceComparison] = field(default_factory=list)
+    conflicts: list[SourceConflict] = field(default_factory=list)
+    coverage_gaps: list[CoverageGap] = field(default_factory=list)
+    geography: list[GeographicDifference] = field(default_factory=list)
+    duplicates: list[DuplicateEvidence] = field(default_factory=list)
+    aggregation_relations: list[dict[str, Any]] = field(default_factory=list)
+    review_items: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    status: str = STATUS_PASS
+
+    @property
+    def primary_source(self) -> SourceProfile | None:
+        for role in self.roles:
+            if role.role == ROLE_PRIMARY:
+                return self.source(role.source)
+        return self.sources[0] if self.sources else None
+
+    def source(self, name: str) -> SourceProfile | None:
+        for item in self.sources:
+            if item.name == name:
+                return item
+        return None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "sources": [item.to_dict() for item in self.sources],
+            "roles": [item.to_dict() for item in self.roles],
+            "matches": [item.to_dict() for item in self.matches],
+            "comparisons": [item.to_dict() for item in self.comparisons],
+            "conflicts": [item.to_dict() for item in self.conflicts],
+            "coverage_gaps": [item.to_dict() for item in self.coverage_gaps],
+            "geography": [item.to_dict() for item in self.geography],
+            "duplicates": [item.to_dict() for item in self.duplicates],
+            "aggregation_relations": list(self.aggregation_relations),
+            "review_items": list(self.review_items),
+            "warnings": list(self.warnings),
+        }
+
+
+class MultiSourceEngine:
+    """Build one traceable cross-source report from analyzed sources."""
+
+    def __init__(self, settings: Any = None) -> None:
+        self.settings = settings
+
+    def analyze(
+        self,
+        sources: Sequence[tuple[str, Any]],
+        *,
+        documents: Iterable[Any] = (),
+        matching: Any = None,
+        duplicate_control: Any = None,
+        indicator_periods: Any = None,
+        accident_semantics: Any = None,
+    ) -> MultiSourceReport:
+        report = MultiSourceReport()
+        data_sources = [(name, analysis) for name, analysis in sources if analysis is not None]
+        for name, analysis in data_sources:
+            report.sources.append(self._profile(name, analysis))
+        for index, document in enumerate(documents):
+            report.sources.append(self._document_profile(document, index))
+        self._assign_roles(report)
+        self._field_matches(report, matching)
+        self._cross_source_comparisons(report, indicator_periods)
+        self._conflicts(report, data_sources, matching)
+        self._coverage_gaps(report, indicator_periods, accident_semantics)
+        self._geography(report, accident_semantics, data_sources)
+        self._duplicate_evidence(report, duplicate_control)
+        self._finalize(report)
+        return report
+
+    # ------------------------------------------------------------------ #
+    def _profile(self, name: str, analysis: Any) -> SourceProfile:
+        meta = getattr(analysis, "meta", None)
+        domain = getattr(analysis, "domain", None)
+        generic = getattr(analysis, "generic", None)
+        integration = getattr(analysis, "integration", None)
+        indicators = getattr(analysis, "indicator_periods", None)
+        units: dict[str, str] = {}
+        for column in getattr(generic, "columns", []) or []:
+            header = getattr(column, "header", "") or ""
+            unit = getattr(column, "unit", "") or ""
+            if header and unit:
+                units[header] = unit
+        metrics = list(getattr(integration, "metric_names", None) or [])
+        for item in getattr(indicators, "observations", []) or []:
+            if item.indicator not in metrics:
+                metrics.append(item.indicator)
+        profile = SourceProfile(
+            name=name,
+            path=str(getattr(meta, "path", "") or ""),
+            file_type="xlsx",
+            domain=getattr(domain, "primary", "") or "",
+            domain_label=getattr(domain, "label_fa", "") or "",
+            sheets=len(getattr(meta, "sheets", None) or []),
+            rows=int(getattr(generic, "row_count", 0) or 0),
+            metrics=metrics,
+            periods=list(getattr(integration, "periods", None) or []) or list(getattr(indicators, "periods", None) or []),
+            units=units,
+            has_tables=bool(getattr(analysis, "tables", None)),
+            status="analyzed",
+        )
+        if not profile.metrics:
+            profile.notes.append("هیچ شاخص عددی قابل مقایسه در این منبع شناسایی نشد.")
+        return profile
+
+    def _document_profile(self, document: Any, index: int) -> SourceProfile:
+        source = Path(str(getattr(document, "source", "") or ""))
+        name = (
+            getattr(document, "name", None)
+            or getattr(document, "filename", None)
+            or (source.name if source else f"document-{index + 1}")
+        )
+        kind = str(getattr(document, "kind", "") or getattr(document, "file_type", "") or "document")
+        file_type = Path(str(getattr(document, "file_type", "") or "")).suffix.lower().lstrip(".") or kind.lower()
+        tables = list(getattr(document, "tables", None) or [])
+        numeric_rows = 0
+        for table in tables:
+            for row in getattr(table, "rows", None) or []:
+                if any(_decimal(value) is not None for value in row if value not in (None, "")):
+                    numeric_rows += 1
+        has_numeric_tables = numeric_rows > 0
+        # Word is a report pattern/supporting document even when it contains
+        # historical numeric tables.  Its figures are never current data.
+        is_pattern = file_type in {"docx", "word", "doc"}
+        notes: list[str] = []
+        if is_pattern and tables:
+            notes.append(
+                "سند Word جدول دارد اما فقط الگو/سند پشتیبان است؛ اعداد آن "
+                "منبع آمار جاری نیست."
+            )
+        elif is_pattern:
+            notes.append("سند Word الگوی ساختار گزارش است و منبع آمار جاری نیست.")
+        elif not has_numeric_tables:
+            notes.append("متن سند خوانده شد؛ جدول عددی معتبری برای آمار پیدا نشد.")
+
+        from local_office_ai.excel.domain_profiles import detect_domain_from_texts
+
+        title = str(getattr(document, "title", "") or "")
+        text_blocks = list(getattr(document, "text_blocks", None) or [])
+        evidence_items: list[tuple[Any, str, str, bool]] = []
+        if title:
+            evidence_items.append((title, "title", str(name), False))
+        for location, text in text_blocks[:20]:
+            if text:
+                evidence_items.append((text[:4000], "content", str(location), False))
+        for table in tables:
+            header_text = "، ".join(str(item) for item in table.headers if item)
+            if header_text:
+                evidence_items.append((header_text, "header", str(table.title or table.location), True))
+        detected = detect_domain_from_texts(evidence_items)
+        return SourceProfile(
+            name=str(name),
+            path=str(source or getattr(document, "path", "") or ""),
+            file_type=file_type,
+            domain=detected.primary if detected.status != "not_detected" else "",
+            domain_label=detected.label_fa if detected.status != "not_detected" else "",
+            rows=numeric_rows,
+            has_tables=bool(tables),
+            is_report_pattern=is_pattern,
+            status="pattern" if is_pattern else "supporting",
+            notes=notes,
+        )
+
+    def _assign_roles(self, report: MultiSourceReport) -> None:
+        scored: list[tuple[float, SourceProfile]] = []
+        for source in report.sources:
+            score = (
+                len(source.metrics) * 2
+                + len(source.periods)
+                + (2 if source.has_tables else 0)
+                + min(source.rows, 500) / 500
+            )
+            if source.is_report_pattern:
+                score = -1
+            scored.append((score, source))
+        scored.sort(key=lambda item: (-item[0], item[1].name))
+        data_sources = [item for item in scored if not item[1].is_report_pattern]
+        for index, (score, source) in enumerate(scored):
+            if source.is_report_pattern:
+                role = ROLE_PATTERN
+                reasons = list(source.notes) or ["فایل Word؛ فقط الگوی گزارش و نه منبع آمار جاری."]
+            elif source.file_type not in {"xlsx", "xlsm"}:
+                role = ROLE_SUPPORTING
+                reasons = ["سند پشتیبان غیر Excel؛ برای زمینه/الگو استفاده می‌شود و منبع آمار جاری نیست."]
+            elif index == 0 and source.has_tables:
+                role = ROLE_PRIMARY
+                reasons = ["بیشترین شاخص/دوره و جدول قابل تحلیل در میان منابع داده Excel."]
+            elif source.has_tables:
+                role = ROLE_SECONDARY
+                reasons = ["منبع داده دوم؛ برای مقایسه و تطبیق استفاده می‌شود."]
+            else:
+                role = ROLE_SUPPORTING
+                reasons = list(source.notes) or ["سند بدون جدول عددی قابل اتکا."]
+            report.roles.append(SourceRole(source=source.name, role=role, score=max(score, 0), reasons=reasons))
+        primary = next((role for role in report.roles if role.role == ROLE_PRIMARY), None)
+        if primary is None and data_sources:
+            report.warnings.append("منبع اصلی با جدول عددی شناسایی نشد؛ نتیجه فقط توصیفی است.")
+
+    @staticmethod
+    def _matching_pairs(matching: Any) -> list[tuple[Any, Any, str, bool, list[str]]]:
+        """Yield (left, right, decision, comparable, reasons) from a matching report."""
+
+        pairs: list[tuple[Any, Any, str, bool, list[str]]] = []
+        for name in ("matches", "probable", "ambiguities"):
+            for match in getattr(matching, name, None) or []:
+                members = list(getattr(match, "members", None) or [])
+                if len(members) < 2:
+                    continue
+                status = getattr(getattr(match, "status", None), "value", str(getattr(match, "status", "")))
+                reasons = list(getattr(match, "evidence", None) or [])
+                if getattr(match, "reason", ""):
+                    reasons.append(str(match.reason))
+                pairs.append((members[0], members[1], status, bool(getattr(match, "comparable", False)), reasons))
+        for rejection in getattr(matching, "rejections", None) or []:
+            left = getattr(rejection, "left", None)
+            right = getattr(rejection, "right", None)
+            if left is None or right is None:
+                continue
+            pairs.append(
+                (left, right, "rejected", False, [str(getattr(rejection, "reason", "") or "دلیل رد ثبت شده است.")])
+            )
+        return pairs
+
+    def _field_matches(self, report: MultiSourceReport, matching: Any) -> None:
+        for left, right, decision, comparable, reasons in self._matching_pairs(matching):
+            report.matches.append(
+                FieldMatch(
+                    source_a=str(getattr(left, "source", "")),
+                    field_a=str(getattr(left, "header", "")),
+                    source_b=str(getattr(right, "source", "")),
+                    field_b=str(getattr(right, "header", "")),
+                    decision=decision,
+                    comparable=comparable,
+                    period_a="، ".join(getattr(left, "period_labels", None) or []),
+                    period_b="، ".join(getattr(right, "period_labels", None) or []),
+                    unit_a=getattr(getattr(left, "unit", None), "canonical", "") or "",
+                    unit_b=getattr(getattr(right, "unit", None), "canonical", "") or "",
+                    reasons=reasons,
+                )
+            )
+        for match in getattr(matching, "ambiguities", None) or []:
+            report.review_items.append(
+                f"تطبیق «{getattr(match, 'normalized_label', '')}» مبهم است و به تأیید انسانی نیاز دارد."
+            )
+
+    def _cross_source_comparisons(self, report: MultiSourceReport, indicators: Any) -> None:
+        comparisons = getattr(indicators, "comparisons", None) or []
+        for item in comparisons:
+            source = str(getattr(item, "source", "") or "")
+            report.comparisons.append(
+                CrossSourceComparison(
+                    indicator=getattr(item, "indicator", ""),
+                    source_a=source,
+                    source_b=source,
+                    period_a=getattr(item, "previous_period", ""),
+                    period_b=getattr(item, "current_period", ""),
+                    value_a=getattr(item, "previous", None),
+                    value_b=getattr(item, "current", None),
+                    difference=getattr(item, "difference", None),
+                    percent=getattr(item, "percent", None),
+                    address_a=getattr(item, "previous_address", ""),
+                    address_b=getattr(item, "current_address", ""),
+                    status=getattr(item, "status", ""),
+                    note=getattr(item, "note", ""),
+                    kind="period_change",
+                )
+            )
+        self._shared_indicator_comparisons(report, indicators)
+
+    @staticmethod
+    def _indicator_key(value: Any) -> str:
+        from local_office_ai.excel.normalization import normalize_digits, normalize_text
+
+        return normalize_text(normalize_digits(str(value or ""))).strip()
+
+    def _shared_indicator_comparisons(self, report: MultiSourceReport, indicators: Any) -> None:
+        """Compare the same row indicator when two different sources carry it.
+
+        This consumes the observations Python already extracted.  It never
+        re-reads a cell and never pools two files into one total.
+        """
+
+        observations = list(getattr(indicators, "observations", None) or [])
+        grouped: dict[tuple[str, str], list[Any]] = {}
+        for item in observations:
+            key = self._indicator_key(getattr(item, "indicator", "") or getattr(item, "row_label", ""))
+            period = str(getattr(item, "period", "") or "")
+            value = _decimal(getattr(item, "value", None))
+            source = str(getattr(item, "source", "") or "")
+            if not key or not period or value is None or not source:
+                continue
+            grouped.setdefault((key, period), []).append(item)
+        seen_pairs: set[tuple[str, str, str, str]] = set()
+        for (key, period), items in grouped.items():
+            for index, first in enumerate(items):
+                for second in items[index + 1:]:
+                    source_a = str(getattr(first, "source", "") or "")
+                    source_b = str(getattr(second, "source", "") or "")
+                    if source_a == source_b:
+                        continue
+                    pair_key = tuple(sorted((source_a, source_b))) + (key, period)
+                    if pair_key in seen_pairs:
+                        continue
+                    seen_pairs.add(pair_key)
+                    value_a = _decimal(getattr(first, "value", None))
+                    value_b = _decimal(getattr(second, "value", None))
+                    if value_a is None or value_b is None:
+                        continue
+                    difference = value_b - value_a
+                    status = "same_value" if difference == 0 else "different_value"
+                    note = (
+                        "هر دو منبع همین شاخص را در همین دوره ثبت کرده‌اند."
+                        if difference == 0
+                        else "مقدار ثبت‌شده دو منبع برای همین شاخص و دوره یکسان نیست."
+                    )
+                    report.comparisons.append(
+                        CrossSourceComparison(
+                            indicator=str(getattr(first, "indicator", "") or getattr(first, "row_label", "")),
+                            source_a=source_a,
+                            source_b=source_b,
+                            period_a=period,
+                            period_b=period,
+                            value_a=value_a,
+                            value_b=value_b,
+                            difference=difference,
+                            percent=None,
+                            address_a=str(getattr(first, "address", "") or ""),
+                            address_b=str(getattr(second, "address", "") or ""),
+                            status=status,
+                            note=note,
+                            kind="shared_indicator",
+                        )
+                    )
+
+    def _conflicts(
+        self, report: MultiSourceReport, data_sources: list[tuple[str, Any]], matching: Any
+    ) -> None:
+        # Same concept with a different unit is a comparison blocker.
+        for left, right, decision, _comparable, _reasons in self._matching_pairs(matching):
+            if decision == "rejected":
+                continue
+            unit_a = getattr(getattr(left, "unit", None), "canonical", "") or ""
+            unit_b = getattr(getattr(right, "unit", None), "canonical", "") or ""
+            if unit_a and unit_b and unit_a != unit_b:
+                report.conflicts.append(
+                    SourceConflict(
+                        kind="unit_conflict",
+                        sources=[str(getattr(left, "source", "")), str(getattr(right, "source", ""))],
+                        detail=(
+                            f"واحد «{getattr(left, 'header', '')}» ({unit_a}) با "
+                            f"«{getattr(right, 'header', '')}» ({unit_b}) یکسان نیست؛ "
+                            "این دو شاخص در یک آمار ادغام نمی‌شوند."
+                        ),
+                        values={"unit_a": unit_a, "unit_b": unit_b},
+                    )
+                )
+        # Metadata conflicts kept by each analysis (year label vs title/sheet).
+        for name, analysis in data_sources:
+            intelligence = getattr(analysis, "intelligence", None)
+            for sheet in getattr(intelligence, "sheets", []) or []:
+                for conflict in getattr(sheet, "metadata_conflicts", None) or []:
+                    report.conflicts.append(
+                        SourceConflict(
+                            kind="metadata_conflict",
+                            sources=[name],
+                            detail=getattr(conflict, "message", str(conflict)),
+                            values={},
+                        )
+                    )
+        # Two sources with the same indicator in the same period but different values.
+        by_indicator: dict[str, list[tuple[str, str, Decimal, str]]] = {}
+        for name, analysis in data_sources:
+            indicators = getattr(analysis, "indicator_periods", None)
+            for observation in getattr(indicators, "observations", None) or []:
+                value = _decimal(getattr(observation, "value", None))
+                if value is None:
+                    continue
+                key = str(getattr(observation, "indicator", "") or "")
+                period = str(getattr(observation, "period", "") or "")
+                if key and period:
+                    by_indicator.setdefault(key, []).append((name, period, value, str(getattr(observation, "address", ""))))
+        for indicator, values in by_indicator.items():
+            seen: dict[str, tuple[str, Decimal, str]] = {}
+            for name, period, value, address in values:
+                if period not in seen:
+                    seen[period] = (name, value, address)
+                    continue
+                other_name, other_value, other_address = seen[period]
+                if other_name == name or other_value == value:
+                    continue
+                difference = value - other_value
+                report.conflicts.append(
+                    SourceConflict(
+                        kind="value_conflict",
+                        sources=[other_name, name],
+                        detail=(
+                            f"شاخص «{indicator}» در دوره {period} در «{other_name}» مقدار "
+                            f"{_text(other_value)} و در «{name}» مقدار {_text(value)} دارد."
+                        ),
+                        severity=STATUS_FAIL,
+                        values={"period": period, "value_a": other_value, "value_b": value},
+                        addresses=[other_address, address],
+                    )
+                )
+        # Documented periods that do not agree across sources.
+        period_sets = {
+            name: set(str(item) for item in (getattr(getattr(analysis, "integration", None), "periods", None) or []))
+            for name, analysis in data_sources
+        }
+        period_sets = {name: periods for name, periods in period_sets.items() if periods}
+        if len(period_sets) >= 2:
+            names = list(period_sets)
+            for index, first in enumerate(names):
+                for second in names[index + 1:]:
+                    if period_sets[first] != period_sets[second]:
+                        report.conflicts.append(
+                            SourceConflict(
+                                kind="period_coverage_difference",
+                                sources=[first, second],
+                                detail=(
+                                    f"دوره‌های «{first}» ({'، '.join(sorted(period_sets[first]))}) با "
+                                    f"«{second}» ({'، '.join(sorted(period_sets[second]))}) یکسان نیست."
+                                ),
+                                severity=STATUS_WARNING,
+                            )
+                        )
+
+    def _coverage_gaps(
+        self, report: MultiSourceReport, indicators: Any, accident_semantics: Any
+    ) -> None:
+        per_source: dict[str, set[str]] = {}
+        observations = list(getattr(indicators, "observations", None) or [])
+        for source in report.sources:
+            if source.is_report_pattern or not source.has_tables:
+                continue
+            per_source[source.name] = {
+                str(getattr(item, "indicator", "") or "")
+                for item in observations
+                if str(getattr(item, "source", "") or "") == source.name
+            }
+        # Fall back to each source profile's metric list; it is the same evidence.
+        for source in report.sources:
+            if source.name in per_source and per_source[source.name]:
+                continue
+            if source.name in per_source:
+                per_source[source.name] = set(source.metrics)
+        names = [name for name, values in per_source.items() if values]
+        for name in names:
+            others = [other for other in names if other != name]
+            if not others:
+                continue
+            union = set().union(*(per_source[other] for other in others))
+            for indicator in sorted(union - per_source[name]):
+                report.coverage_gaps.append(
+                    CoverageGap(
+                        indicator=indicator,
+                        source=name,
+                        other_sources=others,
+                        detail=f"شاخص «{indicator}» در «{name}» ثبت نشده است.",
+                    )
+                )
+        for source in report.sources:
+            if source.is_report_pattern:
+                continue
+            if not source.metrics and not source.has_tables:
+                report.warnings.append(f"«{source.name}» شاخص عددی برای پوشش دادن ندارد.")
+
+    def _geography(
+        self, report: MultiSourceReport, accident_semantics: Any, data_sources: list[tuple[str, Any]]
+    ) -> None:
+        places: dict[str, dict[str, set[str]]] = {}
+        combined = accident_semantics
+        # Per-analysis reports give the real per-source geography.
+        for name, analysis in data_sources:
+            item = getattr(analysis, "accident_semantics", None)
+            if item is None:
+                continue
+            places[name] = {
+                "zone": set(getattr(item, "zones", None) or []),
+                "passage": set(getattr(item, "passages", None) or []),
+            }
+        if combined is not None and not places:
+            places["accident"] = {
+                "zone": set(getattr(combined, "zones", None) or []),
+                "passage": set(getattr(combined, "passages", None) or []),
+            }
+        names = [name for name, values in places.items() if values["zone"] or values["passage"]]
+        for index, first in enumerate(names):
+            for second in names[index + 1:]:
+                for dimension in ("zone", "passage"):
+                    values_a = places[first][dimension]
+                    values_b = places[second][dimension]
+                    if not values_a and not values_b:
+                        continue
+                    report.geography.append(
+                        GeographicDifference(
+                            dimension=dimension,
+                            source_a=first,
+                            source_b=second,
+                            values_a=sorted(values_a),
+                            values_b=sorted(values_b),
+                            common=sorted(values_a & values_b),
+                            only_a=sorted(values_a - values_b),
+                            only_b=sorted(values_b - values_a),
+                        )
+                    )
+
+    def _duplicate_evidence(self, report: MultiSourceReport, duplicate_control: Any) -> None:
+        for group in getattr(duplicate_control, "duplicate_groups", None) or []:
+            members = list(getattr(group, "members", None) or [])
+            sources = list(dict.fromkeys(getattr(member, "source", "") for member in members))
+            report.duplicates.append(
+                DuplicateEvidence(
+                    kind=str(getattr(group, "kind", "duplicate")),
+                    detail=getattr(group, "reason", "") or "گروه محتوای تکراری/مشابه شناسایی شد.",
+                    sources=[source for source in sources if source],
+                    safe_to_aggregate=bool(getattr(group, "safe_to_aggregate", False)),
+                )
+            )
+        for record in getattr(duplicate_control, "record_duplicates", None) or []:
+            keys = "، ".join(getattr(record, "key_values", None) or [])
+            rows = "، ".join(str(item) for item in (getattr(record, "row_numbers", None) or []))
+            kind = str(getattr(record, "kind", "identical"))
+            report.duplicates.append(
+                DuplicateEvidence(
+                    kind=f"record_{kind}",
+                    detail=(
+                        f"رکورد تکراری در «{getattr(record, 'source', '')}/{getattr(record, 'sheet', '')}» "
+                        f"با کلید {keys or '—'} در ردیف‌های {rows or '—'}؛ هیچ ردیفی حذف نشد."
+                    ),
+                    sources=[str(getattr(record, "source", ""))] if getattr(record, "source", "") else [],
+                    status=STATUS_REVIEW,
+                    safe_to_aggregate=False,
+                )
+            )
+            if kind != "identical":
+                report.review_items.append(
+                    f"رکورد مشابه با کلید {keys or '—'} در «{getattr(record, 'source', '')}» "
+                    "تکراری قطعی نیست و به تأیید انسانی نیاز دارد."
+                )
+        for relation in getattr(duplicate_control, "category_relations", None) or []:
+            kind = getattr(relation, "kind", "")
+            report.aggregation_relations.append(
+                {
+                    "kind": getattr(kind, "value", kind),
+                    "source": getattr(relation, "source", ""),
+                    "sheet": getattr(relation, "sheet", ""),
+                    "block": getattr(relation, "block", ""),
+                    "parent": getattr(relation, "parent_label", ""),
+                    "children": list(getattr(relation, "child_labels", None) or []),
+                    "confirmed": bool(getattr(relation, "confirmed", False)),
+                }
+            )
+        for decision in getattr(duplicate_control, "decisions", None) or []:
+            status = getattr(getattr(decision, "status", None), "value", getattr(decision, "status", ""))
+            if status and status != "allowed":
+                report.review_items.append(
+                    f"تجمیع/تطبیق «{getattr(decision, 'metric', '')}» وضعیت {status} دارد و به تأیید انسانی نیاز دارد."
+                    + (" " + "؛ ".join(getattr(decision, "reasons", None) or []) if getattr(decision, "reasons", None) else "")
+                )
+
+    def _finalize(self, report: MultiSourceReport) -> None:
+        for conflict in report.conflicts:
+            if conflict.review_required:
+                report.review_items.append(conflict.detail)
+        for gap in report.coverage_gaps:
+            report.review_items.append(gap.detail)
+        if any(item.severity == STATUS_FAIL for item in report.conflicts):
+            report.status = STATUS_FAIL
+        elif report.conflicts or report.coverage_gaps or report.review_items:
+            report.status = STATUS_WARNING
+        else:
+            report.status = STATUS_PASS
+        report.review_items = list(dict.fromkeys(report.review_items))
+
+
+def analyze_multi_source(
+    sources: Sequence[tuple[str, Any]],
+    *,
+    settings: Any = None,
+    documents: Iterable[Any] = (),
+    matching: Any = None,
+    duplicate_control: Any = None,
+    indicator_periods: Any = None,
+    accident_semantics: Any = None,
+) -> MultiSourceReport:
+    return MultiSourceEngine(settings).analyze(
+        sources,
+        documents=documents,
+        matching=matching,
+        duplicate_control=duplicate_control,
+        indicator_periods=indicator_periods,
+        accident_semantics=accident_semantics,
+    )
