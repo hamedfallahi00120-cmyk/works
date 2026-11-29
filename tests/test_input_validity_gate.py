@@ -37,6 +37,15 @@ def _run(settings, source, output):
     )
 
 
+def _gate_rows(workbook):
+    sheet = workbook["دروازه کیفیت"]
+    return {
+        str(row[0].value): row[1].value
+        for row in sheet.iter_rows(min_row=1, max_row=sheet.max_row, max_col=2)
+        if row[0].value is not None
+    }
+
+
 # --------------------------------------------------------------------------- #
 # 1. Text-only input: readable file, no usable dataset
 # --------------------------------------------------------------------------- #
@@ -79,6 +88,10 @@ def test_textonly_workbook_is_not_a_valid_report(settings, make_workbook, tmp_pa
     banner = workbook[BANNER_SHEET]
     assert "گزارش تحلیلی معتبر نیست" in str(banner["A1"].value)
     assert "قابل انتشار" in str(banner["A2"].value)
+    gate_rows = _gate_rows(workbook)
+    assert gate_rows["ادعای گزارش معتبر"] == "خیر"
+    assert gate_rows["قابل انتشار"] == "خیر"
+    assert gate_rows["وضعیت مجموعه داده"] == "داده‌ای استخراج نشد"
     workbook.close()
 
 
@@ -173,6 +186,10 @@ def test_valid_workbook_keeps_success(settings, make_workbook, tmp_path):
     workbook = openpyxl.load_workbook(result.output_path)
     assert BANNER_SHEET not in workbook.sheetnames
     assert "غیرقابل انتشار" not in (workbook.properties.title or "")
+    gate_rows = _gate_rows(workbook)
+    assert gate_rows["ادعای گزارش معتبر"] == "بله"
+    assert gate_rows["قابل انتشار"] == "در انتظار سند نهایی"
+    assert gate_rows["وضعیت مجموعه داده"] == "مجموعه داده قابل تحلیل موجود است"
     workbook.close()
 
 

@@ -2078,16 +2078,25 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=6)
         row += 1
         self._value_cell(ws, row, 1, "قابل انتشار")
-        self._value_cell(ws, row, 2, "بله" if gate.is_publishable else "خیر")
-        self._fill(ws.cell(row, 2), GREEN if gate.is_publishable else RED)
-        self._value_cell(
-            ws,
-            row,
-            3,
-            "سند نهایی معتبر و مبتنی بر داده است"
-            if gate.is_publishable
-            else "سند نهایی برای انتشار تأیید نشده است",
-        )
+        if gate.is_publishable:
+            publishable_label = "بله"
+            publishable_note = "سند نهایی معتبر و مبتنی بر داده است"
+            publishable_color = GREEN
+        elif not gate.finalized and gate.can_claim_valid_report:
+            # This audit sheet is written from the pre-production gate; the
+            # final document is validated after the writer runs.
+            publishable_label = "در انتظار سند نهایی"
+            publishable_note = (
+                "داده معتبر است؛ تأیید انتشار پس از تولید و بازبینی سند نهایی ثبت می‌شود"
+            )
+            publishable_color = YELLOW
+        else:
+            publishable_label = "خیر"
+            publishable_note = "سند نهایی برای انتشار تأیید نشده است"
+            publishable_color = RED
+        self._value_cell(ws, row, 2, publishable_label)
+        self._fill(ws.cell(row, 2), publishable_color)
+        self._value_cell(ws, row, 3, publishable_note)
         ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=6)
         row += 1
         if gate.provenance is not None:
