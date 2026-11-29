@@ -382,10 +382,13 @@ def build_indicator_periods(
     *,
     source: str = "",
     blocked_role: str = "",
+    component_set: Any = None,
 ) -> IndicatorPeriodReport:
     """Compare row-oriented indicators across the periods of their columns."""
 
     report = IndicatorPeriodReport(source=source)
+    if component_set is None:
+        component_set = getattr(analysis, "component_set", None)
     extraction = getattr(analysis, "extraction", None)
     if extraction is None:
         report.warnings.append("مدل استخراج در دسترس نیست؛ مقایسه شاخص ممکن نشد.")
@@ -393,7 +396,7 @@ def build_indicator_periods(
 
     for sheet in getattr(extraction, "sheets", []) or []:
         for block in getattr(sheet, "blocks", []) or []:
-            _collect_block(block, report)
+            _collect_block(block, report, component_set=component_set)
 
     report.periods = sorted(
         {item.period for item in report.observations}, key=_period_sort_key
@@ -406,7 +409,9 @@ def build_indicator_periods(
     return report
 
 
-def _collect_block(block: Any, report: IndicatorPeriodReport) -> None:
+def _collect_block(
+    block: Any, report: IndicatorPeriodReport, *, component_set: Any = None
+) -> None:
     columns = list(getattr(block, "columns", []) or [])
     period_columns: list[tuple[Any, NormalizedPeriod]] = []
     for column in columns:
@@ -478,8 +483,56 @@ def _collect_block(block: Any, report: IndicatorPeriodReport) -> None:
     measures = {column.index: _base_label(str(column.header or ""), period) for column, period in period_columns}
     period_by_column = {column.index: period_label(period) for column, period in period_columns}
 
+    block_address = str(
+        boundaries.get("address") or getattr(block, "block_id", "") or ""
+    )
+    excluded_by_policy: dict[int, str] = {}
+    unresolved_measures: list[str] = []
+    if component_set is not None:
+        for column, _period in period_columns:
+            try:
+                decision = component_set.decision(
+                    getattr(block, "sheet", ""),
+                    block_address,
+                    header=str(getattr(column, "header", "") or ""),
+                    column_index=int(getattr(column, "index", 0) or 0),
+                )
+            except AttributeError:
+                decision = None
+            if decision is None:
+                continue
+            if not getattr(decision, "authoritative", True):
+                unresolved_measures.append(str(getattr(column, "header", "") or ""))
+            for item in getattr(decision, "excluded_rows", []) or []:
+                excluded_by_policy.setdefault(
+                    int(item.row),
+                    "ردیف والد تأییدشده است و در مقایسه شاخص دوباره شمرده نمی‌شود.",
+                )
+            for item in getattr(decision, "ambiguous_rows", []) or []:
+                excluded_by_policy.setdefault(
+                    int(item.row),
+                    "رابطه والد/فرزند این ردیف حل‌نشده است؛ مقایسه آن به‌عنوان مقدار معتبر منتشر نشد.",
+                )
+        if unresolved_measures:
+            report.warnings.append(
+                "مقایسه برخی شاخص‌ها منتشر نشد؛ مجموعه اجزای معتبر برای ستون‌های "
+                + "، ".join(dict.fromkeys(unresolved_measures))
+                + " حل‌نشده است."
+            )
     observations = 0
     for row in range(first_row, last_row + 1):
+        if row in excluded_by_policy:
+            report.excluded_rows.append(
+                {
+                    "sheet": getattr(block, "sheet", ""),
+                    "block": getattr(block, "block_id", ""),
+                    "row": row,
+                    "role": roles.get(row, ROW_DATA),
+                    "label": labels.get(row, ""),
+                    "reason": excluded_by_policy[row],
+                }
+            )
+            continue
         role = roles.get(row, ROW_DATA)
         is_total = role in SUMMARY_ROLES
         if role not in _ALLOWED_ROLES and not is_total:

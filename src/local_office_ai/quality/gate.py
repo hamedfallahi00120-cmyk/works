@@ -1060,6 +1060,10 @@ class QualityGate:
         )
         statuses = [status_of(getattr(item, "status", None)) for item in items]
         warnings = list(getattr(report, "warnings", []) or [])
+        component_set = getattr(analysis, "component_set", None)
+        unresolved_components = list(
+            getattr(component_set, "non_additive_decisions", []) or []
+        )
         audits = [
             item
             for item in getattr(analysis, "audits", []) or []
@@ -1077,6 +1081,21 @@ class QualityGate:
                     _text(getattr(item, "explanation", "تطبیق آماری نیازمند بررسی است."))
                     or "تطبیق آماری نیازمند بررسی است.",
                     location=_text(getattr(item, "sheet", "")),
+                )
+            )
+        for decision in unresolved_components:
+            checks.append(
+                _finding(
+                    "component_set_unresolved",
+                    GateStatus.WARNING,
+                    (
+                        f"مجموعه اجزای معتبر ستون «{_text(getattr(decision, 'measure_header', ''))}» "
+                        "حل‌نشده است؛ جمع/میانگین/سهم آن به‌عنوان مقدار معتبر منتشر نشد."
+                    ),
+                    location=(
+                        f"{_text(getattr(decision, 'sheet', ''))}!"
+                        f"{_text(getattr(decision, 'block', ''))}"
+                    ),
                 )
             )
         for audit in audits:
@@ -1102,7 +1121,12 @@ class QualityGate:
                     _text(warning),
                 )
             )
-        if not items and not substantive_warnings and not audits:
+        if (
+            not items
+            and not substantive_warnings
+            and not audits
+            and not unresolved_components
+        ):
             return _stage(
                 GateStage.STATISTICAL_VALIDITY,
                 GateStatus.PASS,
@@ -1112,6 +1136,7 @@ class QualityGate:
         status = worst_status(
             statuses
             + ([GateStatus.WARNING] if substantive_warnings else [])
+            + ([GateStatus.WARNING] if unresolved_components else [])
             + ([GateStatus.FAIL] if audits else [])
         )
         summary = (
@@ -1129,6 +1154,7 @@ class QualityGate:
                 "reconciliations": len(reconciliations),
                 "verified_reconciliations": len(relevant),
                 "warnings": warnings[:20],
+                "unresolved_component_sets": len(unresolved_components),
                 "audit_mismatches": len(audits),
                 "counts": report.counts() if hasattr(report, "counts") else {},
             },

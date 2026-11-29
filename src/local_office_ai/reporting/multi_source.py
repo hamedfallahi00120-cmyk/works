@@ -280,6 +280,7 @@ def build_folder_content(
     sources = _report_sources(result, files)
     matching = getattr(result, "matching", None)
     duplicate = getattr(result, "duplicate_control", None)
+    component_set = getattr(result, "component_set", None)
     indicators = getattr(result, "indicator_periods", None)
     accidents = getattr(result, "accident_semantics", None)
     gate = getattr(result, "quality_gate", None)
@@ -293,6 +294,16 @@ def build_folder_content(
         periods = list(getattr(indicators, "periods", []) or [])
     matching_counts = matching.counts() if matching is not None and hasattr(matching, "counts") else {}
     duplicate_counts = duplicate.counts() if duplicate is not None and hasattr(duplicate, "counts") else {}
+    component_counts = (
+        component_set.counts()
+        if component_set is not None and hasattr(component_set, "counts")
+        else {}
+    )
+    unresolved_components = (
+        list(component_set.non_additive_decisions)
+        if component_set is not None
+        else []
+    )
     provenance = getattr(gate, "provenance", None) if gate is not None else None
     provenance_counts = provenance.counts() if provenance is not None and hasattr(provenance, "counts") else {}
 
@@ -317,6 +328,18 @@ def build_folder_content(
         "matching.rejected": (str(matching_counts.get("rejected", 0)), "تطبیق رد‌شده", "matching", ""),
         "duplicates.groups": (str(duplicate_counts.get("duplicate_groups", 0)), "گروه تکرار", "duplicate_control", ""),
         "duplicates.blocked": (str(duplicate_counts.get("blocked", 0)), "تصمیم تجمیع مسدود", "duplicate_control", ""),
+        "components.non_additive": (
+            str(component_counts.get("non_additive", 0) + component_counts.get("unresolved", 0)),
+            "ستون غیرجمع‌پذیر",
+            "component_set",
+            "",
+        ),
+        "components.additive": (
+            str(component_counts.get("additive", 0)),
+            "ستون جمع‌پذیر",
+            "component_set",
+            "",
+        ),
         "provenance.coverage": (
             f"{provenance.coverage() * 100:.1f}٪" if provenance is not None else "—",
             "پوشش ردیابی منبع",
@@ -349,6 +372,38 @@ def build_folder_content(
     sections.append(ReportSection("شناسنامه گزارش", identity_rows))
 
     tables: list[ReportTable] = [_source_table(sources)]
+    if unresolved_components:
+        rows = []
+        for decision in unresolved_components[:40]:
+            rows.append(
+                [
+                    _text(getattr(decision, "source", "")),
+                    _text(getattr(decision, "sheet", "")),
+                    _text(getattr(decision, "block", "")),
+                    _text(getattr(decision, "measure_header", "")),
+                    _text(getattr(getattr(decision, "status", ""), "value", "")),
+                    "، ".join(
+                        _text(item.label)
+                        for item in getattr(decision, "ambiguous_rows", []) or []
+                    )
+                    or "—",
+                ]
+            )
+        tables.append(
+            ReportTable(
+                "مجموعه اجزای معتبر و تجمیع غیرمعتبر",
+                ["فایل", "برگه", "بلوک", "ستون", "وضعیت", "والد احتمالی"],
+                rows,
+                caption=(
+                    "این ستون‌ها رابطه والد/فرزند حل‌نشده دارند؛ جمع، میانگین یا سهم "
+                    "آن‌ها به‌عنوان مقدار معتبر منتشر نشد."
+                ),
+                source_note=(
+                    "همین تصمیم در آمار توصیفی، پرت‌ها، تطبیق آماری و مقایسه چندمنبعی "
+                    "استفاده شده است؛ ردیف‌ها حذف نشدند."
+                ),
+            )
+        )
 
     comparisons = list(getattr(indicators, "comparisons", []) or [])
     compared = [item for item in comparisons if item.status == STATUS_COMPARED]

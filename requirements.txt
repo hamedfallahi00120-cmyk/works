@@ -2,6 +2,8 @@
 openpyxl>=3.1,<4
 # DOCX report output in template mode; also used by the optional document reader.
 python-docx>=1.2.0,<2
+# python-docx needs lxml; 6.2.1 has no Windows cp314 wheel and fails to build.
+lxml>=6.2,<6.2.1
 psutil>=5.9
 
 # Modern desktop interface (the CLI/engine also runs without it).

@@ -391,6 +391,23 @@ def _generic_answers(analysis: Any) -> list[RequestAnswer]:
     ]
     numeric.sort(key=lambda column: (len(str(column.header)), column.count), reverse=True)
     for column in numeric[:3]:
+        if not column.additive:
+            answers.append(
+                RequestAnswer(
+                    kind="descriptive",
+                    title=f"آمار توصیفی | {column.header}",
+                    text=(
+                        f"ستون «{column.header}» رابطه والد/فرزند حل‌نشده دارد؛ "
+                        "مجموع، میانگین و سهم آن به‌عنوان مقدار معتبر منتشر نشد و "
+                        "همه ردیف‌های خام حفظ شده‌اند."
+                    ),
+                    value="منتشر نشد",
+                    source=f"{generic.table_sheet}!{generic.table_address} ستون {column.letter}",
+                    detail="مجموعه اجزای معتبر این ستون جمع‌پذیر نیست.",
+                    verified=False,
+                )
+            )
+            continue
         if column.maximum is None or column.minimum is None:
             continue
         text = (

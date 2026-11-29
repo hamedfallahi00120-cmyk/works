@@ -392,6 +392,53 @@ def _add_declared_total_records(ledger: ProvenanceLedger, analysis: Any, filenam
         )
 
 
+def _add_component_records(ledger: ProvenanceLedger, analysis: Any, filename: str) -> None:
+    """Record every excluded or ambiguous parent row with its source address."""
+
+    report = getattr(analysis, "component_set", None)
+    if report is None:
+        return
+    for block in getattr(report, "blocks", []) or []:
+        for decision in getattr(block, "decisions", []) or []:
+            for kind, rows in (
+                ("excluded_parent", getattr(decision, "excluded_rows", []) or []),
+                ("ambiguous_parent", getattr(decision, "ambiguous_rows", []) or []),
+            ):
+                for item in rows:
+                    address = str(getattr(item, "address", "") or "")
+                    if not address:
+                        continue
+                    ledger.add(
+                        ProvenanceRecord(
+                            key=(
+                                f"component.{kind}.{decision.sheet}.{decision.block}."
+                                f"{decision.measure_header}.{address}"
+                            ),
+                            filename=filename,
+                            sheet=decision.sheet,
+                            block=decision.block,
+                            cell=address,
+                            original_label=str(getattr(item, "label", "") or ""),
+                            normalized_label=str(decision.measure_header or ""),
+                            original_value=str(getattr(item, "value", "") or ""),
+                            normalized_value=str(getattr(item, "value", "") or ""),
+                            operation=(
+                                "ردیف والد تأییدشده از جمع کنار گذاشته شد"
+                                if kind == "excluded_parent"
+                                else "ردیف والد احتمالی حفظ شد و جمع را نامعتبر کرد"
+                            ),
+                            validation_status=(
+                                GateStatus.PASS.value
+                                if kind == "excluded_parent"
+                                else GateStatus.WARNING.value
+                            ),
+                            derived=False,
+                            important=True,
+                            notes=[str(getattr(item, "reason", "") or "")],
+                        )
+                    )
+
+
 def _add_generic_stat_records(
     ledger: ProvenanceLedger,
     analysis: Any,
@@ -766,6 +813,7 @@ def build_provenance_ledger(
     cells = _CellIndex(analysis)
 
     _add_declared_total_records(ledger, analysis, filename)
+    _add_component_records(ledger, analysis, filename)
     _add_calculation_records(ledger, analysis, filename, columns, primary_metrics, cells)
     _add_generic_stat_records(ledger, analysis, filename, columns, primary_metrics, cells)
     _add_reconciliation_records(ledger, analysis, filename, cells)

@@ -742,6 +742,7 @@ class PeriodIntegrator:
         *,
         formulas: dict[str, Any] | None = None,
         source_kind: str = "workbook",
+        component_set: Any = None,
     ) -> PeriodIntegration:
         grids = grids or {}
         formulas = formulas or {}
@@ -822,7 +823,9 @@ class PeriodIntegrator:
                     bucket_index=cell_bucket_index,
                 )
                 if grid is not None:
-                    verification, recomputed = self._verify(grid, sheet, letter, total)
+                    verification, recomputed = self._verify(
+                        grid, sheet, letter, total, component_set=component_set
+                    )
                     cell.verification = verification
                     checked += 1
                     if verification == MISMATCH:
@@ -921,6 +924,8 @@ class PeriodIntegrator:
         sheet: Any,
         letter: str,
         reported: Decimal | None,
+        *,
+        component_set: Any = None,
     ) -> tuple[str, Decimal | None]:
         """Recompute one column without using the intelligence layer's totals."""
 
@@ -941,12 +946,35 @@ class PeriodIntegrator:
         role = getattr(profile, "role", None)
         if role in {ColumnRole.ID, ColumnRole.DATE}:
             return NOT_CHECKED, None
+        decision = None
+        if component_set is not None and profile is not None:
+            try:
+                decision = component_set.decision(
+                    str(getattr(sheet, "sheet", "") or grid.sheet_name),
+                    str(getattr(sheet, "table_address", "") or ""),
+                    header=str(getattr(profile, "header", "") or ""),
+                    column_index=column_index,
+                )
+            except AttributeError:
+                decision = None
+        if decision is not None and not getattr(decision, "authoritative", True):
+            return NOT_CHECKED, None
+        policy_rows = set()
+        if decision is not None:
+            policy_rows.update(
+                int(item.row)
+                for item in (getattr(decision, "excluded_rows", []) or [])
+            )
+            policy_rows.update(
+                int(item.row)
+                for item in (getattr(decision, "ambiguous_rows", []) or [])
+            )
         role_map = {
             item["row"]: item["role"]
             for item in (getattr(sheet, "row_roles", []) or [])
         }
         for row in range(start, end + 1):
-            if role_map.get(row, "data") != "data":
+            if role_map.get(row, "data") != "data" or row in policy_rows:
                 continue
             raw = grid.value(row, column_index)
             parsed = parse_value(raw, kind_hint=ValueKind.NUMBER)

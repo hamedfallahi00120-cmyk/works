@@ -32,7 +32,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -46,6 +46,13 @@ from local_office_ai.excel.normalization import (
     parse_value,
 )
 from local_office_ai.excel.period_alignment import compare_period_sets, parse_periods
+from local_office_ai.excel.component_relations import (
+    RELATION_KIND_FA,
+    CategoryRelation,
+    RelationKind,
+    context_from_block,
+    detect_category_relations,
+)
 from local_office_ai.excel.row_classification import (
     ROW_CATEGORY,
     ROW_DATA,
@@ -139,19 +146,6 @@ AGGREGATION_STATUS_FA = {
     AggregationStatus.ALLOWED: "مجاز",
     AggregationStatus.REVIEW: "نیازمند بررسی",
     AggregationStatus.BLOCKED: "مسدود",
-}
-
-
-class RelationKind(str, Enum):
-    PARENT_OF = "parent_of"
-    GRAND_TOTAL_OF = "grand_total_of"
-    OVERLAP = "overlap"
-
-
-RELATION_KIND_FA = {
-    RelationKind.PARENT_OF: "والد → فرزندان",
-    RelationKind.GRAND_TOTAL_OF: "جمع کل → اجزا",
-    RelationKind.OVERLAP: "هم‌پوشانی گروه‌ها",
 }
 
 
@@ -299,6 +293,9 @@ class BlockProfile:
     category_values: dict[str, list[str]] = field(default_factory=dict)
     row_numbers: list[int] = field(default_factory=list)
     summary_row_numbers: list[int] = field(default_factory=list)
+    component_status: str = "additive"
+    component_additive: bool = True
+    non_additive_measures: list[str] = field(default_factory=list)
     numeric_values: int = 0
     truncated: bool = False
     formula_cells: int = 0
@@ -356,6 +353,9 @@ class BlockProfile:
             },
             "row_numbers": list(self.row_numbers),
             "summary_row_numbers": list(self.summary_row_numbers),
+            "component_status": self.component_status,
+            "component_additive": self.component_additive,
+            "non_additive_measures": list(self.non_additive_measures),
             "numeric_values": self.numeric_values,
             "truncated": self.truncated,
             "formula_cells": self.formula_cells,
@@ -461,51 +461,6 @@ class RecordDuplicate:
             "measure_values": list(self.measure_values),
             "kind": self.kind,
             "evidence": list(self.evidence),
-        }
-
-
-@dataclass
-class CategoryRelation:
-    relation_id: str
-    kind: RelationKind
-    source: str
-    sheet: str
-    block: str
-    parent_label: str
-    child_labels: list[str]
-    column: str
-    parent_value: str | None = None
-    child_sum: str | None = None
-    difference: str | None = None
-    confirmed: bool = True
-    evidence: list[str] = field(default_factory=list)
-    addresses: list[str] = field(default_factory=list)
-    parent_row: int = 0
-    child_rows: list[int] = field(default_factory=list)
-
-    @property
-    def kind_label(self) -> str:
-        return RELATION_KIND_FA.get(self.kind, self.kind.value)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "relation_id": self.relation_id,
-            "kind": self.kind.value,
-            "kind_label": self.kind_label,
-            "source": self.source,
-            "sheet": self.sheet,
-            "block": self.block,
-            "parent_label": self.parent_label,
-            "child_labels": list(self.child_labels),
-            "column": self.column,
-            "parent_value": self.parent_value,
-            "child_sum": self.child_sum,
-            "difference": self.difference,
-            "confirmed": self.confirmed,
-            "evidence": list(self.evidence),
-            "addresses": list(self.addresses),
-            "parent_row": self.parent_row,
-            "child_rows": list(self.child_rows),
         }
 
 
@@ -944,9 +899,17 @@ def profiles_from_analysis(analysis: Any, source: str = "") -> list[BlockProfile
         for sheet in (getattr(extraction, "sheets", []) or [])
     }
     profiles: list[BlockProfile] = []
+    component = getattr(analysis, "component_set", None)
     for sheet in getattr(extraction, "sheets", []) or []:
         for block in getattr(sheet, "blocks", []) or []:
-            profiles.append(_block_profile(source_name, block, known_sheets))
+            profile = _block_profile(source_name, block, known_sheets)
+            if component is not None:
+                found = component.block_for(profile.sheet, profile.address)
+                if found is not None:
+                    profile.component_status = found.status.value
+                    profile.component_additive = found.additive
+                    profile.non_additive_measures = list(found.non_additive_measures)
+            profiles.append(profile)
     return profiles
 
 
@@ -1213,209 +1176,56 @@ def _row_text(
 
 
 def _category_relations(profile: BlockProfile, block: Any) -> list[CategoryRelation]:
-    cells, roles, labels, first_data, last_data = _block_context(block)
-    columns = list(getattr(block, "columns", []) or [])
-    active = [column for column in columns if _header_key(column)] or columns
-    label_column = next(
-        (
-            column
-            for column in active
-            if _role_of(column)
-            in {*_CATEGORY_ROLES, *_KEY_ROLES, DataRole.TEXT.value}
-        ),
-        None,
+    context = context_from_block(
+        block,
+        source=profile.source,
+        sheet=profile.sheet,
+        block_id=profile.block,
+        summary_rows=list(profile.summary_row_numbers),
     )
-    measure_columns = [column for column in active if _role_of(column) in _MEASURE_ROLES]
-    if not measure_columns:
-        measure_columns = [
-            column
-            for column in active
-            if str(getattr(column, "data_type", "")) == ValueKind.NUMBER.value
-            and _role_of(column) not in _KEY_ROLES
-        ]
-    if not measure_columns:
-        return []
+    return detect_category_relations(context)
 
-    data_rows = [
-        row for row in range(first_data, last_data + 1) if roles.get(row) in _DATA_ROLES
-    ]
-    if not data_rows:
-        data_rows = [
-            row
-            for row in range(first_data, last_data + 1)
-            if any(
-                _as_decimal(_cell_value(cells, row, int(getattr(column, "index", 0) or 0)))
-                is not None
-                for column in measure_columns
+
+def _relations_for_analysis(
+    analysis: Any,
+    profiles: list[BlockProfile],
+    blocks: dict[str, Any],
+) -> list[CategoryRelation]:
+    """Read the shared component-set relations when the analysis has them.
+
+    The component-set policy is built before statistics, so using its relations
+    here guarantees the duplicate report, reconciliation and descriptive
+    statistics all describe the same parent/child decision.  The block id is
+    remapped from the detected table address to the extraction block id, which
+    keeps the existing exclusion records intact.
+    """
+
+    component = getattr(analysis, "component_set", None)
+    mapped: dict[str, list[CategoryRelation]] = {}
+    if component is not None:
+        by_address = {(profile.sheet, profile.address): profile for profile in profiles}
+        for relation in component.relations:
+            if relation.kind not in {RelationKind.PARENT_OF, RelationKind.GRAND_TOTAL_OF}:
+                continue
+            profile = by_address.get((relation.sheet, relation.block))
+            if profile is None:
+                continue
+            mapped.setdefault(profile.identity, []).append(
+                replace(
+                    relation,
+                    source=profile.source,
+                    sheet=profile.sheet,
+                    block=profile.block,
+                )
             )
-        ]
-    summary_rows = sorted(profile.summary_row_numbers)
     relations: list[CategoryRelation] = []
-
-    def matched_columns(
-        row: int, children: list[int], strict: bool = False
-    ) -> list[tuple[Any, Decimal, Decimal]]:
-        matched: list[tuple[Any, Decimal, Decimal]] = []
-        considered = 0
-        for column in measure_columns:
-            index = int(getattr(column, "index", 0) or 0)
-            parent = _as_decimal(_cell_value(cells, row, index))
-            if parent is None:
-                continue
-            considered += 1
-            values = [_as_decimal(_cell_value(cells, child, index)) for child in children]
-            if any(value is None for value in values):
-                if strict:
-                    return []
-                continue
-            total = sum((value for value in values if value is not None), ZERO)
-            if _close(parent, total):
-                matched.append((column, parent, total))
-            elif strict:
-                return []
-        if strict and considered and len(matched) != considered:
-            return []
-        return matched
-
-    def is_parent(row: int, children: list[int]) -> bool:
-        matched = matched_columns(row, children)
-        if not matched:
-            return False
-        for column, parent, _total in matched:
-            index = int(getattr(column, "index", 0) or 0)
-            values = [_as_decimal(_cell_value(cells, child, index)) for child in children]
-            numbers = [value for value in values if value is not None]
-            if numbers and parent <= max(numbers):
-                return False
-        return True
-
-    def top_level(rows: list[int]) -> list[int]:
-        """Collapse nested parent rows so a grand total is not summed twice.
-
-        ``[parent, child, child, parent, child, child]`` becomes
-        ``[parent, parent]`` when each parent equals the sum of the rows that
-        follow it.  A row that merely equals one following row is not a parent.
-        """
-        result: list[int] = []
-        index = 0
-        while index < len(rows):
-            row = rows[index]
-            span = 0
-            for size in range(2, min(20, len(rows) - index) + 1):
-                if is_parent(row, rows[index + 1 : index + 1 + size]):
-                    span = size
-            result.append(row)
-            index += 1 + span
-        return result
-
-    previous_summary = first_data - 1
-    previous_total = first_data - 1
-    for summary_row in summary_rows:
-        role = roles.get(summary_row)
-        start = previous_total if role == ROW_TOTAL else max(previous_summary, previous_total)
-        children = top_level([row for row in data_rows if start < row < summary_row])
-        previous_summary = summary_row
-        if role == ROW_TOTAL:
-            previous_total = summary_row
-        if len(children) < 2:
+    for profile in profiles:
+        if profile.identity in mapped:
+            relations.extend(mapped[profile.identity])
             continue
-        matched = matched_columns(summary_row, children)
-        if not matched:
-            continue
-        kind = RelationKind.GRAND_TOTAL_OF if role == ROW_TOTAL else RelationKind.PARENT_OF
-        column_label = "، ".join(_display_header(item[0]) for item in matched)
-        parent_label = _row_text(cells, labels, summary_row, label_column)
-        child_labels = [_row_text(cells, labels, row, label_column) for row in children]
-        letter = str(getattr(matched[0][0], "letter", "") or "")
-        relations.append(
-            CategoryRelation(
-                relation_id=f"R{len(relations) + 1}",
-                kind=kind,
-                source=profile.source,
-                sheet=profile.sheet,
-                block=profile.block,
-                parent_label=parent_label,
-                child_labels=child_labels,
-                column=column_label,
-                parent_value=_decimal_text(matched[0][1]),
-                child_sum=_decimal_text(matched[0][2]),
-                difference=_decimal_text(matched[0][1] - matched[0][2]),
-                confirmed=True,
-                evidence=[
-                    (
-                        "مقدار ردیف والد با مجموع ردیف‌های جزئی برابر است "
-                        f"({column_label}: {_decimal_text(matched[0][1])} = "
-                        f"{_decimal_text(matched[0][2])})."
-                    )
-                ],
-                addresses=[f"{letter}{summary_row}", *[f"{letter}{row}" for row in children]],
-                parent_row=summary_row,
-                child_rows=list(children),
-            )
-        )
-        if len(relations) >= 60:
-            return relations
-
-    # A parent row that is not classified as a summary row can still be a
-    # category parent: its value equals the sum of the following rows.  This is
-    # reported as probable, never as proof, and nothing is removed.
-    data_set = set(data_rows)
-    used_parents = {relation.parent_row for relation in relations}
-    for row in data_rows:
-        if row in used_parents:
-            continue
-        run: list[int] = []
-        cursor = row + 1
-        while cursor in data_set and len(run) < 20:
-            run.append(cursor)
-            cursor += 1
-        if len(run) < 2:
-            continue
-        matched: list[tuple[Any, Decimal, Decimal]] = []
-        span = 0
-        for size in range(2, len(run) + 1):
-            if not is_parent(row, run[:size]):
-                continue
-            candidate = matched_columns(row, run[:size], strict=True)
-            if candidate:
-                matched, span = candidate, size
-        if not matched:
-            continue
-        run = run[:span]
-        parent_label = _row_text(cells, labels, row, label_column)
-        child_labels = [_row_text(cells, labels, child, label_column) for child in run]
-        parent_tokens = _label_tokens(parent_label)
-        if not parent_tokens:
-            continue
-        column_label = "، ".join(_display_header(item[0]) for item in matched)
-        letter = str(getattr(matched[0][0], "letter", "") or "")
-        relations.append(
-            CategoryRelation(
-                relation_id=f"R{len(relations) + 1}",
-                kind=RelationKind.PARENT_OF,
-                source=profile.source,
-                sheet=profile.sheet,
-                block=profile.block,
-                parent_label=parent_label,
-                child_labels=child_labels,
-                column=column_label,
-                parent_value=_decimal_text(matched[0][1]),
-                child_sum=_decimal_text(matched[0][2]),
-                difference=_decimal_text(matched[0][1] - matched[0][2]),
-                confirmed=False,
-                evidence=[
-                    (
-                        "مقدار این ردیف با مجموع ردیف‌های بعدی برابر است؛ رابطه والد/فرزند "
-                        "احتمالی است و باید بازبینی شود (حذف خودکار انجام نشد)."
-                    )
-                ],
-                addresses=[f"{letter}{row}", *[f"{letter}{child}" for child in run]],
-                parent_row=row,
-                child_rows=list(run),
-            )
-        )
-        if len(relations) >= 60:
-            break
+        block = blocks.get(profile.identity)
+        if block is not None:
+            relations.extend(_category_relations(profile, block))
     return relations
 
 
@@ -2020,6 +1830,27 @@ def _coverage_check(
             CheckStatus.REVIEW,
             "دوره دو فیلد یکسان نیست؛ پوشش رکوردها قابل مقایسه نیست.",
         )
+    unresolved = [
+        profile
+        for profile in (left_profile, right_profile)
+        if not getattr(profile, "component_additive", True)
+    ]
+    if unresolved:
+        measures = sorted(
+            {
+                measure
+                for profile in unresolved
+                for measure in getattr(profile, "non_additive_measures", [])
+            }
+        )
+        detail = f" ({'، '.join(measures)})" if measures else ""
+        return AggregationCheck(
+            "coverage_non_overlap",
+            CheckStatus.REVIEW,
+            "مجموعه اجزای معتبر یکی از منابع حل‌نشده است؛ جمع بین منابع معتبر نیست"
+            + detail
+            + ".",
+        )
     overlap = _value_overlap(left_profile, right_profile)
     if overlap is None:
         return AggregationCheck(
@@ -2446,11 +2277,7 @@ def analyze_analysis(analysis: Any) -> DuplicateControlReport:
     record_duplicates: list[RecordDuplicate] = []
     for profile in profiles:
         record_duplicates.extend(_record_duplicates(profile))
-    relations: list[CategoryRelation] = []
-    for profile in profiles:
-        block = blocks.get(profile.identity)
-        if block is not None:
-            relations.extend(_category_relations(profile, block))
+    relations: list[CategoryRelation] = _relations_for_analysis(analysis, profiles, blocks)
     relations.extend(_overlap_relations(profiles, groups))
     relations = _renumber_relations(relations[:_MAX_RELATIONS])
     sheet_map = {(sheet.source, sheet.sheet): sheet for sheet in sheets}
@@ -2494,11 +2321,16 @@ def analyze_sources(
     items = [(str(name), analysis) for name, analysis in analyses]
     all_profiles: list[BlockProfile] = []
     blocks: dict[str, Any] = {}
+    source_profiles: dict[str, list[BlockProfile]] = {}
+    source_blocks: dict[str, dict[str, Any]] = {}
     for name, analysis in items:
         extraction = getattr(analysis, "extraction", None)
         source = name or str(getattr(extraction, "source_filename", "") or "")
-        all_profiles.extend(profiles_from_analysis(analysis, source))
-        blocks.update(_blocks_by_identity(analysis, source))
+        profiles = profiles_from_analysis(analysis, source)
+        source_profiles[source] = profiles
+        source_blocks[source] = _blocks_by_identity(analysis, source)
+        all_profiles.extend(profiles)
+        blocks.update(source_blocks[source])
     profile_total = len(all_profiles)
     if profile_total > _MAX_PROFILES:
         all_profiles = all_profiles[:_MAX_PROFILES]
@@ -2511,11 +2343,18 @@ def analyze_sources(
     record_duplicates: list[RecordDuplicate] = []
     for profile in all_profiles:
         record_duplicates.extend(_record_duplicates(profile))
+    allowed = {profile.identity for profile in all_profiles}
     relations: list[CategoryRelation] = []
-    for profile in all_profiles:
-        block = blocks.get(profile.identity)
-        if block is not None:
-            relations.extend(_category_relations(profile, block))
+    for name, analysis in items:
+        extraction = getattr(analysis, "extraction", None)
+        source = name or str(getattr(extraction, "source_filename", "") or "")
+        subset = [
+            profile for profile in source_profiles.get(source, []) if profile.identity in allowed
+        ]
+        if subset:
+            relations.extend(
+                _relations_for_analysis(analysis, subset, source_blocks.get(source, {}))
+            )
     relations.extend(_overlap_relations(all_profiles, groups))
     relations = _renumber_relations(relations[:_MAX_RELATIONS])
     if matching is None and items:

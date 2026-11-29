@@ -269,6 +269,8 @@ class PeriodComparison:
     difference: Decimal | None = None
     percent: Decimal | None = None
     note: str = ""
+    component_status: str = "additive"
+    additive: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -285,6 +287,8 @@ class PeriodComparison:
             "difference": _jsonable(self.difference),
             "percent": _jsonable(self.percent),
             "note": self.note,
+            "component_status": self.component_status,
+            "additive": self.additive,
         }
 
 
@@ -484,6 +488,7 @@ class StructureIntelligenceAnalyzer:
         generic: Any = None,
         known_sheets: set[str] | None = None,
         source_name: str = "",
+        component_set: Any = None,
     ) -> SheetIntelligence:
         intel = SheetIntelligence(
             sheet=grid.sheet_name,
@@ -546,13 +551,21 @@ class StructureIntelligenceAnalyzer:
             if name not in intel.referenced_sheets:
                 intel.referenced_sheets.append(name)
         intel.column_totals, intel.column_references = self._column_totals(
-            grid, primary, intel, known_sheets or {grid.sheet_name}
+            grid,
+            primary,
+            intel,
+            known_sheets or {grid.sheet_name},
+            component_set=component_set,
         )
         intel.coverage = self._coverage(grid, primary, intel)
         intel.metadata_conflicts = self._metadata_conflicts(intel)
-        intel.period_comparisons = self._period_comparisons(grid, primary, intel)
+        intel.period_comparisons = self._period_comparisons(
+            grid, primary, intel, component_set=component_set
+        )
         intel.reconstructed_dates = self._reconstructed_dates(grid, primary, intel)
-        intel.audits = self._audits(grid, primary, intel)
+        intel.audits = self._audits(
+            grid, primary, intel, component_set=component_set
+        )
         intel.warnings.extend(self._sheet_warnings(intel))
         if intel.coverage and intel.coverage.incomplete_period:
             intel.status = STATUS_PARTIAL
@@ -928,6 +941,25 @@ class StructureIntelligenceAnalyzer:
         return False
 
     @staticmethod
+    def _component_decision(
+        component_set: Any,
+        sheet: str,
+        table: TableCandidate,
+        column: Any,
+    ) -> Any:
+        if component_set is None or column is None:
+            return None
+        try:
+            return component_set.decision(
+                sheet,
+                str(getattr(table, "address", "") or ""),
+                header=str(getattr(column, "header", "") or ""),
+                column_index=int(getattr(column, "index", 0) or 0),
+            )
+        except AttributeError:
+            return None
+
+    @staticmethod
     def _column_values(
         grid: SheetGrid,
         column: ColumnProfile,
@@ -1161,6 +1193,8 @@ class StructureIntelligenceAnalyzer:
         grid: SheetGrid,
         table: TableCandidate,
         intel: SheetIntelligence,
+        *,
+        component_set: Any = None,
     ) -> list[PeriodComparison]:
         by_index = {column.index: column for column in table.columns}
         skip_rows = self._non_data_rows(intel, table)
@@ -1170,28 +1204,79 @@ class StructureIntelligenceAnalyzer:
             right = by_index.get(pair["index_b"])
             if left is None or right is None:
                 continue
+            skip_a = set(skip_rows)
+            skip_b = set(skip_rows)
+            additive = True
+            component_status = "additive"
+            if component_set is not None:
+                for column, target in ((left, skip_a), (right, skip_b)):
+                    decision = None
+                    try:
+                        decision = component_set.decision(
+                            grid.sheet_name,
+                            str(getattr(table, "address", "") or ""),
+                            header=str(getattr(column, "header", "") or ""),
+                            column_index=int(getattr(column, "index", 0) or 0),
+                        )
+                    except AttributeError:
+                        decision = None
+                    if decision is None:
+                        continue
+                    target.update(
+                        int(item.row)
+                        for item in getattr(decision, "excluded_rows", []) or []
+                    )
+                    target.update(
+                        int(item.row)
+                        for item in getattr(decision, "ambiguous_rows", []) or []
+                    )
+                    if not getattr(decision, "authoritative", True):
+                        additive = False
+                        component_status = getattr(
+                            getattr(decision, "status", None), "value", component_status
+                        )
             values_a, _, _, _, _ = self._column_values(
                 grid,
                 left,
                 table.first_data_row,
                 table.last_data_row,
-                skip_rows=skip_rows,
+                skip_rows=skip_a,
             )
             values_b, _, _, _, _ = self._column_values(
                 grid,
                 right,
                 table.first_data_row,
                 table.last_data_row,
-                skip_rows=skip_rows,
+                skip_rows=skip_b,
             )
             if not values_a and not values_b:
                 continue
-            total_a = sum(values_a, ZERO) if values_a else None
-            total_b = sum(values_b, ZERO) if values_b else None
-            difference = total_b - total_a if total_a is not None and total_b is not None else None
-            percent = None
-            if difference is not None and total_a not in (None, ZERO):
-                percent = (difference / abs(total_a) * HUNDRED).quantize(Decimal("0.01"))
+            if not additive:
+                total_a = None
+                total_b = None
+                difference = None
+                percent = None
+                note = (
+                    "مجموع این مقایسه منتشر نشد؛ رابطه والد/فرزند در یکی از ستون‌ها "
+                    "حل‌نشده است و ردیف‌ها دست‌نخورده حفظ شدند."
+                )
+            else:
+                total_a = sum(values_a, ZERO) if values_a else None
+                total_b = sum(values_b, ZERO) if values_b else None
+                difference = (
+                    total_b - total_a
+                    if total_a is not None and total_b is not None
+                    else None
+                )
+                percent = None
+                if difference is not None and total_a not in (None, ZERO):
+                    percent = (difference / abs(total_a) * HUNDRED).quantize(
+                        Decimal("0.01")
+                    )
+                note = (
+                    "مقایسه فقط برای ستون‌هایی انجام شد که تعریف شاخص و دوره آن‌ها هم‌تراز بود؛ "
+                    "اگر یک طرف مشاهده نداشته باشد، تفاوت محاسبه نمی‌شود."
+                )
             comparisons.append(
                 PeriodComparison(
                     sheet=grid.sheet_name,
@@ -1206,10 +1291,9 @@ class StructureIntelligenceAnalyzer:
                     mean_b=(total_b / Decimal(len(values_b))) if values_b and total_b is not None else None,
                     difference=difference,
                     percent=percent,
-                    note=(
-                        "مقایسه فقط برای ستون‌هایی انجام شد که تعریف شاخص و دوره آن‌ها هم‌تراز بود؛ "
-                        "اگر یک طرف مشاهده نداشته باشد، تفاوت محاسبه نمی‌شود."
-                    ),
+                    note=note,
+                    component_status=component_status,
+                    additive=additive,
                 )
             )
         return comparisons
@@ -1372,6 +1456,8 @@ class StructureIntelligenceAnalyzer:
         table: TableCandidate,
         intel: SheetIntelligence,
         known_sheets: set[str],
+        *,
+        component_set: Any = None,
     ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         totals: list[dict[str, Any]] = []
         references: dict[str, list[str]] = defaultdict(list)
@@ -1381,22 +1467,51 @@ class StructureIntelligenceAnalyzer:
                 continue
             metric = column.parent_header or column.header or column.letter
             period = column.period
+            decision = self._component_decision(
+                component_set, grid.sheet_name, table, column
+            )
+            column_skip = set(skip_rows)
+            if decision is not None:
+                column_skip.update(item.row for item in decision.excluded_rows)
+                if not decision.authoritative:
+                    column_skip.update(item.row for item in decision.ambiguous_rows)
             values, _, _, _, _ = self._column_values(
+                grid,
+                column,
+                table.first_data_row,
+                table.last_data_row,
+                skip_rows=column_skip,
+            )
+            raw_values, _, _, _, _ = self._column_values(
                 grid,
                 column,
                 table.first_data_row,
                 table.last_data_row,
                 skip_rows=skip_rows,
             )
-            total = sum(values, ZERO) if values else None
+            authoritative = decision is None or decision.authoritative
+            total = sum(values, ZERO) if values and authoritative else None
             totals.append(
                 {
                     "metric": metric,
                     "period": period,
                     "letter": column.letter,
                     "total": total,
-                    "count": len(values),
+                    "count": len(values) if authoritative else len(raw_values),
                     "statistical_role": column.statistical_role.value,
+                    "component_status": (
+                        decision.status.value if decision is not None else "additive"
+                    ),
+                    "excluded_rows": (
+                        [item.row for item in decision.excluded_rows]
+                        if decision is not None
+                        else []
+                    ),
+                    "ambiguous_rows": (
+                        [item.row for item in decision.ambiguous_rows]
+                        if decision is not None
+                        else []
+                    ),
                 }
             )
             if period:
@@ -1423,6 +1538,8 @@ class StructureIntelligenceAnalyzer:
         grid: SheetGrid,
         table: TableCandidate,
         intel: SheetIntelligence,
+        *,
+        component_set: Any = None,
     ) -> list[TotalReconciliation]:
         audits: list[TotalReconciliation] = []
         total_rows = intel.summary_rows.get(ROW_TOTAL, [])
@@ -1465,14 +1582,23 @@ class StructureIntelligenceAnalyzer:
                 declared = _decimal(raw)
                 if declared is None:
                     continue
+                decision = self._component_decision(
+                    component_set, grid.sheet_name, table, column
+                )
+                column_skip = set(skip_rows)
+                if decision is not None:
+                    column_skip.update(item.row for item in decision.excluded_rows)
+                    if not decision.authoritative:
+                        column_skip.update(item.row for item in decision.ambiguous_rows)
                 values, zeros, blanks, invalid, errors = self._column_values(
                     grid,
                     column,
                     table.first_data_row,
                     table.last_data_row,
-                    skip_rows=skip_rows,
+                    skip_rows=column_skip,
                 )
-                computed = sum(values, ZERO) if values else None
+                authoritative = decision is None or decision.authoritative
+                computed = sum(values, ZERO) if values and authoritative else None
                 difference = declared - computed if computed is not None else None
                 formula_range = ""
                 formula = cell.formula
@@ -1490,6 +1616,39 @@ class StructureIntelligenceAnalyzer:
                             formula_note = "محدوده فرمول تمام ردیف‌های داده را پوشش نمی‌دهد"
                 cause = ""
                 status = AuditStatus.VERIFIED
+                if computed is None and decision is not None and not authoritative:
+                    status = AuditStatus.NOT_VERIFIABLE
+                    cause = (
+                        "رابطه والد/فرزند این ستون حل‌نشده است؛ جمع محاسبه‌شده "
+                        "منتشر نشد و ردیف‌ها دست‌نخورده باقی ماندند."
+                    )
+                    total_map[col] = None
+                    audits.append(
+                        TotalReconciliation(
+                            sheet=grid.sheet_name,
+                            kind="total",
+                            address=f"{get_column_letter(col)}{total_row}",
+                            row=total_row,
+                            column=col,
+                            letter=get_column_letter(col),
+                            metric=metric,
+                            declared=declared,
+                            computed=None,
+                            difference=None,
+                            status=status,
+                            data_range=(
+                                f"{get_column_letter(col)}{table.first_data_row}:"
+                                f"{get_column_letter(col)}{table.last_data_row}"
+                            ),
+                            formula=cell.formula,
+                            formula_range="",
+                            observations=len(values),
+                            explicit_zeros=zeros,
+                            blanks=blanks,
+                            cause=cause,
+                        )
+                    )
+                    continue
                 if computed is None:
                     status = AuditStatus.NOT_VERIFIABLE
                     cause = "داده‌ای برای جمع وجود ندارد؛ سلول خالی به صفر تبدیل نشد."

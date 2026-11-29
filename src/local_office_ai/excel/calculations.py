@@ -440,6 +440,8 @@ class FinancialCalculator:
         grid: SheetGrid,
         table: TableCandidate,
         limit_rows: int = 5000,
+        *,
+        component_set: Any = None,
     ) -> list[Calculation]:
         """Column statistics for a table without loan semantics."""
         from local_office_ai.excel.normalization import parse_value
@@ -468,9 +470,27 @@ class FinancialCalculator:
                 header_text = str(column.header or "")
                 if "%" in header_text or "٪" in header_text or "درصد" in header_text:
                     continue
+                decision = None
+                if component_set is not None:
+                    try:
+                        decision = component_set.decision(
+                            grid.sheet_name,
+                            str(getattr(table, "address", "") or ""),
+                            header=header_text,
+                            column_index=int(getattr(column, "index", 0) or 0),
+                        )
+                    except AttributeError:
+                        decision = None
+                if decision is not None and not decision.authoritative:
+                    # A parent/child relationship is unresolved: no authoritative
+                    # total, mean or median may be published from this column.
+                    continue
+                column_skip = set(structural_rows)
+                if decision is not None:
+                    column_skip.update(item.row for item in decision.excluded_rows)
                 numbers: list[Decimal] = []
                 for row in rows:
-                    if row in structural_rows:
+                    if row in column_skip:
                         continue
                     cell = grid.get(row, column.index)
                     if cell is None or cell.is_empty:

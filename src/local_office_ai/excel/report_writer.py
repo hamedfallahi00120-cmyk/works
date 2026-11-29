@@ -185,6 +185,9 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         "semantic_matching": lambda self, wb, context: self._semantic_matching_sheet(
             wb, context.analysis
         ),
+        "component_set": lambda self, wb, context: self._component_set_sheet(
+            wb, context.analysis
+        ),
         "duplicate_control": lambda self, wb, context: self._duplicate_control_sheet(
             wb, context.analysis
         ),
@@ -258,6 +261,8 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             audit_tail.append("statistical_reconciliation")
         if getattr(analysis, "semantic_matching", None) is not None:
             audit_tail.append("semantic_matching")
+        if getattr(analysis, "component_set", None) is not None:
+            audit_tail.append("component_set")
         if getattr(analysis, "duplicate_control", None) is not None:
             audit_tail.append("duplicate_control")
         if getattr(analysis, "quality_gate", None) is not None:
@@ -1148,6 +1153,60 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
                 row += 1
             if not wrote:
                 self._value_cell(ws, row, 1, "تطبیق آماری خارج از PASS ثبت نشد.")
+                row += 1
+
+        component_set = getattr(analysis, "component_set", None)
+        if component_set is not None:
+            from local_office_ai.excel.component_set import COMPONENT_STATUS_FA
+
+            unresolved = component_set.non_additive_decisions
+            row += 1
+            self._section(ws, row, "مجموعه اجزای معتبر (جلوگیری از شمارش دوباره والد)", 5)
+            row += 1
+            counts = component_set.counts()
+            self._value_cell(ws, row, 1, "خلاصه مجموعه اجزا")
+            self._value_cell(
+                ws,
+                row,
+                2,
+                f"جمع‌پذیر {counts.get('additive', 0)} / غیرجمع‌پذیر "
+                f"{counts.get('non_additive', 0)} / نامشخص {counts.get('unresolved', 0)}",
+            )
+            ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=5)
+            row += 1
+            for decision in unresolved[:20]:
+                self._value_cell(ws, row, 1, decision.measure_header)
+                self._value_cell(
+                    ws,
+                    row,
+                    2,
+                    f"{decision.sheet}!{decision.block}",
+                )
+                self._value_cell(
+                    ws,
+                    row,
+                    3,
+                    COMPONENT_STATUS_FA.get(decision.status, decision.status.value),
+                )
+                self._value_cell(
+                    ws,
+                    row,
+                    4,
+                    "، ".join(item.label for item in decision.ambiguous_rows)
+                    or "—",
+                )
+                self._value_cell(
+                    ws,
+                    row,
+                    5,
+                    "جمع/میانگین/سهم این ستون منتشر نشد؛ ردیف‌ها حفظ شدند.",
+                )
+                self._fill(ws.cell(row, 3), YELLOW)
+                row += 1
+            if not unresolved:
+                self._value_cell(
+                    ws, row, 1, "همه ستون‌ها مجموعه اجزای معتبر و جمع‌پذیر دارند."
+                )
                 row += 1
 
         duplicate_control = getattr(analysis, "duplicate_control", None)

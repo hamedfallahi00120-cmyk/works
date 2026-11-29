@@ -585,6 +585,10 @@ class AnalysisResult:
     # findings.  Both are produced before statistical conclusions are drawn.
     semantics: Any = None
     quality: Any = None
+    # One validated component set per block/measure.  Every aggregation consumer
+    # (descriptive statistics, anomalies, shares, reconciliation, accident
+    # checks, folder decisions) reads this same report.
+    component_set: Any = None
     # Deterministic reconciliation of declared totals, subtotals, groups,
     # monthly cells and cross-period figures.  Every record carries the
     # expected/calculated values, tolerance, status and source addresses.
@@ -683,6 +687,11 @@ class AnalysisResult:
                 self.quality.to_dict()
                 if hasattr(self.quality, "to_dict")
                 else self.quality
+            ),
+            "component_set": (
+                self.component_set.to_dict()
+                if hasattr(self.component_set, "to_dict")
+                else self.component_set
             ),
             "statistical_reconciliation": (
                 self.statistical_reconciliation.to_dict()
