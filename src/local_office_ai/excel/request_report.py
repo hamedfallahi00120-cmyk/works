@@ -27,6 +27,8 @@ YELLOW = "FFF2CC"
 GREY = "F2F2F2"
 COUNT_FORMAT = "#,##0;[Red]-#,##0"
 PERCENT_FORMAT = "0.00%;[Red]-0.00%"
+SIGNED_FORMAT = "+#,##0;[Red]-#,##0;0"
+PERCENT_POINTS_FORMAT = '0.00"%"'
 
 
 class RequestReportMixin:
@@ -95,8 +97,71 @@ class RequestReportMixin:
         for index in range(header_row + 1, row):
             ws.row_dimensions[index].height = 42
 
+        comparisons = [
+            getattr(answer, "comparison", None)
+            for answer in answers
+            if getattr(answer, "comparison", None) is not None
+        ]
+        comparisons = [
+            item for item in comparisons if getattr(item, "available", False)
+        ]
+        if comparisons:
+            row += 1
+            self._section(ws, row, "مقایسه دوره‌ای شاخص‌ها (محاسبه‌شده با Python)", 11)
+            row += 1
+            self._header(
+                ws,
+                row,
+                [
+                    "#",
+                    "شاخص",
+                    "دوره پایه",
+                    "مقدار پایه",
+                    "دوره مقایسه",
+                    "مقدار مقایسه",
+                    "اختلاف",
+                    "درصد تغییر",
+                    "جهت",
+                    "منبع پایه",
+                    "منبع مقایسه",
+                ],
+            )
+            comparison_header = row
+            row += 1
+            for number, item in enumerate(comparisons, start=1):
+                self._value_cell(ws, row, 1, number)
+                self._value_cell(ws, row, 2, item.metric)
+                self._value_cell(ws, row, 3, item.base_period)
+                base_cell = ws.cell(row, 4, to_excel_number(item.base_value))
+                base_cell.number_format = COUNT_FORMAT
+                self._value_cell(ws, row, 5, item.compare_period)
+                compare_cell = ws.cell(row, 6, to_excel_number(item.compare_value))
+                compare_cell.number_format = COUNT_FORMAT
+                difference_cell = ws.cell(row, 7, to_excel_number(item.difference))
+                difference_cell.number_format = SIGNED_FORMAT
+                percent_cell = ws.cell(row, 8, to_excel_number(item.percent))
+                percent_cell.number_format = PERCENT_POINTS_FORMAT
+                if item.percent is None:
+                    percent_cell.value = "در دسترس نیست"
+                self._value_cell(ws, row, 9, item.direction)
+                self._value_cell(ws, row, 10, item.base_source or "—")
+                self._value_cell(ws, row, 11, item.compare_source or "—")
+                self._fill(
+                    ws.cell(row, 9),
+                    GREEN
+                    if (item.difference or 0) > 0
+                    else (RED if (item.difference or 0) < 0 else GREY),
+                )
+                row += 1
+            self._body(ws, comparison_header + 1, max(comparison_header + 1, row - 1), 1, 11)
+            for index in range(comparison_header + 1, row):
+                ws.row_dimensions[index].height = 32
+
         row += 1
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
+        last_column = 11 if comparisons else 6
+        ws.merge_cells(
+            start_row=row, start_column=1, end_row=row, end_column=last_column
+        )
         cell = ws.cell(
             row,
             1,
@@ -105,7 +170,17 @@ class RequestReportMixin:
         )
         cell.alignment = Alignment(horizontal="right", wrap_text=True)
         cell.font = Font(name=FONT_NAME, size=9, color=DARK)
-        self._widths(ws, {"A": 6, "B": 34, "C": 96, "D": 22, "E": 44, "F": 52})
+        widths = {
+            "A": 6,
+            "B": 34,
+            "C": 96,
+            "D": 22,
+            "E": 44,
+            "F": 52,
+        }
+        if comparisons:
+            widths.update({"G": 14, "H": 12, "I": 14, "J": 30, "K": 30})
+        self._widths(ws, widths)
         ws.freeze_panes = "A5"
         self._print_setup(ws)
 

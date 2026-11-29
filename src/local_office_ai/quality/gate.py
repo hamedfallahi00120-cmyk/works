@@ -276,6 +276,35 @@ def _build_validity(
     )
 
 
+def _delivered_comparisons(generation: Any, report_content: Any) -> list[Any]:
+    """Comparison rows that really reached the report content or artifact."""
+
+    from local_office_ai.reporting.delivery import (
+        delivered_comparisons_from_content,
+        extract_delivered_comparisons,
+    )
+
+    delivered: list[Any] = []
+    if generation is not None:
+        # A generated artifact is the only proof of delivery once the writer ran.
+        path = str(getattr(generation, "output_path", "") or "")
+        if path:
+            delivered.extend(extract_delivered_comparisons(path))
+    elif report_content is not None:
+        # Before generation the content can only mark the delivery as pending.
+        delivered.extend(delivered_comparisons_from_content(report_content))
+    return delivered
+
+
+def _expected_comparisons(analyses: list[Any]) -> list[Any]:
+    from local_office_ai.excel.comparison_answers import build_comparison_answers
+
+    expected: list[Any] = []
+    for analysis in analyses:
+        expected.extend(build_comparison_answers(analysis))
+    return [item for item in expected if getattr(item, "available", False)]
+
+
 class QualityGate:
     """Evaluate every stage against evidence the engine already produced."""
 
@@ -295,6 +324,7 @@ class QualityGate:
         request: str | None = None,
         pre_production: Any = None,
         source_integrity: bool | None = None,
+        report_content: Any = None,
     ) -> QualityGateReport:
         ledger = provenance or build_provenance_ledger(analysis, source_path=source_path)
         source = _source_path(analysis, source_path)
@@ -324,11 +354,14 @@ class QualityGate:
                     required=ai_required,
                 )
             )
+        delivered = _delivered_comparisons(generation, report_content)
         stages.append(
             self._request_fulfillment(
                 [analysis] if analysis is not None else [],
                 request=request,
                 comparison_count=self._comparison_count(analysis),
+                delivered=delivered,
+                finalized=generation is not None,
             )
         )
         if specification is not None or generation is not None:
@@ -379,6 +412,7 @@ class QualityGate:
         request: str | None = None,
         pre_production: Any = None,
         source_integrity: bool | None = None,
+        report_content: Any = None,
     ) -> QualityGateReport:
         """Evaluate a multi-file folder run with the same stage vocabulary."""
 
@@ -460,6 +494,8 @@ class QualityGate:
                         analyses,
                         request=request if request is not None else getattr(result, "request", ""),
                         comparison_count=self._comparison_count(result),
+                        delivered=_delivered_comparisons(generation, report_content),
+                        finalized=generation is not None,
                     )
                 )
             else:
@@ -1670,12 +1706,16 @@ class QualityGate:
         *,
         request: str | None = None,
         comparison_count: int = 0,
+        delivered: list[Any] | None = None,
+        finalized: bool = False,
     ) -> GateStageResult:
-        """Check that the user's actual request produced an answer.
+        """Check that the user's actual request produced a delivered answer.
 
-        A successful extraction is not a fulfilled comparison request.  When the
-        request names a comparison and no comparison was produced, this stage
-        fails so the delivery cannot be reported as ``COMPLETED``.
+        A successful extraction is not a fulfilled comparison request, and an
+        internal calculation is not delivery either.  When the request names a
+        comparison, the comparison must appear in the report content or the
+        final artifact; otherwise this stage fails so the delivery cannot be
+        reported as ``COMPLETED``.
         """
 
         from local_office_ai.ai.request_analyzer import (
@@ -1684,7 +1724,9 @@ class QualityGate:
             SCOPE_TREND,
             RequestAnalyzer,
         )
+        from local_office_ai.reporting.delivery import covers_expected
 
+        delivered = list(delivered or [])
         analyses = [item for item in analyses or [] if item is not None]
         intent = None
         for analysis in analyses:
@@ -1710,6 +1752,7 @@ class QualityGate:
             payload = getattr(analysis, "indicator_periods", None)
             if payload is not None:
                 indicator_comparisons += _count(getattr(payload, "comparisons", None))
+        expected_comparisons = _expected_comparisons(analyses)
 
         evidence = {
             "request": text,
@@ -1719,6 +1762,9 @@ class QualityGate:
             "answers": len(answers),
             "comparison_count": int(comparison_count),
             "indicator_comparisons": indicator_comparisons,
+            "expected_comparisons": len(expected_comparisons),
+            "delivered_comparisons": len(delivered),
+            "finalized": bool(finalized),
             "requested_metrics": requested_metrics,
             "matched_metrics": matched_metrics,
         }
@@ -1747,18 +1793,64 @@ class QualityGate:
         checks: list[GateFinding] = []
         status = GateStatus.PASS
         wants_comparison = SCOPE_COMPARISON in scopes or len(years) >= 2
-        has_comparison = (
-            "comparison" in kinds
-            or int(comparison_count) > 0
-            or indicator_comparisons > 0
-        )
+        computed_comparisons = int(comparison_count) + indicator_comparisons
         if wants_comparison:
-            if has_comparison:
+            multi_source = len(analyses) > 1
+            if multi_source:
+                covered = bool(delivered)
+                missing: list[str] = []
+            elif expected_comparisons:
+                covered, missing = covers_expected(expected_comparisons, delivered)
+            elif intent is not None and years:
+                # The request named periods but no comparison could be built.
+                # A different table in the artifact must not satisfy it.
+                covered = False
+                missing = []
+            else:
+                covered = bool(delivered)
+                missing = []
+            if covered and finalized:
                 checks.append(
                     _finding(
                         "request-comparison",
                         GateStatus.PASS,
-                        "مقایسه درخواستی با اعداد محاسبه‌شده تولید شد.",
+                        "مقایسه درخواستی در محتوای گزارش نهایی تحویل شد.",
+                        evidence={
+                            "delivered": len(delivered),
+                            "expected": len(expected_comparisons),
+                        },
+                    )
+                )
+            elif covered and not finalized:
+                status = worst_status([status, GateStatus.WARNING])
+                checks.append(
+                    _finding(
+                        "request-comparison-pending",
+                        GateStatus.WARNING,
+                        "مقایسه در محتوای گزارش وجود دارد اما فایل نهایی هنوز تولید نشده است.",
+                        evidence={"delivered": len(delivered)},
+                    )
+                )
+            elif computed_comparisons and not finalized:
+                status = worst_status([status, GateStatus.WARNING])
+                checks.append(
+                    _finding(
+                        "request-comparison-pending",
+                        GateStatus.WARNING,
+                        "مقایسه محاسبه شد اما گزارش نهایی هنوز تولید نشده است؛ "
+                        "تحویل آن پس از ساخت خروجی بررسی می‌شود.",
+                        evidence={"computed": computed_comparisons},
+                    )
+                )
+            elif computed_comparisons and finalized:
+                status = GateStatus.FAIL
+                checks.append(
+                    _finding(
+                        "request-comparison-not-delivered",
+                        GateStatus.FAIL,
+                        "مقایسه محاسبه شد اما در محتوای گزارش نهایی وجود ندارد.",
+                        affected=len(missing),
+                        evidence={"missing": missing[:20], "years": years},
                     )
                 )
             else:

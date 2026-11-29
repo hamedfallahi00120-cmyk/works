@@ -19,14 +19,20 @@ from local_office_ai.ai.request_analyzer import (
     SCOPE_TREND,
     RequestIntent,
 )
-from local_office_ai.excel.normalization import normalize_text
+from local_office_ai.excel.comparison_answers import (
+    MAX_METRICS,
+    ComparisonAnswer,
+    build_comparison_answers,
+    comparison_pair,
+    format_number,
+    format_percent,
+    select_metrics,
+)
 from local_office_ai.excel.period_integration import (
     MetricSeries,
     PeriodIntegration,
     PeriodTotal,
 )
-
-MAX_METRICS = 5
 
 
 @dataclass
@@ -38,6 +44,7 @@ class RequestAnswer:
     source: str = ""
     detail: str = ""
     verified: bool | None = None
+    comparison: ComparisonAnswer | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +55,9 @@ class RequestAnswer:
             "source": self.source,
             "detail": self.detail,
             "verified": self.verified,
+            "comparison": (
+                self.comparison.to_dict() if self.comparison is not None else None
+            ),
         }
 
 
@@ -83,20 +93,27 @@ def answer_request(
             )
         )
 
+    metrics: list[MetricSeries] = []
     if integration is not None and integration.is_usable:
         metrics = select_metrics(intent, integration)
         period = ranking_period(intent, integration)
         if intent.has(SCOPE_RANKING) or not intent.scopes or intent.primary_scope == "summary":
             answers.extend(_ranking_answers(metrics, period))
         if intent.has(SCOPE_COMPARISON) or intent.primary_scope == "summary":
-            answers.extend(_comparison_answers(metrics, integration, intent))
+            answers.extend(_comparison_answers(analysis, intent, integration, metrics))
         if intent.has(SCOPE_TREND):
             answers.extend(_trend_answers(metrics, period))
         if intent.primary_scope == "summary" and not intent.has(SCOPE_COMPARISON):
             answers.extend(_total_answers(metrics, period))
         answers.extend(_period_coverage_answers(integration, metrics, period))
-    elif analysis is not None:
-        answers.extend(_generic_answers(analysis))
+    else:
+        # A row-oriented year-column table has no monthly matrix.  Its
+        # comparisons still answer a comparison request, so they are built from
+        # the indicator report instead of being silently dropped.
+        if intent.has(SCOPE_COMPARISON) or len(intent.years) >= 2:
+            answers.extend(_comparison_answers(analysis, intent, integration, metrics))
+        if analysis is not None:
+            answers.extend(_generic_answers(analysis))
 
     if intent.has(SCOPE_QUALITY):
         answers.extend(_quality_answers(analysis))
@@ -115,41 +132,6 @@ def ranking_period(intent: RequestIntent, integration: PeriodIntegration) -> str
     if requested:
         return max(requested, key=lambda year: (len(integration.period_months(year)), year))
     return integration.main_period()
-
-
-def comparison_pair(intent: RequestIntent, integration: PeriodIntegration) -> tuple[str, str] | None:
-    """Two comparable periods; years named in the request win."""
-
-    requested = [year for year in intent.years if year in integration.periods]
-    if len(requested) >= 2:
-        ordered = sorted(requested)
-        pair = (ordered[0], ordered[1])
-        if integration.series and any(
-            series.compare(pair[0], pair[1]).months_used for series in integration.series
-        ):
-            return pair
-    periods = integration.comparison_periods()
-    if len(periods) < 2:
-        return None
-    return periods[-2], periods[-1]
-
-
-def select_metrics(intent: RequestIntent, integration: PeriodIntegration) -> list[MetricSeries]:
-    if intent.matched_metrics:
-        wanted = [normalize_text(name) for name in intent.matched_metrics]
-        chosen: list[MetricSeries] = []
-        for item in integration.series:
-            normal = normalize_text(item.metric)
-            if any(name == normal or name in normal or normal in name for name in wanted):
-                chosen.append(item)
-        if chosen:
-            return chosen[:MAX_METRICS]
-    headline = integration.headline_metric()
-    ordered = list(integration.series)
-    if headline is not None and headline in ordered:
-        ordered.remove(headline)
-        ordered.insert(0, headline)
-    return ordered[:MAX_METRICS]
 
 
 # --------------------------------------------------------------------------- #
@@ -223,36 +205,43 @@ def _ranking_answers(metrics: Iterable[MetricSeries], period: str) -> list[Reque
 
 
 def _comparison_answers(
-    metrics: Iterable[MetricSeries],
-    integration: PeriodIntegration,
+    analysis: Any,
     intent: RequestIntent,
+    integration: PeriodIntegration | None,
+    metrics: Iterable[MetricSeries] | None = None,
 ) -> list[RequestAnswer]:
-    pair = comparison_pair(intent, integration)
-    if pair is None:
-        return []
-    period_a, period_b = pair
     answers: list[RequestAnswer] = []
-    for item in metrics:
-        change = item.compare(period_a, period_b)
-        if change.difference is None:
+    for item in build_comparison_answers(
+        analysis, intent=intent, integration=integration, metrics=metrics
+    ):
+        if not item.available:
             continue
-        percent = "قابل محاسبه نیست" if change.percent is None else f"{change.percent}%"
+        months = (
+            f" در ماه‌های مشترک ({'، '.join(item.months_used)})"
+            if item.months_used
+            else ""
+        )
         text = (
-            f"«{item.metric}» در ماه‌های مشترک ({'، '.join(change.months_used)}) دوره {period_b} "
-            f"برابر {_fmt(change.total_b)} و در دوره {period_a} برابر {_fmt(change.total_a)} بوده است؛ "
-            f"{change.direction} {_fmt(abs(change.difference))} واحد ({percent})."
+            f"«{item.metric}»{months} در دوره {item.compare_period} برابر "
+            f"{format_number(item.compare_value)} و در دوره {item.base_period} برابر "
+            f"{format_number(item.base_value)} بوده است؛ {item.direction} "
+            f"{format_number(abs(item.difference))} واحد "
+            f"({format_percent(item.percent)})."
         )
         answers.append(
             RequestAnswer(
                 kind="comparison",
-                title=f"مقایسه {period_a} و {period_b} | {item.metric}",
+                title=f"مقایسه {item.base_period} و {item.compare_period} | {item.metric}",
                 text=text,
-                value=f"{change.direction} {percent}",
-                source=(
-                    "جمع ستون‌های ماهانه ماه‌های مشترک: " + "، ".join(change.months_used)
+                value=f"{item.direction} {format_percent(item.percent)}",
+                source="؛ ".join(
+                    part
+                    for part in (item.base_source, item.compare_source)
+                    if part
                 ),
-                detail=change.note,
+                detail=item.note,
                 verified=True,
+                comparison=item,
             )
         )
     return answers
