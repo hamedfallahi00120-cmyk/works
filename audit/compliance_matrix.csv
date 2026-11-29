@@ -1,0 +1,120 @@
+﻿Requirement ID,درخواست اولیه,فاز,وضعیت,شاهد کد,شاهد اجرا,فاصله,شدت,اقدام
+AI-01,ارتباط واقعی با Ollama,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-02,استفاده از Qwen3.5:9b,02,UNVERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-03,ارسال صحیح Think,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-04,مدیریت num_predict,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-05,مدیریت num_ctx,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-06,مدیریت Context Overflow,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-07,مدیریت Timeout,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-08,Streaming واقعی,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-09,لغو عملیات,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-10,تشخیص پاسخ خالی,02,VERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-11,اعتبارسنجی پاسخ نهایی,02,VERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-12,تشخیص پاسخ ناقص,02,VERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-13,ثبت مدل و توکن,02,VERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-14,ثبت تعداد فراخوانی,02,VERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-15,تشخیص Fallback,02,VERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-16,تفکیک Offline و AI,02,VERIFIED,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-17,مدیریت Chunk,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-18,کنترل Prompt Length,02,CODE-ONLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-19,جلوگیری از موفقیت کاذب,02,PARTIALLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+AI-20,ثبت مشارکت واقعی AI,02,PARTIALLY,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",E-02/E-03,اجرای واقعی Qwen,HIGH,آزمون ویندوز
+EXT-01,Excel,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-02,CSV,03,PARTIALLY,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-03,Word,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-04,PDF متنی,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-05,PDF اسکن‌شده,03,CODE-ONLY,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-06,PowerPoint,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-07,تصاویر,03,CODE-ONLY,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-08,OCR,03,UNVERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-09,جدول‌های ادغام‌شده,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-10,Header چندردیفی,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-11,Header با مقدمه طولانی,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-12,ردیف جمع,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-13,ردیف توضیح,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-14,داده ناقص,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-15,داده تکراری,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+EXT-16,ساختار چندبرگه‌ای,03,VERIFIED,"ingestion/reader.py, excel/*",E-12b/E-14,OCR/تصویر/فایل مالک,MEDIUM,P1/P3
+MS-01,تشخیص دامنه,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-02,تطبیق معنایی,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-03,تطبیق نام ستون‌ها,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-04,مقایسه دوره‌ها,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-05,شاخص سالانه,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-06,شاخص ماهانه,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-07,تحلیل تصادفات,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-08,تحلیل تخلفات,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-09,Duplicate Control,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-10,Statistical Reconciliation,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-11,Parent/Child Overlap,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-12,جمع و زیرمجموعه,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-13,دسته سایر,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-14,تناقض منابع,04,PARTIALLY,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-15,Missing Data,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-16,Source Provenance,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-17,Evidence Package,04,VERIFIED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+MS-18,Domain Parity,04,FAILED,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",E-05/E-06/E-08,چیدمان ردیفی/ماه‌به‌ماه/parity,HIGH,P1-1/P1-2
+REP-01,Word: ساختار حرفه‌ای,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-02,Word: محتوای کامل,05,PARTIALLY,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-03,Word: تاریخ صحیح,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-04,Word: دوره آماری صحیح,05,PARTIALLY,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-05,Word: اصلاح متن تاریخی,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-06,Word: حذف مناسبت منسوخ,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-07,Word: RTL واقعی,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-08,Word: جدول فارسی,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-09,Word: فونت,05,PARTIALLY,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-10,Word: Header/Footer,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-11,Word: شماره صفحه,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-12,Word: نمودار,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-13,Word: نتیجه‌گیری,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-14,Word: پیشنهاد مدیریتی,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-15,Word: Source Provenance,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-16,Excel: برگه تحلیلی,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-17,Excel: داده خام,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-18,Excel: داده نرمال,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-19,Excel: محاسبات,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-20,Excel: مقایسه,05,PARTIALLY,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-21,Excel: نمودار,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-22,Excel: منابع,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-23,Excel: هشدارها,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-24,Excel: Evidence Register,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-25,کنترل: Word/Excel vs Python,05,PARTIALLY,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+REP-26,کنترل: قالب قدیمی بازنویسی,05,VERIFIED,"reporting/*, excel/report_writer.py, generic_report.py",E-09/E-17,D-01/D-02,HIGH,P0-1/P0-2
+QG-01,QG-01 — دسترس‌پذیری منبع (نگاشت فرضی),06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-02,QG-02 — یکپارچگی منبع (نگاشت فرضی),06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-03,QG-03 — خوانایی فایل (نگاشت فرضی),06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-04,Pre-Production Gate,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-05,Post-Production Gate,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-06,AI Status,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-07,Request Fulfillment,06,PARTIALLY,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-08,Output Integrity,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-09,Source Integrity,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-10,Numerical Consistency,06,PARTIALLY,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-11,Exit Codes,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-12,Folder Acceptance,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-13,Regression Tests,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-14,E2E Tests,06,VERIFIED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-15,Manifest,06,FAILED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+QG-16,Release Integrity,06,FAILED,"quality/gate.py, status.py, acceptance.py",E-05/E-06/E-11,D-01/D-06,HIGH,P0-1/P0-4
+HW-01,/api/tags,07,CODE-ONLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-02,/api/show,07,CODE-ONLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-03,/api/chat,07,CODE-ONLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-04,/api/ps,07,CODE-ONLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-05,CPU Monitoring,07,VERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-06,RAM Monitoring,07,VERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-07,GPU Monitoring,07,UNVERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-08,VRAM,07,UNVERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-09,Processor Placement,07,CODE-ONLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-10,LibreHardwareMonitor,07,UNVERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-11,Tesseract,07,UNVERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-12,UI Progress,07,PARTIALLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-13,Cancel,07,PARTIALLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-14,Error Handling,07,PARTIALLY,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-15,Deployment,07,VERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-16,Backup,07,VERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-17,Rollback,07,VERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-18,Release Manifest,07,FAILED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+HW-19,Deploy_Update.bat,07,VERIFIED,"monitoring/*, ui/desktop/*, Deploy_Update.bat",E-13/E-04,سخت‌افزار/UI/مانیفست,MEDIUM,P0-4 + آزمون ویندوز
+AUD-01,فایل بدون داده نباید گزارش معتبر بگیرد,06,FAILED,quality/status.py; quality/gate.py,E-27,can_claim_valid_report=True؛ exit 0,CRITICAL,P0-5
+AUD-02,جدول ماه‌در‌ردیف باید ماهانه شناخته شود,03/04,FAILED,excel/period_integration.py,E-22,months=[]؛ ۰ ماه,HIGH,P1-5
+AUD-03,تعارض شاخص بین دو منبع تک‌ستونی,04,FAILED,excel/multi_source_engine.py,E-26,conflicts=[],HIGH,P1-6
+AUD-04,رتبه‌بندی شاخص‌های ردیفی,04,PARTIALLY,excel/data_qa.py,E-23,پاسخ رتبه‌بندی نیست؛ WARNING,MEDIUM,P1-7
