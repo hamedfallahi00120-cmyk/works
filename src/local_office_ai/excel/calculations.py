@@ -27,7 +27,7 @@ from local_office_ai.core.models import (
     ValueKind,
 )
 from local_office_ai.core.settings import Settings
-from local_office_ai.excel.sheet_analyzer import SheetGrid, is_total_label
+from local_office_ai.excel.sheet_analyzer import SheetGrid, is_total_label, summary_label_role
 
 LOGGER = get_logger(__name__)
 
@@ -444,12 +444,29 @@ class FinancialCalculator:
 
         calculations: list[Calculation] = []
         rows = range(table.first_data_row, min(table.last_data_row, table.first_data_row + limit_rows - 1) + 1)
+        structural_rows = set(table.subtotal_rows) | set(table.grand_total_rows)
+        for row in rows:
+            if row in structural_rows:
+                continue
+            label = ""
+            for col in range(table.first_col, min(table.last_col, table.first_col + 4) + 1):
+                cell = grid.get(row, col)
+                if cell is not None and isinstance(cell.value, str) and cell.value.strip():
+                    label = cell.value.strip()
+                    break
+            if label and summary_label_role(label):
+                structural_rows.add(row)
         for column in table.columns:
             if column.data_type is ValueKind.NUMBER:
                 if column.statistical_role in {DataRole.IDENTIFIER, DataRole.TEMPORAL_KEY}:
                     continue
+                header_text = str(column.header or "")
+                if "%" in header_text or "٪" in header_text or "درصد" in header_text:
+                    continue
                 numbers: list[Decimal] = []
                 for row in rows:
+                    if row in structural_rows:
+                        continue
                     cell = grid.get(row, column.index)
                     if cell is None or cell.is_empty:
                         continue

@@ -557,6 +557,9 @@ class AnalysisResult:
     # columns/cells/period evidence).  Typed as Any to avoid a models <-> excel
     # import cycle; the object implements ``to_dict``.
     extraction: Any = None
+    # Phase-03 extraction report: per-cell provenance records, coverage,
+    # duplicate rows, and every incomplete/error finding.
+    extraction_report: Any = None
     # Explicit semantic roles per extracted field and recorded data-quality
     # findings.  Both are produced before statistical conclusions are drawn.
     semantics: Any = None
@@ -622,6 +625,11 @@ class AnalysisResult:
                 self.extraction.to_dict()
                 if hasattr(self.extraction, "to_dict")
                 else self.extraction
+            ),
+            "extraction_report": (
+                self.extraction_report.to_dict()
+                if hasattr(self.extraction_report, "to_dict")
+                else self.extraction_report
             ),
             "semantics": (
                 self.semantics.to_dict()

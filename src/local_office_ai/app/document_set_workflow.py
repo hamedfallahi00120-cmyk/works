@@ -29,6 +29,12 @@ from local_office_ai.excel.normalization import canonical_number
 from local_office_ai.ingestion.models import ExtractedDocument, ExtractedTable
 from local_office_ai.ingestion.reader import DocumentReader, EXCEL_SUFFIXES, SUPPORTED_DOCUMENT_SUFFIXES
 from local_office_ai.ingestion.statistics import profile_excel_analysis, profile_table
+from local_office_ai.ingestion.records import (
+    ExtractionReport,
+    build_document_report,
+    build_excel_report,
+    write_extraction_reports,
+)
 from local_office_ai.reporting.formats import ensure_xlsx_delivery
 
 LOGGER = get_logger(__name__)
@@ -74,6 +80,8 @@ class DocumentSetResult:
     statistics: list[dict[str, Any]] = field(default_factory=list)
     extracted_tables: list[ExtractedTable] = field(default_factory=list)
     extracted_text: list[tuple[str, str, str]] = field(default_factory=list)
+    extraction_reports: list[ExtractionReport] = field(default_factory=list)
+    extraction_report_paths: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -91,6 +99,8 @@ class DocumentSetResult:
             "ai_telemetry": list(self.ai_telemetry),
             "ai_thinking_mode": self.ai_thinking_mode,
             "statistics": list(self.statistics),
+            "extraction_reports": [report.to_dict() for report in self.extraction_reports],
+            "extraction_report_paths": dict(self.extraction_report_paths),
         }
 
 
@@ -209,11 +219,25 @@ class DocumentSetWorkflow:
                     outcome.status = "تحلیل شد"
                     numeric_profiles = profile_excel_analysis(path.name, analysis)
                     result.statistics.extend(numeric_profiles)
+                    report = build_excel_report(analysis, source_hash=digest)
+                    result.extraction_reports.append(report)
+                    if report.failed:
+                        outcome.status = "استخراج ناقص"
+                        result.warnings.append(
+                            f"{path.name}: استخراج ناقص است؛ گزارش استخراج را بررسی کنید."
+                        )
                     contexts.append(self._excel_context(path, analysis, numeric_profiles))
                     result.metrics.extend(item["column"] for item in numeric_profiles if item.get("column"))
                     outcome.summary = f"{outcome.sheets} برگه، {outcome.rows} ردیف در جدول اصلی، {outcome.numeric_columns} ستون عددی معنادار"
                 else:
                     document = self.reader.read(path)
+                    report = build_document_report(document, source_hash=digest)
+                    result.extraction_reports.append(report)
+                    if report.failed:
+                        outcome.status = "استخراج ناقص"
+                        result.warnings.append(
+                            f"{path.name}: استخراج ناقص است؛ گزارش استخراج را بررسی کنید."
+                        )
                     outcome.sheets = document.page_count or document.slide_count or len(document.tables)
                     outcome.rows = sum(table.row_count for table in document.tables)
                     outcome.columns = max((table.column_count for table in document.tables), default=0)
@@ -240,7 +264,7 @@ class DocumentSetWorkflow:
                 LOGGER.warning("document ingestion failed: %s (%s)", path, exc)
             result.files.append(outcome)
 
-        successful = [item for item in result.files if item.status == "تحلیل شد"]
+        successful = [item for item in result.files if item.status in {"تحلیل شد", "استخراج ناقص"}]
         result.metrics = list(dict.fromkeys(result.metrics))
         result.fallback_summary = self._fallback_summary(result)
         if use_ai and successful:
@@ -283,7 +307,17 @@ class DocumentSetWorkflow:
         from local_office_ai.excel.mixed_report_writer import MixedReportWriter
 
         result.output_path = str(MixedReportWriter().build(result, output_path))
-        result.status = "completed" if successful and len(successful) == len(result.files) and not result.warnings else ("completed_with_warnings" if successful else "failed")
+        if getattr(self.settings, "keep_intermediate_json", True):
+            for report in result.extraction_reports:
+                try:
+                    paths = write_extraction_reports(report, self.settings.processed_dir)
+                    result.extraction_report_paths[report.source_file] = paths["markdown"]
+                except OSError as exc:  # noqa: BLE001 - reporting must not lose the analysis
+                    result.warnings.append(f"نوشتن گزارش استخراج {report.source_file} ناموفق بود: {exc}")
+        if successful and any(item.status == "استخراج ناقص" for item in result.files):
+            result.status = "completed_with_warnings"
+        else:
+            result.status = "completed" if successful and len(successful) == len(result.files) and not result.warnings else ("completed_with_warnings" if successful else "failed")
         LOGGER.info("document-set run completed files=%d successful=%d elapsed=%.2fs", len(result.files), len(successful), time.perf_counter() - start)
         self.progress(f"خروجی ساخته شد: {result.output_path}")
         return result
@@ -468,7 +502,7 @@ class DocumentSetWorkflow:
 
     @staticmethod
     def _fallback_summary(result: DocumentSetResult) -> str:
-        successful = [item for item in result.files if item.status == "تحلیل شد"]
+        successful = [item for item in result.files if item.status in {"تحلیل شد", "استخراج ناقص"}]
         types: dict[str, int] = {}
         for item in successful:
             types[item.file_type] = types.get(item.file_type, 0) + 1

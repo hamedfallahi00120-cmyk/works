@@ -16,6 +16,9 @@ class ExtractedTable:
     rows: list[list[Any]]
     truncated: bool = False
     warnings: list[str] = field(default_factory=list)
+    merged_cells: list[str] = field(default_factory=list)
+    header_confidence: float = 0.0
+    source_order: int = 0
 
     @property
     def row_count(self) -> int:
@@ -37,6 +40,19 @@ class ExtractedDocument:
     slide_count: int = 0
     warnings: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Body order for Word/PDF/PPTX: {"order", "type", "location", "text"/"table"}.
+    block_sequence: list[dict[str, Any]] = field(default_factory=list)
+    headers_footers: list[tuple[str, str]] = field(default_factory=list)
+    footnotes: list[str] = field(default_factory=list)
+    charts: list[dict[str, Any]] = field(default_factory=list)
+    page_records: list[dict[str, Any]] = field(default_factory=list)
+    classification: str = ""
+    extraction_method: str = ""
+    confidence: float = 0.0
+
+    @property
+    def headings(self) -> list[tuple[str, str]]:
+        return [(location, text) for location, text in self.text_blocks if location.startswith("عنوان")]
 
     @property
     def extracted_characters(self) -> int:
