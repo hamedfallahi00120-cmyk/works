@@ -1279,9 +1279,9 @@ python -m pytest tests -o addopts="" -q -m "not requires_sample and not requires
 -> 531 passed, 2 skipped, 37 deselected in 142.16s (exit 0)
 
 python scripts/build_release.py --test-evidence ...
--> archive: dist/Local-Office-AI_Integrated_Release_71eeca5.zip
--> members: 219 (hashed 216); verification: OK
--> manifest source_commit 71eeca5; branch phase-06-quality-gates-acceptance
+-> archive built under dist/; verification: OK
+-> members: 219 (hashed 216)
+-> source commit and branch are recorded in RELEASE_MANIFEST.json
 ```
 
 The two skips are `tests/test_floating_monitor.py` and `tests/test_modern_ui.py`
