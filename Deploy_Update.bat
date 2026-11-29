@@ -241,7 +241,7 @@ if "!APPLY_FAILED!"=="1" (
 rem ---- 4. verify the target after the copy --------------------------
 echo [4/6] verifying the target
 set "MISSING=0"
-for %%F in (run_engine.py run_ui.py Run_Local_Office_AI_Modern.bat Run_Tests.bat src\local_office_ai\ui\desktop\app.py src\local_office_ai\ui\desktop\main_window.py requirements.txt pytest.ini .github\workflows\python-ci.yml config\settings.json RELEASE_MANIFEST.json RELEASE_FILES.sha256) do (
+for %%F in (run_engine.py run_ui.py Run_Local_Office_AI_Modern.bat Run_Tests.bat src\local_office_ai\ui\desktop\app.py src\local_office_ai\ui\desktop\main_window.py requirements.txt pytest.ini .github\workflows\python-ci.yml config\settings.json RELEASE_MANIFEST.json RELEASE_FILES.sha256 RELEASE_NOTES.md) do (
     if not exist "%DST%\%%F" (
         echo [ERROR] missing after copy: %%F
         set "MISSING=1"
