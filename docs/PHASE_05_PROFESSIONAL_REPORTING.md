@@ -36,10 +36,12 @@ before validation and recorded in `unverified_narrative`. `approved_numbers()` a
 
 `reporting/fonts.py` chooses B Nazanin first and Tahoma second. The writer scans known
 Windows/Linux font folders once per process (`default_installed_fonts`, cached). If
-neither name is found, the primary name is kept and the fallback is stated in
-`DocxReportResult.font`. Fonts are never embedded. `settings.docx_font` and
-`settings.docx_fallback_font` override the defaults. The analytical Excel writer uses
-the same resolved family for every cell style; it no longer hard-codes B Nazanin.
+only Tahoma exists, Tahoma is chosen; if neither name is installed, the fallback name
+(Tahoma) is still written and the note says Word will substitute it. If the environment
+cannot be inspected, the primary name is kept and the note states the fallback. Fonts
+are never embedded. `settings.docx_font` and `settings.docx_fallback_font` override the
+defaults. The analytical Excel writer uses the same resolved family for every cell
+style; it no longer hard-codes B Nazanin.
 
 ## Word report
 
@@ -98,9 +100,11 @@ fields. Phase 05 adds `reporting/fonts.py`:
 
 - `resolve_docx_font(available_fonts, primary="B Nazanin", fallback="Tahoma")`;
 - B Nazanin is preferred, Tahoma is the documented fallback;
+- when Tahoma exists but B Nazanin does not, Tahoma is chosen and recorded;
+- when neither exists, Tahoma is still recorded and the note says Word substitutes it;
 - when the environment cannot be inspected, the primary name is kept and the fallback
   is stated in the notes — Word substitutes it if the font is missing;
-- fonts are not embedded; the Windows target must have B Nazanin, Tahoma or another
+- fonts are not embedded; the Windows target should have B Nazanin, Tahoma or another
   installed Persian font.
 
 Settings `docx_font` and `docx_fallback_font` override the defaults; the generator passes
@@ -163,25 +167,37 @@ python run_engine.py --file data/input/report.xlsx --format docx --no-ai --yes \
   --output data/output/report.docx
 python run_engine.py --file data/input/report.xlsx --profile analytical --no-ai --yes \
   --output data/output/report.xlsx
+
+# Folder/multi-source deliverables use the same content model
+python run_engine.py --folder data/input --format docx --no-ai --yes \
+  --output data/output/folder.docx
+python run_engine.py --folder data/input --profile analytical --no-ai --yes \
+  --output data/output/folder.xlsx
+
+# Explicit report date (Jalali or Gregorian); default is the current date
+python run_engine.py --file data/input/report.xlsx --profile analytical --no-ai --yes \
+  --report-date 1404/01/15 --output data/output/report.xlsx
 ```
 
 ## Tests
 
 ```bash
 python -m pytest tests/test_phase05_reporting.py -o addopts="" -q
--> 24 passed
+-> 27 passed
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
--> 509 passed, 3 skipped, 36 deselected
+-> 512 passed, 3 skipped, 36 deselected
 ```
 
 The Phase 05 tests use real openpyxl workbooks, real DOCX packages and real chart XML.
 They cover: real-only chart values, chart rejection without data, native DOCX chart parts
 and cached values, tampered chart rejection, chart unit/source, font fallback, template
 stale-year/occasion removal, identity preservation, current-period preservation,
-unsourced occasion omission, analytical sheet set, RTL sheets, native Excel charts,
-wrong-suffix rejection, no demo chart, Word/Excel parity, table evidence ids, duplicate
-control evidence and duplicate chart-id validation.
+unsourced occasion omission, single-file analytical sheet set, folder analytical
+workbook with merged raw/normalized datasets and source register, folder Word sections,
+explicit report-date selection, RTL sheets, native Excel charts, wrong-suffix rejection,
+no demo chart, Word/Excel parity, table evidence ids in both renderers, duplicate-control
+evidence and duplicate chart-id validation.
 
 ## Honest limits
 
@@ -197,8 +213,12 @@ control evidence and duplicate chart-id validation.
   series. Sparse or incomplete data yields no chart, never a fabricated one.
 - Occasions are admitted only with a source. Without a source, the occasion is omitted.
 - The classic `clean` and `audit` Excel profiles are unchanged; `analytical` is the
-  Phase 05 shared-content workbook. It analyses one workbook at a time; a folder run
-  with `--profile analytical` is rejected explicitly rather than silently downgraded.
+  Phase 05 shared-content workbook. A folder run now supports both Word and analytical
+  Excel: the folder content merges per-file validated datasets/tables and never creates
+  an unsafe cross-file sum.
+- Folder Word/analytical tables are assembled from each file's validated `ReportContent`.
+  A table keeps its file-qualified title and source note; charts are deduplicated by id
+  and title, not regenerated from a second calculation path.
 - PDF remains recognised but unsupported.
 - The three real reference files are not in the repository. The owner must run the
   acceptance commands on `F:\Local-Office-AI` and compare the Word and Excel outputs.

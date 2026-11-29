@@ -11,7 +11,7 @@ state of the integrated release, not a stage that is still in progress.
 | Default branch | `main` |
 | Accepted `main` commit | `cae8c32` (merge of Phase 04, PR #17) |
 | Phase-0 audit base | `6df625659c97c0b7da1f78f33fa5fc37864a7580` |
-| Phase 05 branch | `phase-05-professional-reporting` (implemented, owner acceptance pending) |
+| Phase 05 branch | `phase-05-professional-reporting` (PR #18, implemented, owner acceptance pending) |
 | Release-stabilization branch | `chore/release-stabilization-and-package` |
 | Windows install path | `F:\Local-Office-AI` |
 | Windows interpreter | `F:\Local-Office-AI\venv\Scripts\python.exe` (CPython 3.14.7) |
@@ -41,13 +41,14 @@ GitHub API. The recorded merge commits are:
 | 05B | End-to-end acceptance and false-success prevention | #13 | `9784d31d3f2256964a268828cfd29181d59cb14f` |
 | Phase 03 | Document ingestion and structured extraction | — | merged |
 | Phase 04 | Multi-source intelligence and domain reasoning | #17 | `cae8c32` |
-| Phase 05 | Professional reporting and document generation | — | `phase-05-professional-reporting` (pending) |
+| Phase 05 | Professional reporting and document generation | #18 | `phase-05-professional-reporting` (open) |
 
 The release-stabilization stage adds documentation corrections, a safer deployment
 script, the release builder and its tests. It changes no analysis, calculation, report
 or UI behaviour. Phase 05 adds the shared `ReportContent` renderers, native Word/Excel
-charts, RTL font resolution, structural template rewrite and the analytical XLSX
-profile; see `docs/PHASE_05_PROFESSIONAL_REPORTING.md`.
+charts, RTL font resolution, structural template rewrite, the single-file and
+folder/multi-source analytical XLSX profiles, folder DOCX delivery and an explicit
+`--report-date`; see `docs/PHASE_05_PROFESSIONAL_REPORTING.md`.
 
 ## 2. Architecture in one screen
 

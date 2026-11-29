@@ -15,13 +15,19 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from local_office_ai.excel.indicator_periods import STATUS_COMPARED
+from local_office_ai.excel.normalization import format_jalali
 from local_office_ai.reporting.specification import (
     ReportContent,
+    ReportDataset,
+    ReportEvidence,
+    ReportFinding,
     ReportRow,
     ReportSection,
+    ReportSource,
     ReportTable,
 )
 
@@ -72,6 +78,148 @@ def _blocks(analysis: Any) -> list[Any]:
     return blocks
 
 
+def _report_sources(result: Any, files: list[Any]) -> list[ReportSource]:
+    multi = getattr(result, "multi_source", None)
+    roles: dict[str, Any] = {}
+    if multi is not None:
+        roles = {
+            str(getattr(role, "source", "")): role
+            for role in (getattr(multi, "roles", []) or [])
+        }
+    sources: list[ReportSource] = []
+    for index, profile in enumerate(getattr(multi, "sources", []) or [], start=1):
+        role = roles.get(str(getattr(profile, "name", "")))
+        sources.append(
+            ReportSource(
+                source_id=f"SRC-{index:02d}",
+                name=str(getattr(profile, "name", "") or "—"),
+                path=str(getattr(profile, "path", "") or ""),
+                file_type=str(getattr(profile, "file_type", "xlsx") or "xlsx"),
+                role=str(getattr(role, "role", "unknown") or "unknown"),
+                role_label=str(getattr(role, "label_fa", "") or ""),
+                period="، ".join(list(getattr(profile, "periods", []) or [])),
+                status=str(getattr(profile, "status", "") or ""),
+                rows=int(getattr(profile, "rows", 0) or 0),
+                metrics=tuple(list(getattr(profile, "metrics", []) or [])[:8]),
+                notes=tuple(list(getattr(profile, "notes", []) or [])[:4]),
+            )
+        )
+    if sources:
+        return sources
+    for index, item in enumerate(files, start=1):
+        path = str(getattr(item, "path", "") or "")
+        is_analysis = getattr(item, "analysis", None) is not None
+        sources.append(
+            ReportSource(
+                source_id=f"SRC-{index:02d}",
+                name=_name(item),
+                path=path,
+                file_type=Path(path).suffix.lstrip(".").lower() or "xlsx",
+                role="primary" if is_analysis and index == 1 else (
+                    "supporting" if is_analysis else "pattern"
+                ),
+                role_label="منبع اصلی" if is_analysis and index == 1 else (
+                    "منبع پشتیبان" if is_analysis else "سند الگو"
+                ),
+                period=str(getattr(item, "periods", "") or ""),
+                status=str(getattr(item, "status", "") or ""),
+                rows=int(getattr(item, "rows", 0) or 0),
+                metrics=tuple(str(metric) for metric in list(getattr(item, "metrics", []) or [])[:8]),
+            )
+        )
+    return sources
+
+
+def _source_table(sources: list[ReportSource]) -> ReportTable:
+    return ReportTable(
+        "ثبت منابع",
+        ["شناسه", "نام منبع", "نوع", "نقش", "دوره", "وضعیت", "تعداد ردیف", "شاخص‌ها"],
+        [
+            [
+                source.source_id,
+                source.name,
+                source.file_type or "—",
+                source.role_label or source.role or "—",
+                source.period or "—",
+                source.status or "—",
+                str(source.rows),
+                "، ".join(source.metrics) or "—",
+            ]
+            for source in sources
+        ],
+        caption="جدول ثبت منابع گزارش چندمنبعی",
+        source_note="هر منبع با نقش و وضعیت خود ثبت شده است؛ سند الگو منبع داده نیست.",
+        table_id="TBL-SOURCES",
+        evidence_id="E-SOURCES",
+        excel_sheet="ثبت منابع",
+    )
+
+
+def _renamed_table(table: ReportTable, title: str) -> ReportTable:
+    return ReportTable(
+        title,
+        list(table.headers),
+        [list(row) for row in table.rows],
+        caption=table.caption,
+        source_note=table.source_note,
+        statistical_note=table.statistical_note,
+        excel_sheet=table.excel_sheet,
+        source_sheet=table.source_sheet,
+        source_range=table.source_range,
+    )
+
+
+def _dataset_for_file(dataset: ReportDataset, source_name: str, index: int) -> ReportDataset:
+    return ReportDataset(
+        dataset_id=f"{dataset.dataset_id}-{index}",
+        title=f"{source_name} — {dataset.title}",
+        kind=dataset.kind,
+        headers=list(dataset.headers),
+        rows=[list(row) for row in dataset.rows],
+        source_sheet=dataset.source_sheet,
+        source_address=dataset.source_address,
+        note=f"{dataset.note} منبع: {source_name}.",
+        truncated=dataset.truncated,
+        excel_sheet=dataset.excel_sheet,
+    )
+
+
+def _report_evidence(package: Any) -> list[ReportEvidence]:
+    records: list[ReportEvidence] = []
+    seen: set[str] = set()
+    for claim in list(getattr(package, "claims", []) or []):
+        evidence_id = str(getattr(claim, "claim_id", "") or "")
+        if not evidence_id or evidence_id in seen:
+            continue
+        seen.add(evidence_id)
+        values = {
+            **dict(getattr(claim, "raw_values", {}) or {}),
+            **dict(getattr(claim, "calculated_values", {}) or {}),
+        }
+        records.append(
+            ReportEvidence(
+                evidence_id=evidence_id,
+                claim_type=str(getattr(claim, "claim_type", "") or "unknown"),
+                statement=str(getattr(claim, "claim_text", "") or ""),
+                source=str(getattr(claim, "source_file", "") or ""),
+                source_address="!".join(
+                    item
+                    for item in (
+                        str(getattr(claim, "sheet", "") or ""),
+                        str(getattr(claim, "location", "") or ""),
+                    )
+                    if item
+                ),
+                value="؛ ".join(f"{key}={_text(value)}" for key, value in values.items()),
+                method=str(getattr(claim, "method", "") or ""),
+                validation=str(getattr(claim, "python_validation", "") or ""),
+                confidence=float(getattr(claim, "confidence", 1.0) or 1.0),
+                limitations=tuple(str(item) for item in getattr(claim, "limitations", []) or []),
+            )
+        )
+    return records
+
+
 def _gate_summary(gate: Any) -> dict[str, int]:
     if gate is None:
         return {}
@@ -92,9 +240,12 @@ def build_folder_content(
     """Assemble validated content for a multi-source Word report."""
 
     stamp = generated_at or datetime.now()
-    stamp_text = stamp.strftime("%Y-%m-%d %H:%M") if isinstance(stamp, datetime) else stamp.isoformat()
+    stamp_text = format_jalali(stamp)
+    if isinstance(stamp, datetime):
+        stamp_text = f"{stamp_text} {stamp.strftime('%H:%M')}"
     files = list(getattr(result, "files", []) or [])
     analyses = [item for item in files if getattr(item, "analysis", None) is not None]
+    sources = _report_sources(result, files)
     matching = getattr(result, "matching", None)
     duplicate = getattr(result, "duplicate_control", None)
     indicators = getattr(result, "indicator_periods", None)
@@ -160,42 +311,7 @@ def build_folder_content(
     ]
     sections.append(ReportSection("شناسنامه گزارش", identity_rows))
 
-    tables: list[ReportTable] = []
-
-    file_rows = []
-    for item in files:
-        analysis = getattr(item, "analysis", None)
-        blocks = _blocks(analysis)
-        file_periods = list(getattr(getattr(analysis, "integration", None), "periods", []) or [])
-        if not file_periods:
-            file_periods = sorted(
-                {
-                    str(period.get("label") or period.get("token") or "")
-                    for block in blocks
-                    for period in getattr(block, "periods", []) or []
-                    if isinstance(period, dict)
-                }
-                - {""}
-            )
-        file_rows.append(
-            [
-                _name(item),
-                _text(getattr(item, "status", "")),
-                str(len(_sheet_names(analysis))) if analysis is not None else "0",
-                str(len(blocks)),
-                "، ".join(file_periods) or "—",
-                _text(getattr(item, "error", "") or "—"),
-            ]
-        )
-    tables.append(
-        ReportTable(
-            "فایل‌های منبع",
-            ["فایل", "وضعیت", "برگه‌های بازرسی‌شده", "بلوک‌های استخراج‌شده", "دوره‌ها", "خطا"],
-            file_rows,
-            caption="جدول وضعیت پردازش فایل‌های منبع",
-            source_note="حضور یک فایل در این فهرست به‌معنای موفقیت استخراج آن نیست؛ ستون وضعیت معیار است.",
-        )
-    )
+    tables: list[ReportTable] = [_source_table(sources)]
 
     comparisons = list(getattr(indicators, "comparisons", []) or [])
     compared = [item for item in comparisons if item.status == STATUS_COMPARED]
@@ -442,6 +558,56 @@ def build_folder_content(
             )
         )
 
+    charts = []
+    datasets: list[ReportDataset] = []
+    seen_charts: set[str] = set()
+    for index, item in enumerate(analyses, start=1):
+        part = ReportContent.from_analysis(item.analysis, generated_at=generated_at)
+        for table in part.tables:
+            if table.title in {
+                "آمار توصیفی",
+                "شاخص‌های محاسبه‌شده",
+                "تحلیل دوره‌ای",
+                "تحلیل روند",
+            }:
+                tables.append(_renamed_table(table, f"{item.name} — {table.title}"))
+        for dataset in part.datasets:
+            datasets.append(_dataset_for_file(dataset, item.name, index))
+        for chart in part.charts:
+            if chart.chart_id in seen_charts or chart.title in seen_charts:
+                continue
+            seen_charts.add(chart.chart_id)
+            seen_charts.add(chart.title)
+            charts.append(chart)
+            if len(charts) >= 8:
+                break
+        if len(charts) >= 8:
+            break
+    evidence_records = _report_evidence(getattr(result, "evidence", None))
+
+    sheet_map = {
+        "مقایسه شاخص‌ها بین دوره‌ها": "تحلیل دوره",
+        "تطبیق شاخص‌ها بین منابع": "مقایسه چندمنبعی",
+        "مقایسه شاخص‌های مشترک بین منابع": "مقایسه چندمنبعی",
+        "تعارض‌های بین منابع": "مقایسه چندمنبعی",
+        "شکاف پوشش شاخص‌ها": "مقایسه چندمنبعی",
+        "منابع، دامنه و دوره": "ثبت منابع",
+        "کنترل تکرار و تجمیع": "اعتبارسنجی و هشدارها",
+        "موارد خارج‌شده از تجمیع": "اعتبارسنجی و هشدارها",
+        "تطبیق آماری و صحت محاسبات": "اعتبارسنجی و هشدارها",
+        "کیفیت داده": "اعتبارسنجی و هشدارها",
+        "تفکیک آمار تصادف و تلفات": "شاخص‌های آماری",
+        "یافته‌های معنایی تصادف": "اعتبارسنجی و هشدارها",
+        "دروازه کیفیت": "اعتبارسنجی و هشدارها",
+        "ردیابی منبع": "ثبت شواهد",
+        "تکرار و روابط تجمیع": "اعتبارسنجی و هشدارها",
+        "پیشنهادهای مدیریتی": "خلاصه مدیریتی",
+    }
+    for table in tables:
+        mapped = sheet_map.get(table.title)
+        if mapped:
+            table.excel_sheet = mapped
+
     warnings: list[str] = list(getattr(result, "warnings", []) or [])
     for source in (matching, duplicate, indicators, accidents):
         if source is matching and len(analyses) < 2:
@@ -683,6 +849,11 @@ def build_folder_content(
         conclusions.append(
             "شاخص‌های تصادف که در منابع نبودند به‌صراحت به‌عنوان محدودیت اعلام شده‌اند و حدس زده نشدند."
         )
+    if not conclusions:
+        conclusions.append(
+            "در این گزارش هیچ مقایسه دوره‌ای با دو مقدار معتبر پیدا نشد؛ "
+            "بنابراین نتیجه‌گیری روندی ارائه نمی‌شود و تصمیم مدیریتی باید به جدول شواهد و محدودیت‌های ثبت‌شده تکیه کند."
+        )
 
     recommendations = [
         "پیش از استفاده اداری، هر رقم کلیدی را با سلول منبع درج‌شده در جدول مقایسه مطابقت دهید.",
@@ -700,6 +871,87 @@ def build_folder_content(
         "مقدار ناموجود «در دسترس نبود» است و هرگز صفر فرض نشده است.",
         "شاخص‌های ردیفی با هم جمع نشده‌اند؛ فقط هر شاخص در دو دوره مقایسه شده است.",
     ]
+
+    findings: list[ReportFinding] = []
+    comparison_table = next(
+        (table for table in tables if table.title == "مقایسه شاخص‌ها بین دوره‌ها"), None
+    )
+    comparison_evidence = (comparison_table.evidence_id,) if comparison_table is not None else ()
+    if compared:
+        highest = max(
+            compared,
+            key=lambda item: abs(item.difference) if item.difference is not None else Decimal(0),
+        )
+        findings.append(
+            ReportFinding(
+                "F-001",
+                (
+                    f"بیشترین تغییر مطلق مربوط به «{highest.indicator}» است: "
+                    f"از {_number(highest.previous)} در دوره قبل به "
+                    f"{_number(highest.current)} در دوره جاری "
+                    f"(اختلاف {_number(highest.difference)}، درصد {_percent(highest.percent)})."
+                ),
+                comparison_evidence,
+                "comparison",
+            )
+        )
+    if failed:
+        findings.append(
+            ReportFinding(
+                "F-002",
+                f"{len(failed)} فایل تحلیل نشد و داده آن در هیچ مقایسه‌ای وارد نشد.",
+                (),
+                "coverage",
+            )
+        )
+    if not findings:
+        findings.append(
+            ReportFinding(
+                "F-001",
+                (
+                    f"{len(all_blocks)} بلوک داده از {analyses_count} فایل تحلیل‌شده استخراج شد "
+                    f"و {len(periods)} دوره گزارش‌دهی شناسایی شد؛ "
+                    "برای شاخص‌های بدون دوره مشترک، مقایسه‌ای ساخته نشد."
+                ),
+                (),
+                "coverage",
+            )
+        )
+
+    purpose = [
+        "هدف این گزارش، ارائه تحلیل مستند و قابل ارائه از مجموعه منابع اداری و تبدیل آن به جمع‌بندی مدیریتی است.",
+        "همه اعداد با محاسبات قطعی Python تولید شده‌اند؛ سند الگو یا متن تاریخی منبع داده نیست.",
+    ]
+    if request:
+        purpose.append(f"درخواست کاربر: {request}")
+
+    scope = [
+        f"دامنه تحلیل: {len(files)} فایل منبع که {analyses_count} فایل آن داده قابل تحلیل داشت.",
+        f"دوره‌های شناسایی‌شده: {'، '.join(periods) if periods else 'در دسترس نبود'}.",
+        "مقایسه‌ها فقط بین مقادیر دارای دوره و منبع مشخص انجام شده‌اند؛ شاخص غایب صفر فرض نشده است.",
+        "فایل‌های منبع تغییر نمی‌کنند و خروجی در مسیر جداگانه ساخته می‌شود.",
+    ]
+
+    limitations: list[str] = list(warnings)
+    if reasoning is not None:
+        limitations.extend(str(item) for item in getattr(reasoning, "limitations", []) or [])
+    limitations.extend(
+        [
+            "مقدار «در دسترس نبود» به معنای نبود داده معتبر است و هرگز صفر تلقی نمی‌شود.",
+            "همبستگی یا همراهی مشاهده‌شده به‌تنهایی رابطه علّی را اثبات نمی‌کند.",
+            "سند Word قدیمی فقط الگوی ساختاری و ادبی است؛ آمار و مناسبت‌های تاریخی آن وارد گزارش نشد.",
+        ]
+    )
+    limitations = list(dict.fromkeys(item for item in limitations if str(item).strip()))
+
+    references: list[str] = []
+    for source in sources:
+        location = f" ({source.path})" if source.path else ""
+        references.append(
+            f"{source.name}{location} — نقش: {source.role_label or source.role}"
+            + (f" — دوره: {source.period}" if source.period else "")
+        )
+    references.append("هیچ عددی از قالب Word یا سند تاریخی به‌عنوان منبع داده استفاده نشده است.")
 
     content_values = {}
     for key, (value, label, source, address) in values.items():
@@ -725,6 +977,15 @@ def build_folder_content(
         provenance_summary=(
             provenance.to_dict() if provenance is not None and hasattr(provenance, "to_dict") else None
         ),
+        purpose=purpose,
+        scope=scope,
+        findings=findings,
+        limitations=limitations,
+        references=references,
+        sources=sources,
+        charts=charts,
+        evidence=evidence_records,
+        datasets=datasets,
     )
 
 

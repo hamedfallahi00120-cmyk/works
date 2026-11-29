@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import date
 from pathlib import Path
 from typing import Callable
 
@@ -51,6 +52,7 @@ class Coordinator:
         monitor: bool | None = None,
         profile: str | None = None,
         confirm_structure: Callable[[AnalysisResult], bool] | None = None,
+        report_date: date | None = None,
     ) -> RunResult:
         sampling = self.settings.enable_resource_monitoring if monitor is None else monitor
         monitor_instance = ResourceMonitor(self.settings) if sampling else _NullMonitor(self.settings)
@@ -75,6 +77,7 @@ class Coordinator:
                 keep_template_figures=keep_template_figures,
                 confirm_structure=confirm_structure,
                 report_profile=profile or self.settings.report_profile or "clean",
+                report_date=report_date,
             )
         )
         self.last_result = result

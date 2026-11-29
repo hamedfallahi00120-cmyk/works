@@ -20,8 +20,8 @@ The preparation baseline was on `fix/multisource-extraction-integrity`. `main` i
 `cae8c32` (Phase 04, PR #17) and contains **all** stages 01A to 05B plus Phase 03 and
 Phase 04: PR #4 `f572c47`, #5 `113cc1f`, #6 `d173465`, #7 `891b662`, #8 `0b075a8`,
 #9 `18fb3d4`, #10 `4741a98`, #11 `8f77c25`, #12 `96f1e1a`, #13 `9784d31`, #17 `cae8c32`.
-Phase 05 is implemented on `phase-05-professional-reporting`; owner acceptance and merge
-are pending. Never work directly on `main`.
+Phase 05 is implemented on `phase-05-professional-reporting` (PR #18); owner acceptance
+and merge are pending. Never work directly on `main`.
 
 The Phase-1a preparation baseline (isolated sandbox evidence, four focused tests
 T2/T3/T4/T9, the quality ledger, the Phase 0 audit and the sanitized handover) is
@@ -771,22 +771,28 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   summary, source register, raw and normalized data, statistical indicators,
   multi-source comparison, period and trend analysis, native charts, validation and
   warnings, and an evidence register. Validation also carries the duplicate-control,
-  quality and reconciliation tables. Every sheet is RTL. The classic `clean` and
-  `audit` XLSX profiles are unchanged. The analytical profile is single-workbook;
-  `--folder --profile analytical` is rejected instead of silently downgrading to a
-  classic folder workbook.
+  quality and reconciliation tables. For a folder/multi-source run the same workbook
+  merges every source's raw and normalized datasets, prefixes table titles and dataset
+  ids by filename, and writes one source register plus the shared evidence register.
+  Every sheet is RTL. The classic `clean` and `audit` XLSX profiles are unchanged.
+- `app/folder_workflow.py` resolves XLSX vs DOCX once. A folder DOCX request builds
+  `ReportContent` from the shared `reporting/multi_source.py` content (sources, charts,
+  datasets, quality and evidence) and passes it through the same `DocxReportWriter` as
+  a single-file Word report; a folder analytical XLSX request uses `XlsxReportWriter`
+  on the same content. The source files are never modified.
 - Word and Excel share `ReportContent`; `ReportTable.excel_sheet` maps a Word table to
   its Excel sheet and `ReportTable.evidence_id` links a conclusion to its evidence.
-  `tests/test_phase05_reporting.py` (24 tests) covers real-only charts, native DOCX
+  `tests/test_phase05_reporting.py` (27 tests) covers real-only charts, native DOCX
   charts, tampered-chart rejection, font fallback, stale template removal, identity
-  preservation, unsourced occasions, analytical sheets, RTL, Excel charts, wrong
-  suffix, no demo chart, duplicate-control evidence and Word/Excel parity.
+  preservation, unsourced occasions, single-file and folder analytical sheets, folder
+  Word sections, report-date selection, RTL, Excel charts, wrong suffix, no demo chart,
+  duplicate-control evidence, table evidence ids in both renderers and Word/Excel parity.
 - Known limits: Microsoft Word rendering and font availability are owner-side Windows
   checks; the sandbox asserts OOXML properties only. Template rewrite is cue-based, so
   a historical sentence without a stale year or known cue stays as template text and is
-  reported for review. Charts require real data. The analytical workbook is built for
-  one analysed workbook; folder and cross-file delivery remain the clean/audit XLSX or
-  DOCX paths. PDF is still unsupported.
+  reported for review. Charts require real data. Folder Word/analytical content is
+  assembled from per-file validated `ReportContent`; it never pools raw figures into a
+  new cross-file total. PDF is still unsupported.
 
 ### Instructions for the next AI agent
 

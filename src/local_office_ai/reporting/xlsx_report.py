@@ -69,28 +69,37 @@ def _excel_value(value: Any) -> Any:
 
 
 def _write_title(
-    worksheet: Any, title: str, subtitle: str = "", *, font_name: str = "B Nazanin"
+    worksheet: Any,
+    title: str,
+    subtitle: str = "",
+    *,
+    font_name: str = "B Nazanin",
+    start_row: int = 1,
 ) -> int:
     from openpyxl.styles import Alignment, Font
 
-    worksheet.cell(row=1, column=1, value=title).font = Font(
+    worksheet.cell(row=start_row, column=1, value=title).font = Font(
         name=font_name, size=15, bold=True, color=_HEADER_FILL
     )
-    worksheet.cell(row=1, column=1).alignment = Alignment(
+    worksheet.cell(row=start_row, column=1).alignment = Alignment(
         horizontal="right", vertical="center", readingOrder=2
     )
-    worksheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=8)
-    worksheet.row_dimensions[1].height = 28
+    worksheet.merge_cells(
+        start_row=start_row, start_column=1, end_row=start_row, end_column=8
+    )
+    worksheet.row_dimensions[start_row].height = 28
     if subtitle:
-        worksheet.cell(row=2, column=1, value=subtitle).font = Font(
+        worksheet.cell(row=start_row + 1, column=1, value=subtitle).font = Font(
             name=font_name, size=10, color="555555"
         )
-        worksheet.cell(row=2, column=1).alignment = Alignment(
+        worksheet.cell(row=start_row + 1, column=1).alignment = Alignment(
             horizontal="right", readingOrder=2
         )
-        worksheet.merge_cells(start_row=2, start_column=1, end_row=2, end_column=8)
-        return 4
-    return 3
+        worksheet.merge_cells(
+            start_row=start_row + 1, start_column=1, end_row=start_row + 1, end_column=8
+        )
+        return start_row + 3
+    return start_row + 2
 
 
 def _write_table(
@@ -148,7 +157,14 @@ def _write_table(
         if table.source_sheet or table.source_range
         else ""
     )
-    for note in (table.source_note, table.statistical_note, source_location, table.caption):
+    provenance = f"شناسه شاهد: {table.evidence_id}" if table.evidence_id else ""
+    for note in (
+        table.source_note,
+        table.statistical_note,
+        source_location,
+        provenance,
+        table.caption,
+    ):
         if note:
             worksheet.cell(row=note_row, column=1, value=note).font = Font(
                 name=font_name, size=9, italic=True, color="555555"
@@ -167,7 +183,11 @@ def _write_table(
 
 
 def _write_dataset(
-    worksheet: Any, dataset: ReportDataset, *, font_name: str = "B Nazanin"
+    worksheet: Any,
+    dataset: ReportDataset,
+    *,
+    font_name: str = "B Nazanin",
+    start_row: int = 1,
 ) -> int:
     from openpyxl.styles import Alignment, Font
 
@@ -176,6 +196,7 @@ def _write_dataset(
         dataset.title,
         f"{dataset.note} منبع: {dataset.source_sheet or '—'} {dataset.source_address or ''}".strip(),
         font_name=font_name,
+        start_row=start_row,
     )
     for column, header in enumerate(dataset.headers, start=1):
         cell = worksheet.cell(row=row, column=column, value=str(header))
@@ -233,7 +254,10 @@ def _write_evidence(
         ],
         caption="هر نتیجه تحلیلی به شناسه شاهد و نشانی منبع آن متصل است.",
     )
-    return _write_table(worksheet, table, font_name=font_name)
+    row = _write_table(worksheet, table, font_name=font_name)
+    for extra in _table_for_sheet(content, "ثبت شواهد"):
+        row = _write_table(worksheet, extra, start_row=row, font_name=font_name)
+    return row
 
 
 def _write_charts(
@@ -497,11 +521,19 @@ class XlsxReportWriter:
         _write_summary(summary, content, font_name=self._font_name)
         sheets.append("خلاصه مدیریتی")
 
-        source_table = next((table for table in content.tables if table.title == "ثبت منابع"), None)
+        source_tables = [
+            table
+            for table in content.tables
+            if table.title == "ثبت منابع" or table.excel_sheet == "ثبت منابع"
+        ]
         source_sheet = workbook.create_sheet("ثبت منابع")
         source_sheet.sheet_view.rightToLeft = True
-        if source_table is not None:
-            _write_table(source_sheet, source_table, font_name=self._font_name)
+        if source_tables:
+            row = 1
+            for table in source_tables:
+                row = _write_table(
+                    source_sheet, table, start_row=row, font_name=self._font_name
+                )
         else:
             _write_title(
                 source_sheet,
@@ -511,11 +543,16 @@ class XlsxReportWriter:
             )
         sheets.append("ثبت منابع")
 
-        raw = next((dataset for dataset in content.datasets if dataset.kind == "raw"), None)
+        raw_datasets = [dataset for dataset in content.datasets if dataset.kind == "raw"]
         raw_sheet = workbook.create_sheet("داده خام استخراج‌شده")
         raw_sheet.sheet_view.rightToLeft = True
-        if raw is not None:
-            rows_written += _write_dataset(raw_sheet, raw, font_name=self._font_name)
+        if raw_datasets:
+            row = 1
+            for dataset in raw_datasets:
+                row = _write_dataset(
+                    raw_sheet, dataset, font_name=self._font_name, start_row=row
+                )
+                rows_written += len(dataset.rows)
         else:
             _write_title(
                 raw_sheet,
@@ -525,15 +562,18 @@ class XlsxReportWriter:
             )
         sheets.append("داده خام استخراج‌شده")
 
-        normalized = next(
-            (dataset for dataset in content.datasets if dataset.kind == "normalized"), None
-        )
+        normalized_datasets = [
+            dataset for dataset in content.datasets if dataset.kind == "normalized"
+        ]
         normalized_sheet = workbook.create_sheet("داده نرمال‌شده")
         normalized_sheet.sheet_view.rightToLeft = True
-        if normalized is not None:
-            rows_written += _write_dataset(
-                normalized_sheet, normalized, font_name=self._font_name
-            )
+        if normalized_datasets:
+            row = 1
+            for dataset in normalized_datasets:
+                row = _write_dataset(
+                    normalized_sheet, dataset, font_name=self._font_name, start_row=row
+                )
+                rows_written += len(dataset.rows)
         else:
             _write_title(
                 normalized_sheet,

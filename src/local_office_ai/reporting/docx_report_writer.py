@@ -623,6 +623,7 @@ class DocxReportWriter:
                             if table.source_sheet or table.source_range
                             else ""
                         ),
+                        self._table_provenance_note(table),
                         table.statistical_note,
                     )
                     if note
@@ -652,6 +653,9 @@ class DocxReportWriter:
                     builder,
                     f"محل منبع: {table.source_sheet or '—'} {table.source_range}".strip(),
                 )
+            provenance = self._table_provenance_note(table)
+            if provenance:
+                self._write_note(builder, provenance)
             if table.statistical_note:
                 self._write_note(builder, table.statistical_note)
 
@@ -710,6 +714,15 @@ class DocxReportWriter:
 
         return written
 
+    @staticmethod
+    def _table_provenance_note(table: ReportTable) -> str:
+        parts = []
+        if table.evidence_id:
+            parts.append(f"شناسه شاهد: {table.evidence_id}")
+        if table.excel_sheet:
+            parts.append(f"برگه متناظر در Excel: {table.excel_sheet}")
+        return "؛ ".join(parts)
+
     def _write_chart(self, builder: "_BodyWriter", chart: ReportChart, index: int) -> None:
         from docx.enum.text import WD_ALIGN_PARAGRAPH
 
@@ -747,6 +760,7 @@ class DocxReportWriter:
                     if chart.source_sheet or chart.source_address
                     else ""
                 ),
+                f"شناسه شاهد: {chart.evidence_id}" if chart.evidence_id else "",
             )
             if item
         )

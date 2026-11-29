@@ -389,6 +389,13 @@ def test_analytical_excel_has_required_sheets_native_charts_and_rtl(
         if cell.value is not None
     ]
     assert any("E-PROV" in value or "E-" in value for value in evidence_values)
+    statistics_text = "\n".join(
+        str(cell.value)
+        for row in workbook["شاخص‌های آماری"].iter_rows()
+        for cell in row
+        if cell.value is not None
+    )
+    assert "شناسه شاهد: E-" in statistics_text
 
 
 def test_analytical_workbook_keeps_source_formulas(settings, generic_workbook, tmp_path):
@@ -522,7 +529,163 @@ def test_cli_analytical_profile_writes_the_shared_content_workbook(
     workbook = load_workbook(output)
     assert {"ثبت منابع", "ثبت شواهد", "نمودارها"} <= set(workbook.sheetnames)
 
-def test_folder_analytical_profile_is_rejected(settings, tmp_path):
-    workflow = FolderWorkflow(settings)
-    with pytest.raises(ReportFormatError, match="analytical"):
-        workflow.run(tmp_path, profile="analytical", use_ai=False)
+def test_folder_analytical_profile_writes_multi_source_workbook(
+    settings, make_workbook, tmp_path
+):
+    def book(name: str, year: str, amount: int) -> Path:
+        return make_workbook(
+            name,
+            {
+                "هزینه‌ها": [
+                    [f"گزارش هزینه‌های اداری {year}"],
+                    [],
+                    ["ردیف", "شرح", "مبلغ", "تاریخ", "دسته"],
+                    [1, "اجاره دفتر", amount, f"{year}/01/15", "اجاره"],
+                    [2, "برق و آب", amount // 2, f"{year}/02/03", "انرژی"],
+                ]
+            },
+        )
+
+    first = book("phase05-a.xlsx", "1403", 1250000)
+    second = book("phase05-b.xlsx", "1404", 1500000)
+    output = tmp_path / "folder-analytical.xlsx"
+    result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[first, second],
+        profile="analytical",
+        output=output,
+        use_ai=False,
+    )
+    assert result.output_path == str(output)
+    assert result.report is not None and result.report.writer == "XlsxReportWriter"
+    workbook = load_workbook(output)
+    assert {
+        "خلاصه مدیریتی",
+        "ثبت منابع",
+        "داده خام استخراج‌شده",
+        "داده نرمال‌شده",
+        "شاخص‌های آماری",
+        "مقایسه چندمنبعی",
+        "تحلیل دوره",
+        "تحلیل روند",
+        "نمودارها",
+        "اعتبارسنجی و هشدارها",
+        "ثبت شواهد",
+    } <= set(workbook.sheetnames)
+    source_text = "\n".join(
+        str(cell.value)
+        for row in workbook["ثبت منابع"].iter_rows()
+        for cell in row
+        if cell.value is not None
+    )
+    assert "phase05-a.xlsx" in source_text
+    assert "phase05-b.xlsx" in source_text
+    raw_text = "\n".join(
+        str(cell.value)
+        for row in workbook["داده خام استخراج‌شده"].iter_rows()
+        for cell in row
+        if cell.value is not None
+    )
+    assert "phase05-a.xlsx" in raw_text
+    assert "phase05-b.xlsx" in raw_text
+
+
+def test_cli_report_date_sets_the_generation_date(project_root, make_workbook):
+    from local_office_ai.ui.cli import main
+
+    source = _source(make_workbook)
+    output = project_root / "dated-report.xlsx"
+    code = main(
+        [
+            "--root",
+            str(project_root),
+            "--file",
+            str(source),
+            "--profile",
+            "analytical",
+            "--report-date",
+            "1404/01/15",
+            "--no-ai",
+            "--yes",
+            "--quiet",
+            "--output",
+            str(output),
+        ]
+    )
+    assert code == 0
+    workbook = load_workbook(output)
+    summary = workbook["خلاصه مدیریتی"]
+    generated = {
+        str(summary.cell(row=row, column=2).value)
+        for row in range(1, 8)
+        if summary.cell(row=row, column=1).value == "تاریخ گزارش"
+    }
+    assert generated == {"1404/01/15"}
+
+
+def test_cli_rejects_an_invalid_report_date(project_root, make_workbook):
+    from local_office_ai.ui.cli import main
+
+    source = _source(make_workbook)
+    code = main(
+        [
+            "--root",
+            str(project_root),
+            "--file",
+            str(source),
+            "--report-date",
+            "1404/13/40",
+            "--no-ai",
+            "--yes",
+            "--quiet",
+        ]
+    )
+    assert code == 2
+
+
+def test_folder_word_report_has_the_required_professional_sections(
+    settings, make_workbook, tmp_path
+):
+    def book(name: str, year: str, amount: int) -> Path:
+        return make_workbook(
+            name,
+            {
+                "هزینه‌ها": [
+                    [f"گزارش هزینه‌های اداری {year}"],
+                    [],
+                    ["ردیف", "شرح", "مبلغ", "تاریخ", "دسته"],
+                    [1, "اجاره دفتر", amount, f"{year}/01/15", "اجاره"],
+                    [2, "برق و آب", amount // 2, f"{year}/02/03", "انرژی"],
+                ]
+            },
+        )
+
+    first = book("phase05-docx-a.xlsx", "1403", 1250000)
+    second = book("phase05-docx-b.xlsx", "1404", 1500000)
+    output = tmp_path / "folder-professional.docx"
+    result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[first, second],
+        output=output,
+        output_format="docx",
+        use_ai=False,
+    )
+    assert result.output_path == str(output)
+    text = _all_docx_text(Document(str(output)))
+    for heading in (
+        "هدف و دامنه تحلیل",
+        "معرفی منابع",
+        "خلاصه اجرایی",
+        "تحلیل آماری",
+        "تحلیل تطبیقی",
+        "یافته‌ها",
+        "پیشنهادها",
+        "نتیجه‌گیری مدیریتی",
+        "محدودیت‌های اطلاعات",
+        "فهرست منابع",
+    ):
+        assert heading in text, heading
+    assert "phase05-docx-a.xlsx" in text
+    assert "phase05-docx-b.xlsx" in text
+    assert "شناسه شاهد" in text
+    assert "برگه متناظر در Excel" in text

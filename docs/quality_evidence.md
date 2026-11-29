@@ -34,8 +34,8 @@ this file; it is never presented as the result of a later run.
 | Phase 04 implementation | `phase-04-multi-source-intelligence`; DOM-01..03, domain profiles, multi-source engine, evidence package, reasoning pipeline, folder `use_ai` control |
 | Phase 04 sandbox evidence | 485 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"`) |
 | Phase 04 review correction | shared-indicator cross-source comparisons, record-duplicate evidence, missing-side comparisons, document domain evidence, report Qwen-role/coverage sections, duplicate model-narrative guard |
-| Phase 05 implementation | `phase-05-professional-reporting`; shared `ReportContent`, native Word charts, RTL font resolution, structural template rewrite, analytical XLSX renderer |
-| Phase 05 sandbox evidence | 509 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -m "not requires_sample"`) |
+| Phase 05 implementation | `phase-05-professional-reporting`; shared `ReportContent`, native Word charts, RTL font resolution, structural template rewrite, single-file and folder/multi-source analytical XLSX renderer, folder DOCX wiring, explicit report date |
+| Phase 05 sandbox evidence | 512 passed, 3 skipped, 36 deselected (`python -m pytest tests -o addopts="" -q -m "not requires_sample"`) |
 
 ## Evidence labels
 
@@ -67,19 +67,26 @@ this file; it is never presented as the result of a later run.
   findings, recommendations, management conclusion, limitations, references).
 - `reporting/xlsx_report.py` writes the `analytical` workbook: management summary,
   source register, raw/normalized data, statistical indicators, multi-source comparison,
-  period/trend analysis, native charts, validation/warnings and evidence register. Every
-  sheet is RTL and reopens cleanly.
-- `--profile analytical` and `settings.docx_font` / `docx_fallback_font` wire the new
-  renderers into the CLI and generator.
+  period/trend analysis, native charts, validation/warnings and evidence register. For a
+  folder/multi-source run it writes every file's raw and normalized dataset with a
+  filename prefix and one shared evidence register. Every sheet is RTL and reopens
+  cleanly.
+- `app/folder_workflow.py` routes folder DOCX through the shared
+  `reporting/multi_source.py` content and `DocxReportWriter`, and folder analytical XLSX
+  through `XlsxReportWriter`. Tables, charts and datasets come from each file's validated
+  `ReportContent`; no cross-file raw total is created.
+- `--profile analytical`, `--report-date` and `settings.docx_font` /
+  `docx_fallback_font` wire the new renderers into the CLI and generator. A report date
+  is accepted as Jalali or Gregorian `YYYY-MM-DD`/`YYYY/MM/DD`; the default is today.
 
 ### Test run [SBX]
 
 ```bash
 python -m pytest tests/test_phase05_reporting.py -o addopts="" -q
--> 24 passed (exit 0)
+-> 27 passed (exit 0)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
--> 509 passed, 3 skipped, 36 deselected (exit 0)
+-> 512 passed, 3 skipped, 36 deselected (exit 0)
 ```
 
 ### Not validated [WIN-TARGET]
