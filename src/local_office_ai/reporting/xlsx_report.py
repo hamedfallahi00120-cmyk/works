@@ -441,16 +441,23 @@ def _write_validation(
 
 
 def _save_atomic(workbook: Any, output: Path) -> None:
+    import os
+
     output.parent.mkdir(parents=True, exist_ok=True)
     handle, temp_name = tempfile.mkstemp(
         prefix=f".{output.stem}-", suffix=".xlsx", dir=str(output.parent)
     )
-    Path(temp_name).unlink(missing_ok=True)
+    # Windows cannot unlink the temporary file while mkstemp's descriptor is open.
+    os.close(handle)
     try:
+        Path(temp_name).unlink(missing_ok=True)
         workbook.save(temp_name)
         Path(temp_name).replace(output)
     finally:
-        Path(temp_name).unlink(missing_ok=True)
+        try:
+            Path(temp_name).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 class XlsxReportWriter:
