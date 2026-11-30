@@ -48,6 +48,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          # Test the exact commit a release will be built from. A pull_request
+          # run otherwise checks out a merge commit that exists only in the
+          # pull-request ref, so its evidence could never belong to a branch head.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Python 3.14.7
         uses: actions/setup-python@v7
@@ -88,7 +93,7 @@ jobs:
           esac
           python scripts/test_evidence.py \
             --source ci \
-            --commit "${{ github.sha }}" \
+            --commit "${{ github.event.pull_request.head.sha || github.sha }}" \
             --branch "${{ github.head_ref || github.ref_name }}" \
             --conclusion "$conclusion" \
             --junit test-results/junit.xml \
