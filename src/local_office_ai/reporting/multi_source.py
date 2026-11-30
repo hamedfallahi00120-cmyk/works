@@ -739,7 +739,10 @@ def build_folder_content(
             + "، ".join(_name(item) for item in failed)
             + " تحلیل نشد و داده آن در هیچ جمع یا مقایسه‌ای وارد نشده است."
         )
-    if not comparisons:
+    cross_comparisons = list(
+        getattr(getattr(result, "multi_source", None), "comparisons", None) or []
+    )
+    if not comparisons and not cross_comparisons:
         warnings.append(
             "برای هیچ شاخص ردیفی دو دوره قابل مقایسه پیدا نشد؛ مقایسه دوره‌ها در این گزارش وجود ندارد."
         )
@@ -855,6 +858,66 @@ def build_folder_content(
                     ],
                     caption="همین شاخص و همین دوره در دو منبع جداگانه مقایسه شد؛ هیچ جمع بین منبعی ساخته نشد.",
                     source_note="آدرس سلول هر دو سوی مقایسه در بسته شواهد ثبت است.",
+                )
+            )
+        temporal = [
+            item
+            for item in list(getattr(multi, "comparisons", []) or [])
+            if getattr(item, "kind", "") in {"consecutive_period", "temporal_comparison"}
+        ]
+        if temporal:
+            relation_labels = {
+                "consecutive": "دوره‌های متوالی",
+                "ordered": "دوره‌های متفاوت",
+                "same_period": "همان دوره",
+            }
+            tables.append(
+                ReportTable(
+                    "مقایسه زمانی بین منابع",
+                    [
+                        "شاخص",
+                        "دوره الف",
+                        "منبع الف",
+                        "مقدار الف",
+                        "دوره ب",
+                        "منبع ب",
+                        "مقدار ب",
+                        "اختلاف",
+                        "درصد تغییر",
+                        "رابطه دوره",
+                        "وضعیت",
+                        "سلول الف",
+                        "سلول ب",
+                    ],
+                    [
+                        [
+                            _text(getattr(item, "indicator", "")),
+                            _text(getattr(item, "period_a", "")),
+                            _text(getattr(item, "source_a", "")),
+                            _number(getattr(item, "value_a", None)),
+                            _text(getattr(item, "period_b", "")),
+                            _text(getattr(item, "source_b", "")),
+                            _number(getattr(item, "value_b", None)),
+                            _number(getattr(item, "difference", None)),
+                            _percent(getattr(item, "percent", None)),
+                            relation_labels.get(
+                                _text(getattr(item, "period_relation", "")),
+                                _text(getattr(item, "period_relation", "")),
+                            ),
+                            _text(getattr(item, "status", "")),
+                            _text(getattr(item, "address_a", "")) or "—",
+                            _text(getattr(item, "address_b", "")) or "—",
+                        ]
+                        for item in temporal[:40]
+                    ],
+                    caption=(
+                        "دو دوره گزارش‌دهی متفاوت از دو فایل مستقل مقایسه شد؛ "
+                        "هر مقدار از سلول خودش خوانده شده و هیچ جمع بین‌فایلی ساخته نشد."
+                    ),
+                    source_note=(
+                        "مقایسه فقط وقتی انجام شد که تقویم، سطح دوره، واحد و محدوده "
+                        "دو منبع یکسان و دوره‌ها ناهم‌پوشان باشند."
+                    ),
                 )
             )
         if getattr(multi, "duplicates", None):

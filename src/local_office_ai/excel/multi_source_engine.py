@@ -25,6 +25,12 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from local_office_ai.core.logging_config import get_logger
+from local_office_ai.excel.period_alignment import (
+    TEMPORAL_CONSECUTIVE,
+    TEMPORAL_SAME_PERIOD,
+    compare_temporal_periods,
+    parse_period,
+)
 
 LOGGER = get_logger(__name__)
 
@@ -46,6 +52,11 @@ STATUS_PASS = "PASS"
 STATUS_WARNING = "WARNING"
 STATUS_FAIL = "FAIL"
 STATUS_REVIEW = "REVIEW"
+
+KIND_PERIOD_CHANGE = "period_change"
+KIND_SHARED_INDICATOR = "shared_indicator"
+KIND_CONSECUTIVE_PERIOD = "consecutive_period"
+KIND_TEMPORAL_COMPARISON = "temporal_comparison"
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
@@ -176,8 +187,20 @@ class CrossSourceComparison:
     note: str = ""
     scope: str = ""
     # ``period_change`` is the within-source previous/current change;
-    # ``shared_indicator`` compares the same indicator in two sources.
-    kind: str = "period_change"
+    # ``shared_indicator`` compares the same indicator in two sources;
+    # ``consecutive_period`` / ``temporal_comparison`` compare two different,
+    # non-overlapping periods carried by two different files.
+    kind: str = KIND_PERIOD_CHANGE
+    comparable: bool = True
+    period_relation: str = ""
+    reasons: list[str] = field(default_factory=list)
+    sheet_a: str = ""
+    sheet_b: str = ""
+    block_a: str = ""
+    block_b: str = ""
+    unit: str = ""
+    role_a: str = "data"
+    role_b: str = "data"
 
     @property
     def direction(self) -> str:
@@ -207,6 +230,16 @@ class CrossSourceComparison:
             "note": self.note,
             "scope": self.scope,
             "kind": self.kind,
+            "comparable": self.comparable,
+            "period_relation": self.period_relation,
+            "reasons": list(self.reasons),
+            "sheet_a": self.sheet_a,
+            "sheet_b": self.sheet_b,
+            "block_a": self.block_a,
+            "block_b": self.block_b,
+            "unit": self.unit,
+            "role_a": self.role_a,
+            "role_b": self.role_b,
         }
 
 
@@ -372,6 +405,7 @@ class MultiSourceEngine:
         self._assign_roles(report)
         self._field_matches(report, matching)
         self._cross_source_comparisons(report, indicator_periods)
+        self._temporal_comparisons(report, indicator_periods, duplicate_control)
         self._conflicts(report, data_sources, matching)
         self._coverage_gaps(report, indicator_periods, accident_semantics)
         self._geography(report, accident_semantics, data_sources)
@@ -587,7 +621,7 @@ class MultiSourceEngine:
                     status=getattr(item, "status", ""),
                     note=getattr(item, "note", ""),
                     scope=getattr(item, "scope", ""),
-                    kind="period_change",
+                    kind=KIND_PERIOD_CHANGE,
                 )
             )
         self._shared_indicator_comparisons(report, indicators)
@@ -597,6 +631,12 @@ class MultiSourceEngine:
         from local_office_ai.excel.normalization import normalize_digits, normalize_text
 
         return normalize_text(normalize_digits(str(value or ""))).strip()
+
+    @staticmethod
+    def _period_identity(value: Any) -> str:
+        raw = str(value or "")
+        period = parse_period(raw)
+        return period.key if period is not None and period.detected else raw
 
     def _shared_indicator_comparisons(self, report: MultiSourceReport, indicators: Any) -> None:
         """Compare the same row indicator when two different sources carry it.
@@ -625,14 +665,14 @@ class MultiSourceEngine:
             grouped.setdefault(
                 (
                     key,
-                    period,
+                    self._period_identity(period),
                     str(getattr(item, "unit", "") or ""),
                     str(getattr(item, "scope", "") or ""),
                 ),
                 [],
             ).append(item)
         seen_pairs: set[tuple[str, str, str, str, str, str]] = set()
-        for (key, period, unit, scope), items in grouped.items():
+        for (key, period_identity, unit, scope), items in grouped.items():
             for index, first in enumerate(items):
                 for second in items[index + 1:]:
                     source_a = str(getattr(first, "source", "") or "")
@@ -641,7 +681,7 @@ class MultiSourceEngine:
                         continue
                     pair_key = tuple(sorted((source_a, source_b))) + (
                         key,
-                        period,
+                        period_identity,
                         unit,
                         scope,
                     )
@@ -659,13 +699,20 @@ class MultiSourceEngine:
                         if difference == 0
                         else "مقدار ثبت‌شده دو منبع برای همین شاخص، دوره و محدوده یکسان نیست."
                     )
+                    reasons = [
+                        "بازه گزارش‌دهی دو منبع یکسان است؛ این مقایسه تغییر زمانی نیست.",
+                    ]
+                    if unit:
+                        reasons.append(f"واحد هر دو سوی مقایسه «{unit}» است.")
+                    if scope:
+                        reasons.append(f"محدوده هر دو سوی مقایسه «{scope}» است.")
                     report.comparisons.append(
                         CrossSourceComparison(
                             indicator=str(getattr(first, "indicator", "") or getattr(first, "row_label", "")),
                             source_a=source_a,
                             source_b=source_b,
-                            period_a=period,
-                            period_b=period,
+                            period_a=str(getattr(first, "period", "") or period_identity),
+                            period_b=str(getattr(second, "period", "") or period_identity),
                             value_a=value_a,
                             value_b=value_b,
                             difference=difference,
@@ -675,7 +722,177 @@ class MultiSourceEngine:
                             status=status,
                             note=note,
                             scope=scope,
-                            kind="shared_indicator",
+                            kind=KIND_SHARED_INDICATOR,
+                            period_relation=TEMPORAL_SAME_PERIOD,
+                            reasons=reasons,
+                            sheet_a=str(getattr(first, "sheet", "") or ""),
+                            sheet_b=str(getattr(second, "sheet", "") or ""),
+                            block_a=str(getattr(first, "block", "") or ""),
+                            block_b=str(getattr(second, "block", "") or ""),
+                            unit=unit,
+                            role_a=str(getattr(first, "role", "") or "data"),
+                            role_b=str(getattr(second, "role", "") or "data"),
+                        )
+                    )
+
+    @staticmethod
+    def _identical_source_pairs(duplicate_control: Any) -> set[frozenset[str]]:
+        """Source pairs that duplicate control proved content-identical."""
+
+        pairs: set[frozenset[str]] = set()
+        for group in getattr(duplicate_control, "duplicate_groups", None) or []:
+            if not getattr(group, "identical", False):
+                continue
+            sources = sorted(
+                {
+                    str(getattr(member, "source", "") or "")
+                    for member in getattr(group, "members", None) or []
+                }
+                - {""}
+            )
+            for index, first in enumerate(sources):
+                for second in sources[index + 1 :]:
+                    pairs.add(frozenset((first, second)))
+        return pairs
+
+    def _temporal_comparisons(
+        self,
+        report: MultiSourceReport,
+        indicators: Any,
+        duplicate_control: Any = None,
+    ) -> None:
+        """Compare one canonical indicator across two files with different periods.
+
+        Each source must carry exactly one reliable period for the indicator.
+        The periods must be different, use the same calendar and granularity,
+        and not overlap.  Values are paired earlier → later; the result is a
+        difference and (when the baseline is non-zero) a percentage change.
+        Two files are never summed, and a same-period pair is left to the
+        shared-indicator/conflict path.
+        """
+
+        observations = list(getattr(indicators, "observations", None) or [])
+        if not observations:
+            return
+        duplicate_pairs = self._identical_source_pairs(duplicate_control)
+        grouped: dict[tuple[str, str, str, str], list[tuple[Any, Any]]] = {}
+        for item in observations:
+            if not getattr(item, "is_definite", True):
+                continue
+            if not getattr(item, "comparison_eligible", True):
+                continue
+            value = _decimal(getattr(item, "value", None))
+            source = str(getattr(item, "source", "") or "")
+            key = self._indicator_key(
+                getattr(item, "metric_key", "")
+                or getattr(item, "indicator", "")
+                or getattr(item, "row_label", "")
+            )
+            period = parse_period(str(getattr(item, "period", "") or ""))
+            if value is None or not source or not key or period is None or not period.detected:
+                continue
+            grouped.setdefault(
+                (
+                    key,
+                    str(getattr(item, "unit", "") or ""),
+                    str(getattr(item, "scope", "") or ""),
+                    source,
+                ),
+                [],
+            ).append((period, item))
+
+        per_metric: dict[tuple[str, str, str], dict[str, tuple[Any, Any]]] = {}
+        for (key, unit, scope, source), entries in grouped.items():
+            if len({period.key for period, _item in entries}) != 1:
+                continue
+            if len({_decimal(getattr(item, "value", None)) for _period, item in entries}) != 1:
+                continue
+            per_metric.setdefault((key, unit, scope), {})[source] = entries[0]
+
+        for (key, unit, scope), by_source in per_metric.items():
+            sources = sorted(by_source)
+            for index, source_a in enumerate(sources):
+                for source_b in sources[index + 1 :]:
+                    if frozenset((source_a, source_b)) in duplicate_pairs:
+                        continue
+                    period_a, item_a = by_source[source_a]
+                    period_b, item_b = by_source[source_b]
+                    decision = compare_temporal_periods(period_a, period_b)
+                    if not decision.comparable:
+                        continue
+                    if decision.ordered:
+                        earlier_period, earlier_item = period_a, item_a
+                        later_period, later_item = period_b, item_b
+                    else:
+                        earlier_period, earlier_item = period_b, item_b
+                        later_period, later_item = period_a, item_a
+                    value_a = _decimal(getattr(earlier_item, "value", None))
+                    value_b = _decimal(getattr(later_item, "value", None))
+                    if value_a is None or value_b is None:
+                        continue
+                    difference = value_b - value_a
+                    percent: Decimal | None = None
+                    status = "compared"
+                    if value_a == ZERO:
+                        status = "zero_baseline"
+                    else:
+                        percent = (difference / abs(value_a) * HUNDRED).quantize(
+                            Decimal("0.01")
+                        )
+                    kind = (
+                        KIND_CONSECUTIVE_PERIOD
+                        if decision.relation == TEMPORAL_CONSECUTIVE
+                        else KIND_TEMPORAL_COMPARISON
+                    )
+                    reasons = list(decision.reasons)
+                    if unit:
+                        reasons.append(f"واحد هر دو سوی مقایسه «{unit}» است.")
+                    else:
+                        reasons.append("هیچ واحدی برای این شاخص ثبت نشده و هیچ تبدیلی اعمال نشد.")
+                    if scope:
+                        reasons.append(f"محدوده هر دو سوی مقایسه «{scope}» است.")
+                    reasons.append(
+                        "مقدار هر منبع از سلول خودش خوانده شده و هیچ جمع بین‌فایلی ساخته نشد."
+                    )
+                    report.comparisons.append(
+                        CrossSourceComparison(
+                            indicator=str(
+                                getattr(earlier_item, "indicator", "")
+                                or getattr(earlier_item, "row_label", "")
+                                or key
+                            ),
+                            source_a=str(getattr(earlier_item, "source", "") or source_a),
+                            source_b=str(getattr(later_item, "source", "") or source_b),
+                            period_a=str(
+                                getattr(earlier_item, "period", "") or earlier_period.label
+                            ),
+                            period_b=str(
+                                getattr(later_item, "period", "") or later_period.label
+                            ),
+                            value_a=value_a,
+                            value_b=value_b,
+                            difference=difference,
+                            percent=percent,
+                            address_a=str(getattr(earlier_item, "address", "") or ""),
+                            address_b=str(getattr(later_item, "address", "") or ""),
+                            status=status,
+                            note=(
+                                f"شاخص «{getattr(earlier_item, 'indicator', '') or key}» در دوره "
+                                f"«{earlier_period.label}» و دوره «{later_period.label}» از دو فایل "
+                                "مستقل مقایسه شد؛ این یک تفاضل است، نه جمع."
+                            ),
+                            scope=scope,
+                            kind=kind,
+                            comparable=True,
+                            period_relation=decision.relation,
+                            reasons=reasons,
+                            sheet_a=str(getattr(earlier_item, "sheet", "") or ""),
+                            sheet_b=str(getattr(later_item, "sheet", "") or ""),
+                            block_a=str(getattr(earlier_item, "block", "") or ""),
+                            block_b=str(getattr(later_item, "block", "") or ""),
+                            unit=unit,
+                            role_a=str(getattr(earlier_item, "role", "") or "data"),
+                            role_b=str(getattr(later_item, "role", "") or "data"),
                         )
                     )
 
@@ -719,7 +936,7 @@ class MultiSourceEngine:
         # zone breakdown is never compared with another zone or another unit.
         by_identity: dict[
             tuple[str, str, str, str],
-            dict[str, tuple[Decimal, str, str]],
+            dict[str, tuple[Decimal, str, str, str]],
         ] = {}
         for name, analysis in data_sources:
             indicators = getattr(analysis, "indicator_periods", None)
@@ -739,9 +956,10 @@ class MultiSourceEngine:
                 period = str(getattr(observation, "period", "") or "")
                 if not key or not period:
                     continue
+                parsed = parse_period(period)
                 identity = (
                     key,
-                    period,
+                    parsed.key if parsed is not None and parsed.detected else period,
                     str(getattr(observation, "unit", "") or ""),
                     str(getattr(observation, "scope", "") or ""),
                 )
@@ -752,27 +970,31 @@ class MultiSourceEngine:
                     value,
                     str(getattr(observation, "address", "") or ""),
                     str(getattr(observation, "indicator", "") or key),
+                    parsed.label if parsed is not None and parsed.detected else period,
                 )
-        for (key, period, _unit, _scope), per_source in by_identity.items():
+        for (_key, _period_identity, _unit, _scope), per_source in by_identity.items():
             names = list(per_source)
             for index, first_name in enumerate(names):
                 for second_name in names[index + 1:]:
-                    first_value, first_address, first_label = per_source[first_name]
-                    second_value, second_address, _second_label = per_source[second_name]
+                    first_value, first_address, first_label, period_label = per_source[first_name]
+                    second_value, second_address, _second_label, second_period_label = per_source[
+                        second_name
+                    ]
                     if first_value == second_value:
                         continue
+                    display_period = period_label or second_period_label
                     report.conflicts.append(
                         SourceConflict(
                             kind="value_conflict",
                             sources=[first_name, second_name],
                             detail=(
-                                f"شاخص «{first_label}» در دوره {period} در «{first_name}» مقدار "
+                                f"شاخص «{first_label}» در دوره {display_period} در «{first_name}» مقدار "
                                 f"{_text(first_value)} و در «{second_name}» مقدار "
                                 f"{_text(second_value)} دارد."
                             ),
                             severity=STATUS_FAIL,
                             values={
-                                "period": period,
+                                "period": display_period,
                                 "value_a": first_value,
                                 "value_b": second_value,
                             },

@@ -469,10 +469,16 @@ def _multi_source_table(multi: Any) -> ReportTable | None:
     if multi is None:
         return None
     rows: list[list[str]] = []
+    kind_labels = {
+        "period_change": "مقایسه دوره‌ای",
+        "shared_indicator": "شاخص مشترک",
+        "consecutive_period": "دوره‌های متوالی بین فایل‌ها",
+        "temporal_comparison": "مقایسه زمانی بین فایل‌ها",
+    }
     for item in list(getattr(multi, "comparisons", []) or []):
         rows.append(
             [
-                "مقایسه دوره‌ای" if getattr(item, "kind", "") == "period_change" else "شاخص مشترک",
+                kind_labels.get(str(getattr(item, "kind", "") or ""), str(getattr(item, "kind", "") or "")),
                 str(getattr(item, "indicator", "") or ""),
                 str(getattr(item, "source_a", "") or ""),
                 str(getattr(item, "period_a", "") or ""),

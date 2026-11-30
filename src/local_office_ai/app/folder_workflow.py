@@ -1095,12 +1095,26 @@ class FolderReportWriter(ExcelReportWriter):
 
         if report is not None and getattr(report, "comparisons", None):
             row += 2
-            self._section(ws, row, "مقایسه شاخص‌ها بین دوره‌ها و منابع", 10)
+            self._section(ws, row, "مقایسه شاخص‌ها بین دوره‌ها و منابع", 13)
             row += 1
             self._header(
                 ws,
                 row,
-                ["نوع", "شاخص", "منبع اول", "منبع دوم", "دوره اول", "دوره دوم", "مقدار اول", "مقدار دوم", "اختلاف", "وضعیت"],
+                [
+                    "نوع",
+                    "شاخص",
+                    "منبع اول",
+                    "منبع دوم",
+                    "دوره اول",
+                    "دوره دوم",
+                    "مقدار اول",
+                    "مقدار دوم",
+                    "اختلاف",
+                    "درصد تغییر",
+                    "آدرس اول",
+                    "آدرس دوم",
+                    "وضعیت",
+                ],
             )
             row += 1
             for item in report.comparisons:
@@ -1113,9 +1127,12 @@ class FolderReportWriter(ExcelReportWriter):
                 self._value_cell(ws, row, 7, getattr(item, "value_a", None))
                 self._value_cell(ws, row, 8, getattr(item, "value_b", None))
                 self._value_cell(ws, row, 9, getattr(item, "difference", None))
-                self._value_cell(ws, row, 10, getattr(item, "status", ""))
+                self._value_cell(ws, row, 10, getattr(item, "percent", None))
+                self._value_cell(ws, row, 11, getattr(item, "address_a", ""))
+                self._value_cell(ws, row, 12, getattr(item, "address_b", ""))
+                self._value_cell(ws, row, 13, getattr(item, "status", ""))
                 row += 1
-            self._body(ws, row - len(report.comparisons), row - 1, 1, 10)
+            self._body(ws, row - len(report.comparisons), row - 1, 1, 13)
 
         if report is not None and getattr(report, "matches", None):
             row += 2

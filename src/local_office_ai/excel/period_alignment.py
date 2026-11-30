@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import calendar
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
@@ -70,6 +70,18 @@ CALENDAR_FA = {
     CALENDAR_GREGORIAN: "میلادی",
     CALENDAR_MIXED: "ترکیبی",
     CALENDAR_UNKNOWN: "نامشخص",
+}
+
+TEMPORAL_SAME_PERIOD = "same_period"
+TEMPORAL_CONSECUTIVE = "consecutive"
+TEMPORAL_ORDERED = "ordered"
+TEMPORAL_INCOMPARABLE = "incomparable"
+
+TEMPORAL_FA = {
+    TEMPORAL_SAME_PERIOD: "همان دوره",
+    TEMPORAL_CONSECUTIVE: "دوره‌های متوالی",
+    TEMPORAL_ORDERED: "دوره‌های متفاوت",
+    TEMPORAL_INCOMPARABLE: "غیرقابل مقایسه",
 }
 
 JALALI_MONTHS = (
@@ -227,6 +239,46 @@ class PeriodCompatibility:
             "explanation": self.explanation,
             "overlap_start": self.overlap_start.isoformat() if self.overlap_start else None,
             "overlap_end": self.overlap_end.isoformat() if self.overlap_end else None,
+            "left": self.left.to_dict() if self.left else None,
+            "right": self.right.to_dict() if self.right else None,
+        }
+
+
+@dataclass
+class TemporalComparability:
+    """Whether two periods may be compared as a before/after observation.
+
+    :func:`compare_periods` answers "are these the same reporting period?".
+    A temporal comparison asks a different question: two *different* periods
+    are comparable when they use the same calendar and granularity and do not
+    overlap.  Consecutive months (Mordad → Shahrivar) are comparable; a month
+    and a year, or two partially overlapping ranges, are not.
+    """
+
+    relation: str
+    left: NormalizedPeriod | None
+    right: NormalizedPeriod | None
+    comparable: bool = False
+    ordered: bool = False
+    gap_days: int | None = None
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def relation_label(self) -> str:
+        return TEMPORAL_FA.get(self.relation, self.relation)
+
+    @property
+    def consecutive(self) -> bool:
+        return self.relation == TEMPORAL_CONSECUTIVE
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "relation": self.relation,
+            "relation_label": self.relation_label,
+            "comparable": self.comparable,
+            "ordered": self.ordered,
+            "gap_days": self.gap_days,
+            "reasons": list(self.reasons),
             "left": self.left.to_dict() if self.left else None,
             "right": self.right.to_dict() if self.right else None,
         }
@@ -983,6 +1035,106 @@ def compare_period_sets(
             f"مجموعه دوره‌های «{left_label}» و «{right_label}» فقط بخشی از بازه‌ها را "
             "مشترک دارند؛ برابری کامل اثبات نشد."
         ),
+    )
+
+
+def compare_temporal_periods(
+    left: NormalizedPeriod | None,
+    right: NormalizedPeriod | None,
+) -> TemporalComparability:
+    """Decide whether two different periods form a valid before/after comparison.
+
+    Unlike :func:`compare_periods`, non-overlapping periods are the normal case
+    here.  A month with another month of the same calendar is comparable; the
+    immediately following month is labelled ``consecutive``.  The same period is
+    not a temporal change, different granularities (month versus year) are not
+    comparable, and partially overlapping ranges are refused because neither
+    side is a clean baseline.
+    """
+
+    if left is None or right is None or not left.detected or not right.detected:
+        missing = []
+        if left is None or not left.detected:
+            missing.append("دوره مبنا")
+        if right is None or not right.detected:
+            missing.append("دوره مقصد")
+        return TemporalComparability(
+            relation=TEMPORAL_INCOMPARABLE,
+            left=left,
+            right=right,
+            reasons=[
+                "دوره گزارش‌دهی برای " + " و ".join(missing) + " با شاهد معتبر مشخص نیست."
+            ],
+        )
+
+    assert left.start and left.end and right.start and right.end
+    if left.start == right.start and left.end == right.end:
+        return TemporalComparability(
+            relation=TEMPORAL_SAME_PERIOD,
+            left=left,
+            right=right,
+            reasons=[
+                f"هر دو منبع دوره «{left.label}» را گزارش کرده‌اند؛ این یک تغییر زمانی نیست "
+                "و باید به‌عنوان تعارض یا تکرار بررسی شود."
+            ],
+        )
+
+    if left.calendar != right.calendar:
+        return TemporalComparability(
+            relation=TEMPORAL_INCOMPARABLE,
+            left=left,
+            right=right,
+            reasons=[
+                f"تقویم «{left.label}» ({left.calendar_label}) با «{right.label}» "
+                f"({right.calendar_label}) یکسان نیست؛ تغییر زمانی اثبات‌شدنی نیست."
+            ],
+        )
+
+    if left.granularity != right.granularity:
+        return TemporalComparability(
+            relation=TEMPORAL_INCOMPARABLE,
+            left=left,
+            right=right,
+            reasons=[
+                f"سطح دوره «{left.label}» ({left.granularity}) با «{right.label}» "
+                f"({right.granularity}) یکسان نیست؛ مقایسه عددی مجاز نیست."
+            ],
+        )
+
+    overlap_start = max(left.start, right.start)
+    overlap_end = min(left.end, right.end)
+    if overlap_start <= overlap_end:
+        return TemporalComparability(
+            relation=TEMPORAL_INCOMPARABLE,
+            left=left,
+            right=right,
+            reasons=[
+                f"دوره «{left.label}» و «{right.label}» هم‌پوشانی دارند اما یکسان نیستند؛ "
+                "مبنا و مقصد از هم جدا نیستند."
+            ],
+        )
+
+    ordered = left.start < right.start
+    earlier, later = (left, right) if ordered else (right, left)
+    gap_days = (later.start - earlier.end).days - 1
+    relation = TEMPORAL_CONSECUTIVE if gap_days == 0 else TEMPORAL_ORDERED
+    return TemporalComparability(
+        relation=relation,
+        left=left,
+        right=right,
+        comparable=True,
+        ordered=ordered,
+        gap_days=gap_days,
+        reasons=[
+            f"دوره «{earlier.label}» ({earlier.start.isoformat()} تا {earlier.end.isoformat()}) "
+            f"و «{later.label}» ({later.start.isoformat()} تا {later.end.isoformat()}) "
+            "هم‌پوشانی ندارند.",
+            (
+                "دو دوره متوالی هستند."
+                if gap_days == 0
+                else f"فاصله دو دوره {gap_days} روز است."
+            ),
+        ],
     )
 
 
