@@ -148,7 +148,17 @@ Deploy_Update.bat F:\Local-Office-AI --test
 `Build_Release.bat` writes `dist\Local-Office-AI_Integrated_Release_<commit>.zip` plus a
 `.sha256` sidecar. The archive carries `RELEASE_MANIFEST.json`, `RELEASE_NOTES.md` and
 `RELEASE_FILES.sha256`, uses a fixed member order and is re-opened, tested and extracted
-before it is reported as built. `DEPLOY.md` is the single deployment policy:
+before it is reported as built. The build refuses a dirty tree, a commit that is not
+`HEAD`, and test evidence that belongs to another commit; without CI evidence it stops
+unless `--allow-unverified-evidence` is given explicitly. Verify any archive with:
+
+```bat
+venv\Scripts\python.exe scripts\build_release.py --verify dist\<archive>.zip ^
+    --expect-commit <full SHA> --require-ci-evidence
+```
+
+`RELEASE_MANIFEST.json` and `RELEASE_FILES.sha256` are generated, never committed; the
+full contract is `docs/RELEASE_INTEGRITY.md`. `DEPLOY.md` is the single deployment policy:
 stage -> backup -> copy -> verify -> report, with rollback on failure and no deletion.
 
 ## 5. Real limitations you must not paper over

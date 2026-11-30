@@ -162,7 +162,10 @@ Run_Local_Office_AI_Modern.bat
   فقط با وجود فایل مرجع خصوصی.
 - `requirements-dev.txt` در بسته و در فهرست کپی است، اما نصب خودکار انجام نمی‌شود.
 - بستهٔ یکپارچهٔ انتشار با `RELEASE_MANIFEST.json`، `RELEASE_NOTES.md` و SHA-256
-  (ساخت مجدد با `Build_Release.bat`).
+  (ساخت مجدد با `Build_Release.bat`). ساخت فقط از HEAD تمیز و با شواهد تست همان
+  commit انجام می‌شود و بازبینی بسته با
+  `venv\Scripts\python.exe scripts\build_release.py --verify dist\<archive>.zip --expect-commit <sha> --require-ci-evidence`
+  صورت می‌گیرد؛ جزئیات در `docs/RELEASE_INTEGRITY.md`.
 - خروجی پیش‌فرض تمیز است: هیچ برگهٔ پایش منابع، GPU، RAM، گزارش فنی یا اطلاعات اجرای
   داخلی در فایل تحویلی نیست. `--audit` همان برگه‌های فنی و ردیابی منبع را برمی‌گرداند.
 - `--request` درخواست فارسی را تفسیر می‌کند و برگهٔ «پاسخ درخواست» را با پاسخ هر شاخص و

@@ -25,11 +25,21 @@ def _load_builder():
 def built(tmp_path_factory):
     builder = _load_builder()
     output = tmp_path_factory.mktemp("release")
+    commit = "0123456789abcdef0123456789abcdef01234567"
     report = builder.build(
         output,
-        commit="0123456789abcdef0123456789abcdef01234567",
+        commit=commit,
         test_evidence=["unit evidence line"],
         branch="test-branch",
+        identity={
+            "commit": commit,
+            "branch": "test-branch",
+            "head": "",
+            "clean": True,
+            "git_available": False,
+            "dirty_paths": [],
+            "file_source": "filesystem",
+        },
     )
     return builder, report
 
@@ -45,7 +55,9 @@ def test_archive_name_carries_the_commit(built):
 def test_archive_passes_its_own_integrity_check(built):
     _, report = built
     assert report["verified"] is True
-    assert int(report["hashed_members"]) == int(report["members"]) - 3
+    # RELEASE_NOTES.md is hashed; only RELEASE_FILES.sha256 and
+    # RELEASE_MANIFEST.json are excluded from the listing (circular hashing).
+    assert int(report["hashed_members"]) == int(report["members"]) - 2
     with zipfile.ZipFile(Path(str(report["archive"]))) as bundle:
         assert bundle.testzip() is None
 
@@ -102,7 +114,10 @@ def test_archive_ships_the_required_entry_points_and_metadata(built):
         "tests/test_phase07_hardware_ux.py",
         "tests/test_end_to_end_acceptance.py",
         "tests/test_deploy_manifest.py",
+        "tests/test_release_integrity.py",
+        "scripts/test_evidence.py",
         "docs/NEXT_AGENT_START_HERE.md",
+        "docs/RELEASE_INTEGRITY.md",
         "docs/quality_evidence.md",
         "docs/PROMPT_05B_ACCEPTANCE.md",
         "docs/PHASE_07_HARDWARE_UX_RELEASE.md",

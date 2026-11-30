@@ -278,6 +278,20 @@ The three failures were exactly T2, T3, and T9. Dependency installation and open
 Branch: `feature/prompt-01a-data-model-metadata`. Base: the verified preparation baseline;
 `e7b491a200fee77c3bb394341c15d4efbf8ac408` remains an ancestor. `main` was not modified.
 
+### Baseline reproduction (`35021540b3fedba268ef3f049f500f13f208141d`)
+
+Recomputed from the baseline commit itself, so the finding is not taken on trust:
+
+- `RELEASE_FILES.sha256`: 224 entries, **206 match, 18 mismatch, 0 missing** — the audit's
+  18 is reproduced exactly.
+- `RELEASE_MANIFEST.json`: `source_commit = "9a70cfe"` (7 characters, not the branch head),
+  `test_evidence = 548 passed / 4 skipped / 36 deselected`, `included_files_count = 227`.
+- `scripts/verify_release.py` does not exist at the baseline; verification lived only inside
+  `build()`.
+- At the branch point `94c4f99` the same listing has **46 mismatches of 224**, because every
+  commit after the listing was written invalidates more entries. The defect is not a one-off
+  editing slip; it is structural.
+
 ### What changed
 
 - `src/local_office_ai/excel/period_detection.py` (new): period tokens from column
@@ -1365,3 +1379,63 @@ The Qt UI tests ran with `QT_QPA_PLATFORM=offscreen` after the host's missing
 
 **NOT APPROVED — OWNER WINDOWS ACCEPTANCE REQUIRED.** See
 `docs/PHASE_07_HARDWARE_UX_RELEASE.md`.
+
+---
+
+## P0-05 — Reproducible release and SHA-256 integrity (D-06 / H-04)
+
+### What the audit found
+
+`RELEASE_FILES.sha256` and `RELEASE_MANIFEST.json` were committed build artifacts.
+A committed hash list cannot hash the commit that contains it, so both went stale on the
+next commit (18 mismatched hashes of 224 files). The manifest also recorded a short
+7-character commit and copied test counts from an older run (`548 passed / 4 skipped /
+36 deselected`) while CI reported `562 passed / 2 skipped / 38 deselected` for the audited
+commit. `RELEASE_NOTES.md` was packaged but missing from the hash listing, and
+`included_files_count` was `len(files) + 3` with no definition.
+
+### What changed
+
+- `scripts/build_release.py` builds from an explicit full commit that must equal `HEAD`,
+  takes the file list from `git ls-tree` of that commit, and refuses a dirty tree.
+- The hash listing covers every content file (including the generated
+  `RELEASE_NOTES.md`). Only `RELEASE_FILES.sha256` and `RELEASE_MANIFEST.json` are
+  excluded, each with a recorded reason; `file_counts` defines content, metadata and total
+  member counts.
+- `scripts/test_evidence.py` produces one evidence document per run; CI uploads it as the
+  `test-evidence` artifact. `--test-evidence-from-ci` fetches the record for the exact
+  commit, and evidence for another commit is rejected.
+- `scripts/build_release.py --verify <archive>` performs 15 named checks and exits 0/1.
+- The generated metadata is no longer committed and is git-ignored.
+
+### Commands and results in this sandbox (Linux, Python 3.13.15)
+
+```bash
+python -m pytest tests/test_release_integrity.py tests/test_release_package.py -o addopts="" -q
+# 40 passed
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 635 passed, 5 skipped, 36 deselected
+
+python scripts/build_release.py --output-dir dist --test-evidence-from-ci
+# members: 240 (hashed 238), CI-verified evidence: True, verification: OK
+
+python scripts/build_release.py --verify dist/<archive>.zip \
+  --expect-commit <full sha> --require-ci-evidence
+# 16 checks PASS, verification: OK, exit 0
+```
+
+Windows CI for the code state (`Python PR Validation`, Python 3.14.7):
+`648 passed, 2 skipped, 38 deselected`. The packaged manifest records the run id and URL of
+the run whose commit it was built from (`test_evidence_records`) and the builder never copies
+an older count, so this line stays valid for later documentation-only commits.
+
+Tampering with one packaged file (`src/local_office_ai/quality/gate.py`, +23 bytes) makes
+verification fail with `sha256_values` naming that file and `archive_sidecar` reporting the
+new digest; exit code 1.
+
+### Not verified here
+
+Windows packaging, the owner's Windows target, GPU/OCR/real Qwen and real-file acceptance.
+A Linux packaging pass is not Windows acceptance; the manifest keeps
+`NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED`.
