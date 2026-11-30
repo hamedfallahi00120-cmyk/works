@@ -1149,16 +1149,31 @@ class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def _api_get(url: str, token: str | None, timeout: float = 30.0) -> bytes:
+def _open_url(url: str, token: str | None, timeout: float) -> bytes:
     request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     opener = urllib.request.build_opener(_DropAuthOnRedirect)
+    with opener.open(request, timeout=timeout) as response:
+        return response.read()
+
+
+def _api_get(url: str, token: str | None, timeout: float = 30.0) -> bytes:
+    """Read a GitHub API URL, falling back to anonymous access for public repos."""
     try:
-        with opener.open(request, timeout=timeout) as response:
-            return response.read()
+        return _open_url(url, token, timeout)
     except urllib.error.HTTPError as error:
-        raise ReleaseEvidenceError(f"GitHub API {url} returned HTTP {error.code}") from error
+        if token and error.code in (401, 403):
+            try:
+                return _open_url(url, None, timeout)
+            except urllib.error.HTTPError as anonymous:
+                raise ReleaseEvidenceError(
+                    f"GitHub API {url} returned HTTP {anonymous.code} without and with a token; "
+                    "set RELEASE_CI_TOKEN to a token that can read the workflow artifacts"
+                ) from anonymous
+        raise ReleaseEvidenceError(
+            f"GitHub API {url} returned HTTP {error.code}"
+        ) from error
     except urllib.error.URLError as error:
         raise ReleaseEvidenceError(f"cannot reach the GitHub API at {url}: {error.reason}") from error
 

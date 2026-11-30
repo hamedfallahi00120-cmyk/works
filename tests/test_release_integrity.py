@@ -494,11 +494,20 @@ def test_root_release_metadata_is_not_tracked():
 class _FakeGitHub:
     """A minimal GitHub Actions API: runs, artifacts and the artifact ZIP."""
 
-    def __init__(self, *, commit: str, conclusion: str, artifact_commit: str, passed: int = 562):
+    def __init__(
+        self,
+        *,
+        commit: str,
+        conclusion: str,
+        artifact_commit: str,
+        passed: int = 562,
+        reject_token: bool = False,
+    ):
         self.commit = commit
         self.conclusion = conclusion
         self.artifact_commit = artifact_commit
         self.passed = passed
+        self.reject_token = reject_token
         self.requests: list[str] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -538,6 +547,9 @@ class _FakeGitHub:
 
             def do_GET(self):  # noqa: N802 - http.server API
                 fake.requests.append(self.path)
+                if fake.reject_token and self.headers.get("Authorization"):
+                    self._send(b'{"message": "Bad credentials"}', status=401)
+                    return
                 if "/actions/runs?" in self.path:
                     body = {
                         "workflow_runs": [
@@ -588,6 +600,19 @@ def test_ci_evidence_rejects_an_artifact_from_another_commit(builder):
     with _FakeGitHub(commit=FAKE_COMMIT, conclusion="success", artifact_commit=OTHER_COMMIT) as fake:
         with pytest.raises(builder.ReleaseEvidenceError):
             builder.fetch_ci_evidence(FAKE_COMMIT, repository="owner/repo", api_base=fake.api_base, timeout=5)
+
+
+def test_ci_evidence_falls_back_to_anonymous_access(builder):
+    """A stale token must not block evidence from a public repository."""
+    with _FakeGitHub(
+        commit=FAKE_COMMIT, conclusion="success", artifact_commit=FAKE_COMMIT, reject_token=True
+    ) as fake:
+        record = builder.fetch_ci_evidence(
+            FAKE_COMMIT, repository="owner/repo", api_base=fake.api_base, token="stale", timeout=5
+        )
+    assert record["commit"] == FAKE_COMMIT
+    runs_calls = [path for path in fake.requests if "/actions/runs?" in path]
+    assert len(runs_calls) >= 2, "the rejected token request must be retried anonymously"
 
 
 def test_ci_evidence_rejects_an_unknown_commit(builder):

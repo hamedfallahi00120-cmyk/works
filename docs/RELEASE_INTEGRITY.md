@@ -43,6 +43,9 @@ stale test counts").
 
 ```bat
 rem owner Windows target (venv only; nothing is installed)
+rem RELEASE_CI_TOKEN is optional for this public repository; set it for a private
+rem repository or a higher API rate limit. GITHUB_TOKEN is used when it is unset.
+set RELEASE_CI_TOKEN=<token>
 Build_Release.bat --test-evidence-from-ci
 
 rem offline or pre-CI build: the manifest states that evidence is not CI-verified
