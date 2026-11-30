@@ -1038,7 +1038,8 @@ python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"   # public 
 python -m pytest tests/test_phase03_extraction.py -o addopts="" -q     # Phase 03 focused acceptance
 python -m pytest tests -o addopts="" -q -ra          # full suite; only when data/input/Book2_AI_V4_2_Monitored.xlsx exists
 Run_Tests.bat                                        # Windows: same public gate in venv; --all for the full suite
-Build_Release.bat                                    # build the integrated release zip in dist/
+Build_Release.bat --test-evidence-from-ci             # build dist zip from clean HEAD + the CI evidence for that SHA
+python scripts/build_release.py --verify dist/<archive>.zip --expect-commit <full sha> --require-ci-evidence
 Deploy_Update.bat F:\Local-Office-AI                 # stage, back up, copy, verify, report
 Deploy_Update.bat F:\Local-Office-AI --test          # deploy and then run the public gate
 python run_engine.py --file <xlsx> --no-ai --yes

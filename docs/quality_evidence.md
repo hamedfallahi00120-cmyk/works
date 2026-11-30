@@ -278,6 +278,20 @@ The three failures were exactly T2, T3, and T9. Dependency installation and open
 Branch: `feature/prompt-01a-data-model-metadata`. Base: the verified preparation baseline;
 `e7b491a200fee77c3bb394341c15d4efbf8ac408` remains an ancestor. `main` was not modified.
 
+### Baseline reproduction (`35021540b3fedba268ef3f049f500f13f208141d`)
+
+Recomputed from the baseline commit itself, so the finding is not taken on trust:
+
+- `RELEASE_FILES.sha256`: 224 entries, **206 match, 18 mismatch, 0 missing** — the audit's
+  18 is reproduced exactly.
+- `RELEASE_MANIFEST.json`: `source_commit = "9a70cfe"` (7 characters, not the branch head),
+  `test_evidence = 548 passed / 4 skipped / 36 deselected`, `included_files_count = 227`.
+- `scripts/verify_release.py` does not exist at the baseline; verification lived only inside
+  `build()`.
+- At the branch point `94c4f99` the same listing has **46 mismatches of 224**, because every
+  commit after the listing was written invalidates more entries. The defect is not a one-off
+  editing slip; it is structural.
+
 ### What changed
 
 - `src/local_office_ai/excel/period_detection.py` (new): period tokens from column
