@@ -635,6 +635,7 @@ class FolderWorkflow:
             pre_production=pre_gate,
             source_integrity=input_unchanged,
         )
+        result.quality_gate = quality_gate
         failed_files = [
             item
             for item in result.files
@@ -697,7 +698,10 @@ class FolderWorkflow:
             "note": publication.note,
         }
         rebind_gate_paths(
-            quality_gate, staging_output_path, publication.published_path
+            quality_gate,
+            staging_output_path,
+            publication.published_path,
+            generation=generation,
         )
         return result
 

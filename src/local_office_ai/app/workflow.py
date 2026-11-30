@@ -433,7 +433,10 @@ class ExcelIntelligenceWorkflow:
                 "note": publication.note,
             }
             rebind_gate_paths(
-                quality_gate, staging_output_path, publication.published_path
+                quality_gate,
+                staging_output_path,
+                publication.published_path,
+                generation=generation,
             )
             if performance is not None:
                 performance.output_path = str(output_path)

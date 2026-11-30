@@ -401,6 +401,7 @@ class DocumentSetWorkflow:
             pre_production=pre_gate,
             source_integrity=input_unchanged,
         )
+        result.quality_gate = quality_gate
         failed_files = [
             item
             for item in result.files
@@ -466,7 +467,10 @@ class DocumentSetWorkflow:
             "note": publication.note,
         }
         rebind_gate_paths(
-            quality_gate, staging_output_path, publication.published_path
+            quality_gate,
+            staging_output_path,
+            publication.published_path,
+            generation=generation,
         )
         LOGGER.info("document-set run completed files=%d successful=%d elapsed=%.2fs", len(result.files), len(successful), time.perf_counter() - start)
         return result

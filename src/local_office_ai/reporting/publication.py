@@ -173,28 +173,51 @@ def mark_artifact_incomplete(
     return False
 
 
+def _rebind_value(value: Any, old: str, new: str) -> Any:
+    if isinstance(value, str):
+        return new if old and value == old else value
+    if isinstance(value, dict):
+        for key, item in list(value.items()):
+            value[key] = _rebind_value(item, old, new)
+        return value
+    if isinstance(value, list):
+        for index, item in enumerate(list(value)):
+            value[index] = _rebind_value(item, old, new)
+        return value
+    return value
+
+
 def rebind_gate_paths(
     gate: Any,
     staging_path: Path | str | None,
     published_path: Path | str | None,
+    generation: Any = None,
 ) -> None:
     """Point the final gate at the delivered path, not the deleted staging file."""
 
-    if gate is None:
-        return
     old = str(staging_path or "")
     new = str(published_path or "")
+    if generation is not None:
+        validation = getattr(generation, "validation", None)
+        if validation is not None:
+            if hasattr(validation, "path"):
+                validation.path = new
+            elif isinstance(validation, dict):
+                _rebind_value(validation, old, new)
+    if gate is None:
+        return
     if hasattr(gate, "output_path"):
         gate.output_path = new
     for stage in getattr(gate, "stages", ()):
         evidence = getattr(stage, "evidence", None)
         if isinstance(evidence, dict):
-            for key, value in list(evidence.items()):
-                if old and isinstance(value, str) and value == old:
-                    evidence[key] = new
+            _rebind_value(evidence, old, new)
         for check in getattr(stage, "checks", ()):
             if old and getattr(check, "location", "") == old:
                 check.location = new
+            check_evidence = getattr(check, "evidence", None)
+            if isinstance(check_evidence, dict):
+                _rebind_value(check_evidence, old, new)
 
 
 def publish_artifact(
@@ -326,6 +349,9 @@ def _mark_docx(path: Path, lines: list[str]) -> bool:
     )
     document.save(str(path))
     _verify_docx_package(path)
+    check = Document(str(path))
+    if not check.paragraphs or check.paragraphs[0].text.strip() != lines[0]:
+        return False
     return True
 
 
@@ -389,7 +415,7 @@ def _mark_xlsx(path: Path, lines: list[str]) -> bool:
     except ImportError:  # pragma: no cover - openpyxl is a document dependency
         return False
 
-    workbook = load_workbook(path)
+    workbook = load_workbook(path, keep_vba=path.suffix.lower() == ".xlsm")
     banner = _diagnostic_banner_sheet(workbook)
     if banner is not None:
         # A non-analytical workbook already opens with an explicit warning
@@ -403,8 +429,15 @@ def _mark_xlsx(path: Path, lines: list[str]) -> bool:
             workbook.properties.title = (
                 f"{INCOMPLETE_NOTICE_EN} — {title}" if title else INCOMPLETE_NOTICE_EN
             )
+        workbook.active = workbook.sheetnames.index(banner)
         workbook.save(path)
-        return True
+        check = load_workbook(path, read_only=True)
+        try:
+            if banner not in check.sheetnames:
+                return False
+            return INCOMPLETE_NOTICE_EN in str(check[banner]["A1"].value or "")
+        finally:
+            check.close()
 
     if STATUS_SHEET_NAME in workbook.sheetnames:
         del workbook[STATUS_SHEET_NAME]

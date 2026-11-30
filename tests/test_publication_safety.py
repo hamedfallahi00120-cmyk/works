@@ -73,6 +73,14 @@ def test_partial_docx_has_front_page_notice(settings, tmp_path: Path) -> None:
     assert output.is_file()
     assert result.output_path == str(output)
     assert result.quality_gate.output_path == str(output)
+    assert result.report.validation.path == str(output)
+    integrity = next(
+        stage
+        for stage in result.quality_gate.stages
+        if stage.stage is GateStage.DOCUMENT_INTEGRITY
+    )
+    assert integrity.evidence["path"] == str(output)
+    assert integrity.evidence["validation"]["path"] == str(output)
     document = Document(str(output))
     assert document.paragraphs[0].text == INCOMPLETE_NOTICE_EN
     assert any("وضعیت اجرا" in paragraph.text for paragraph in document.paragraphs)
@@ -114,6 +122,8 @@ def test_partial_folder_docx_is_marked(settings, tmp_path: Path) -> None:
     assert result.status == RunStatus.PARTIALLY_COMPLETED.value
     assert Path(result.output_path).is_file()
     assert _notice_in_docx(Path(result.output_path))
+    assert result.report.validation.path == result.output_path
+    assert result.quality_gate.metadata["publication"]["published_path"] == result.output_path
 
 
 def test_partial_folder_xlsx_is_marked(settings, tmp_path: Path) -> None:
@@ -122,6 +132,50 @@ def test_partial_folder_xlsx_is_marked(settings, tmp_path: Path) -> None:
 
     result = FolderWorkflow(settings).run(
         source.parent, request=REQUEST, use_ai=False, output=output
+    )
+
+    assert result.status == RunStatus.PARTIALLY_COMPLETED.value
+    assert Path(result.output_path).is_file()
+    assert _status_sheet(Path(result.output_path)) == STATUS_SHEET_NAME
+    assert result.quality_gate.metadata["publication"]["published_path"] == result.output_path
+
+
+def test_partial_analytical_xlsx_has_front_status_sheet(
+    settings, tmp_path: Path
+) -> None:
+    source = _year_columns(tmp_path / "analytical-one-year.xlsx", years=(1403,))
+    output = tmp_path / "analytical.xlsx"
+
+    result = Coordinator(settings, console=False).run(
+        source,
+        use_ai=False,
+        request=REQUEST,
+        output=output,
+        profile="analytical",
+    )
+
+    assert result.status == RunStatus.PARTIALLY_COMPLETED.value
+    assert output.is_file()
+    assert _status_sheet(output) == STATUS_SHEET_NAME
+    workbook = load_workbook(output, read_only=True)
+    try:
+        assert len(workbook.sheetnames) > 2
+    finally:
+        workbook.close()
+
+
+def test_partial_folder_analytical_xlsx_is_marked(
+    settings, tmp_path: Path
+) -> None:
+    source = _year_columns(tmp_path / "analytical-folder" / "one-year.xlsx", years=(1403,))
+    output = tmp_path / "folder-analytical.xlsx"
+
+    result = FolderWorkflow(settings).run(
+        source.parent,
+        request=REQUEST,
+        use_ai=False,
+        output=output,
+        profile="analytical",
     )
 
     assert result.status == RunStatus.PARTIALLY_COMPLETED.value
@@ -173,6 +227,7 @@ def test_document_set_partial_xlsx_is_marked(settings, tmp_path: Path) -> None:
     }
     assert Path(result.output_path).is_file()
     assert _status_sheet(Path(result.output_path)) == STATUS_SHEET_NAME
+    assert result.quality_gate.metadata["publication"]["published_path"] == result.output_path
 
 
 # --------------------------------------------------------------------------- #
@@ -237,6 +292,28 @@ def test_partial_docx_does_not_replace_an_existing_report(settings, tmp_path: Pa
     assert result.quality_gate.output_path == str(diagnostic)
 
 
+def test_partial_xlsx_does_not_replace_an_existing_report(
+    settings, tmp_path: Path
+) -> None:
+    source = _year_columns(tmp_path / "one-year.xlsx", years=(1403,))
+    output = tmp_path / "existing.xlsx"
+    existing = Workbook()
+    existing.active["A1"] = "EXISTING VALID REPORT"
+    existing.save(output)
+    before = output.read_bytes()
+
+    result = Coordinator(settings, console=False).run(
+        source, use_ai=False, request=REQUEST, output=output
+    )
+
+    assert result.status == RunStatus.PARTIALLY_COMPLETED.value
+    assert output.read_bytes() == before
+    assert result.output_path != str(output)
+    diagnostic = Path(result.output_path)
+    assert diagnostic.name.startswith("existing_INCOMPLETE_")
+    assert _status_sheet(diagnostic) == STATUS_SHEET_NAME
+
+
 def test_blocked_run_withholds_the_artifact(settings, tmp_path: Path, monkeypatch) -> None:
     source = _year_columns(tmp_path / "two-years.xlsx", years=(1403, 1404))
     output = tmp_path / "blocked.docx"
@@ -284,6 +361,19 @@ def test_publish_artifact_withholds_blocked_status(tmp_path: Path) -> None:
     requested = tmp_path / "report.docx"
 
     outcome = publish_artifact(staging, requested, RunStatus.BLOCKED)
+
+    assert outcome.withheld is True
+    assert outcome.published_path is None
+    assert not staging.exists()
+    assert not requested.exists()
+
+
+def test_unknown_status_withholds_the_artifact(tmp_path: Path) -> None:
+    staging = tmp_path / ".report.publish-abc.docx"
+    staging.write_text("placeholder", encoding="utf-8")
+    requested = tmp_path / "report.docx"
+
+    outcome = publish_artifact(staging, requested, "unknown-status")
 
     assert outcome.withheld is True
     assert outcome.published_path is None
