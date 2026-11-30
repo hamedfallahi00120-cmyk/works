@@ -2005,6 +2005,9 @@ class ReportGenerationResult:
     font: dict[str, Any] = field(default_factory=dict)
     template_rewrite: dict[str, Any] | None = None
     validation: Any = None
+    published: bool = True
+    marked_incomplete: bool = False
+    publication_note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -2033,4 +2036,7 @@ class ReportGenerationResult:
                 if hasattr(self.validation, "to_dict")
                 else self.validation
             ),
+            "published": self.published,
+            "marked_incomplete": self.marked_incomplete,
+            "publication_note": self.publication_note,
         }

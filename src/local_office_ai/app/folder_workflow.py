@@ -64,6 +64,11 @@ from local_office_ai.reporting.formats import (
 )
 from local_office_ai.reporting.generator import ReportGenerator
 from local_office_ai.reporting.multi_source import build_folder_content
+from local_office_ai.reporting.publication import (
+    publication_staging_path,
+    publish_artifact,
+    rebind_gate_paths,
+)
 from local_office_ai.reporting.specification import (
     ReportGenerationResult,
     ReportSpecification,
@@ -527,11 +532,12 @@ class FolderWorkflow:
         specification = None
         generation = None
         if intent.output_format is OutputFormat.DOCX:
-            output_path = self._docx_output(source, output)
+            requested_output_path = self._docx_output(source, output)
+            staging_output_path = publication_staging_path(requested_output_path)
             template_path = self._resolve_template(template)
             specification = ReportSpecification(
                 output_format=OutputFormat.DOCX,
-                output_path=output_path,
+                output_path=staging_output_path,
                 profile=profile,
                 template_path=template_path,
                 preserve_template_figures=keep_template_figures,
@@ -552,17 +558,18 @@ class FolderWorkflow:
             result.report = generation
             result.output_path = str(generation.output_path)
         else:
-            output_path = ensure_xlsx_delivery(
+            requested_output_path = ensure_xlsx_delivery(
                 output_path=output,
                 default_output_path=self._default_output(source),
                 explicit_format=output_format,
                 request_text=request,
                 context="گزارش پوشه",
             )
+            staging_output_path = publication_staging_path(requested_output_path)
             if profile == "analytical":
                 specification = ReportSpecification(
                     output_format=OutputFormat.XLSX,
-                    output_path=output_path,
+                    output_path=staging_output_path,
                     profile=profile,
                     request=request or "",
                     evidence=intent.evidence,
@@ -596,7 +603,9 @@ class FolderWorkflow:
                 result.output_path = str(generation.output_path)
             else:
                 writer = FolderReportWriter(self.settings)
-                result.output_path = str(writer.build_folder(result, merged, output_path))
+                result.output_path = str(
+                    writer.build_folder(result, merged, staging_output_path)
+                )
         # The classic clean/audit workbook has no ReportGenerator contract.  A
         # minimal specification and generation summary still let the final gate
         # check the real suffix and reopen the real XLSX package.
@@ -626,6 +635,7 @@ class FolderWorkflow:
             pre_production=pre_gate,
             source_integrity=input_unchanged,
         )
+        result.quality_gate = quality_gate
         failed_files = [
             item
             for item in result.files
@@ -652,6 +662,47 @@ class FolderWorkflow:
             result.warnings.append(
                 "اجرای پوشه جزئی است؛ گزارش معتبر کامل نیست."
             )
+
+        publication = publish_artifact(
+            result.output_path,
+            requested_output_path,
+            status,
+            reasons=result.warnings,
+        )
+        if publication.published_path is None:
+            result.output_path = ""
+            generation.output_path = requested_output_path
+            generation.published = False
+            generation.publication_note = publication.note
+            result.warnings.append(
+                "گزارش پوشه منتشر نشد؛ وضعیت اجرا نامعتبر است و هیچ سند نهایی تحویل داده نشد."
+            )
+        else:
+            result.output_path = str(publication.published_path)
+            generation.output_path = Path(publication.published_path)
+            generation.published = True
+            generation.marked_incomplete = publication.marked_incomplete
+            generation.publication_note = publication.note
+            if publication.marked_incomplete:
+                result.warnings.append(publication.note)
+        quality_gate.metadata["publication"] = {
+            "kind": publication.decision.kind,
+            "requested_path": str(publication.requested_path),
+            "published_path": (
+                str(publication.published_path)
+                if publication.published_path is not None
+                else ""
+            ),
+            "marked_incomplete": publication.marked_incomplete,
+            "preserved_existing": publication.preserved_existing,
+            "note": publication.note,
+        }
+        rebind_gate_paths(
+            quality_gate,
+            staging_output_path,
+            publication.published_path,
+            generation=generation,
+        )
         return result
 
     # ------------------------------------------------------------------ #
