@@ -6,35 +6,33 @@ reporting year (``شاخص | 1404 | 1405``).  The period matrix
 month per worksheet, so it cannot compare two year columns without summing
 unrelated indicators.
 
-This module adds the missing, deterministic view.  Every observation is one
-cell; an indicator comparison pairs the same row label and the same measure
-label across periods, and never adds one indicator to another.  Summary,
-percentage, difference and note rows are excluded by the shared row classifier.
-A missing value stays ``None``; a zero baseline yields ``percent=None``.
+The observations themselves come from
+:mod:`local_office_ai.excel.indicator_observations`, the canonical model for
+row-oriented indicators.  That model also extracts a single measure column
+(``نوع شاخص | تعداد``); this module only pairs the same observation across
+periods.  An indicator comparison never adds one indicator to another.
+Summary, percentage, difference and note rows are excluded by the shared row
+classifier.  A missing value stays ``None``; a zero baseline yields
+``percent=None``.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Any, Iterable
 
-from local_office_ai.core.models import DataRole, ValueKind
-from local_office_ai.excel.normalization import (
-    normalize_digits,
-    normalize_text,
-    parse_value,
+from local_office_ai.excel.indicator_observations import (
+    AMBIGUITY_NONE,
+    IndicatorObservation,
+    cells_by_address as _cells_by_address,
+    decimal_value as _decimal,
+    period_label,
+    period_sort_key as _period_sort_key,
+    row_roles as _row_roles,
 )
-from local_office_ai.excel.period_alignment import NormalizedPeriod, parse_period
-from local_office_ai.excel.row_classification import (
-    ROW_CATEGORY,
-    ROW_DATA,
-    ROW_DATA_MISSING,
-    ROW_TOTAL,
-    SUMMARY_ROLES,
-)
+from local_office_ai.excel.normalization import normalize_digits, normalize_text
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
@@ -53,17 +51,6 @@ STATUS_FA = {
     STATUS_ZERO_BASELINE: "مبنا صفر است؛ درصد تعریف نمی‌شود",
 }
 
-_ALLOWED_ROLES = {ROW_DATA, ROW_DATA_MISSING, ROW_CATEGORY}
-_STRUCTURAL_ROLES = {
-    "identifier",
-    "temporal_key",
-    "group",
-    "text",
-}
-_PERCENT_WORDS = ("درصد", "percent", "ratio", "سهم", "نرخ")
-_DIFFERENCE_WORDS = ("اختلاف", "تفاضل", "difference", "تغییر", "change")
-_PERIOD_TOKEN = re.compile(r"(?<!\d)(?:1[34]\d{2}|19\d{2}|20\d{2})(?!\d)")
-
 
 def _text(value: Any) -> str:
     if value is None:
@@ -71,93 +58,6 @@ def _text(value: Any) -> str:
     if isinstance(value, Decimal):
         return format(value, "f")
     return str(value)
-
-
-def _decimal(value: Any) -> Decimal | None:
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, Decimal):
-        return value
-    if isinstance(value, (int, float)):
-        return Decimal(str(value))
-    parsed = parse_value(value)
-    if parsed.kind is ValueKind.NUMBER and parsed.value is not None:
-        number = parsed.value
-        if isinstance(number, Decimal):
-            return number
-        try:
-            return Decimal(str(number))
-        except (InvalidOperation, ValueError):
-            return None
-    return None
-
-
-def period_label(period: NormalizedPeriod | None) -> str:
-    if period is None:
-        return ""
-    if period.granularity == "year" and period.year:
-        return str(period.year)
-    if period.granularity == "month" and period.year and period.month:
-        return f"{period.year}/{period.month:02d}"
-    if period.granularity == "day" and period.start:
-        return period.start.isoformat()
-    return (period.label or "").strip()
-
-
-def _period_sort_key(label: str) -> tuple[int, str]:
-    match = re.match(r"^(\d{4})(?:/(\d{1,2}))?(?:/(\d{1,2}))?$", label)
-    if not match:
-        return (9999, label)
-    return (int(match.group(1)), label)
-
-
-def _base_label(header: str, period: NormalizedPeriod | None) -> str:
-    text = normalize_text(normalize_digits(header or "")).strip()
-    if period is not None and period.year:
-        text = _PERIOD_TOKEN.sub(" ", text)
-    text = re.sub(r"\s+", " ", text).strip(" -_/،:؛")
-    return text
-
-
-def _is_percent_or_difference(header: str, role: str) -> bool:
-    text = normalize_text(normalize_digits(header or "")).lower()
-    if any(word in text for word in _PERCENT_WORDS):
-        return True
-    if role == DataRole.CALCULATED.value and any(
-        word in text for word in _DIFFERENCE_WORDS
-    ):
-        return True
-    return False
-
-
-@dataclass
-class IndicatorObservation:
-    indicator: str
-    measure: str
-    period: str
-    value: Decimal | None
-    sheet: str
-    block: str
-    address: str
-    source: str = ""
-    unit: str = ""
-    row_label: str = ""
-    role: str = "data"
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "indicator": self.indicator,
-            "measure": self.measure,
-            "row_label": self.row_label,
-            "period": self.period,
-            "value": _text(self.value),
-            "sheet": self.sheet,
-            "block": self.block,
-            "address": self.address,
-            "source": self.source,
-            "unit": self.unit,
-            "role": self.role,
-        }
 
 
 @dataclass
@@ -173,6 +73,7 @@ class IndicatorComparison:
     sheet: str = ""
     block: str = ""
     unit: str = ""
+    scope: str = ""
     difference: Decimal | None = None
     percent: Decimal | None = None
     status: str = STATUS_COMPARED
@@ -212,6 +113,7 @@ class IndicatorComparison:
             "sheet": self.sheet,
             "block": self.block,
             "unit": self.unit,
+            "scope": self.scope,
             "previous_address": self.previous_address,
             "current_address": self.current_address,
             "note": self.note,
@@ -230,18 +132,35 @@ class IndicatorPeriodReport:
     blocked_blocks: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
+    @property
+    def confirmed_observations(self) -> list[IndicatorObservation]:
+        return [item for item in self.observations if item.is_definite]
+
+    @property
+    def ambiguous_observations(self) -> list[IndicatorObservation]:
+        return [item for item in self.observations if not item.is_definite]
+
+    @property
+    def metric_names(self) -> list[str]:
+        names: list[str] = []
+        for item in self.confirmed_observations:
+            if item.indicator and item.indicator not in names:
+                names.append(item.indicator)
+        return names
+
     def cross_source_comparison(self, label: str) -> IndicatorComparison | None:
         """Compare the earliest and latest period across two different files.
 
         This is a verification-only probe.  It refuses ties, a single file, a
-        zero-period gap and same-period duplicates, so it never pairs one file's
-        previous period with another file's current period for the report itself.
+        zero-period gap, same-period duplicates and mixed scopes, so it never
+        pairs one file's previous period with another file's current period for
+        the report itself.
         """
 
         key = normalize_text(normalize_digits(label))
         observations = [
             item
-            for item in self.observations
+            for item in self.confirmed_observations
             if key
             and key
             in {
@@ -250,6 +169,8 @@ class IndicatorPeriodReport:
             }
             and item.value is not None
         ]
+        if len({item.scope for item in observations}) > 1:
+            return None
         by_period: dict[str, list[IndicatorObservation]] = {}
         for item in observations:
             by_period.setdefault(item.period, []).append(item)
@@ -276,6 +197,7 @@ class IndicatorPeriodReport:
             sheet=first.sheet,
             block=first.block,
             unit=first.unit or last.unit,
+            scope=first.scope or last.scope,
             source=f"{first.source} → {last.source}",
             role="total" if "total" in {first.role, last.role} else "data",
             row_label=first.row_label or last.row_label,
@@ -332,7 +254,7 @@ class IndicatorPeriodReport:
 
     def values_for(self, label: str, period: str) -> IndicatorObservation | None:
         key = normalize_text(normalize_digits(label))
-        for item in self.observations:
+        for item in self.confirmed_observations:
             if (
                 normalize_text(normalize_digits(item.indicator)) == key
                 and item.period == period
@@ -344,37 +266,13 @@ class IndicatorPeriodReport:
         return {
             "source": self.source,
             "periods": list(self.periods),
+            "metric_names": self.metric_names,
             "observations": [item.to_dict() for item in self.observations],
             "comparisons": [item.to_dict() for item in self.comparisons],
             "excluded_rows": list(self.excluded_rows),
             "blocked_blocks": list(self.blocked_blocks),
             "warnings": list(self.warnings),
         }
-
-
-def _cells_by_address(block: Any) -> dict[tuple[int, int], Any]:
-    return {(cell.row, cell.column): cell for cell in getattr(block, "cells", [])}
-
-
-def _row_roles(block: Any) -> dict[int, str]:
-    roles: dict[int, str] = {}
-    for item in getattr(block, "row_roles", []) or []:
-        if isinstance(item, dict) and item.get("row") is not None:
-            roles[int(item["row"])] = str(item.get("role") or "")
-    return roles
-
-
-def _row_labels(block: Any, label_columns: list[Any]) -> dict[int, str]:
-    labels: dict[int, str] = {}
-    cells = _cells_by_address(block)
-    for column in label_columns:
-        for (row, column_index), cell in cells.items():
-            if column_index != column.index or cell.value in (None, ""):
-                continue
-            text = normalize_text(normalize_digits(str(cell.value))).strip()
-            if text:
-                labels.setdefault(row, text)
-    return labels
 
 
 def build_indicator_periods(
@@ -386,219 +284,36 @@ def build_indicator_periods(
 ) -> IndicatorPeriodReport:
     """Compare row-oriented indicators across the periods of their columns."""
 
-    report = IndicatorPeriodReport(source=source)
-    if component_set is None:
-        component_set = getattr(analysis, "component_set", None)
-    extraction = getattr(analysis, "extraction", None)
-    if extraction is None:
-        report.warnings.append("مدل استخراج در دسترس نیست؛ مقایسه شاخص ممکن نشد.")
-        return report
-
-    for sheet in getattr(extraction, "sheets", []) or []:
-        for block in getattr(sheet, "blocks", []) or []:
-            _collect_block(block, report, component_set=component_set)
-
-    report.periods = sorted(
-        {item.period for item in report.observations}, key=_period_sort_key
+    from local_office_ai.excel.indicator_observations import (
+        build_indicator_observations,
     )
+
+    observations = build_indicator_observations(
+        analysis, source=source, component_set=component_set
+    )
+    report = IndicatorPeriodReport(source=observations.source)
+    report.observations = list(observations.observations)
+    report.periods = list(observations.periods)
+    report.excluded_rows = list(observations.excluded_rows)
+    report.blocked_blocks = list(observations.blocked_blocks)
+    report.warnings = list(observations.warnings)
     report.comparisons = _comparisons(report.observations)
-    if not report.observations and not report.blocked_blocks:
-        report.warnings.append(
-            "هیچ بلوکی با شاخص‌های ردیفی و ستون‌های دوره‌ای برای مقایسه پیدا نشد."
-        )
     return report
 
 
-def _collect_block(
-    block: Any, report: IndicatorPeriodReport, *, component_set: Any = None
-) -> None:
-    columns = list(getattr(block, "columns", []) or [])
-    period_columns: list[tuple[Any, NormalizedPeriod]] = []
-    for column in columns:
-        if column.semantic_role in _STRUCTURAL_ROLES:
-            continue
-        header = str(getattr(column, "header", "") or "")
-        if _is_percent_or_difference(header, str(column.semantic_role)):
-            continue
-        period = parse_period(column.period or header)
-        if period is None or period.year is None:
-            continue
-        period_columns.append((column, period))
-
-    if len(period_columns) < 2:
-        return
-
-    period_names = {period_label(period) for _, period in period_columns}
-    if len(period_names) < 2:
-        return
-    bases = {
-        _base_label(str(column.header or ""), period)
-        for column, period in period_columns
-    }
-    label_columns = [
-        column
-        for column in columns
-        if column.semantic_role in {DataRole.GROUP.value, DataRole.CATEGORICAL.value}
-    ]
-    if not label_columns:
-        report.blocked_blocks.append(
-            {
-                "sheet": getattr(block, "sheet", ""),
-                "block": getattr(block, "block_id", ""),
-                "reason": "ستون برچسب ردیف شناسایی نشد؛ مقدار هر ردیف به شاخص نسبت داده نشد.",
-            }
-        )
-        return
-
-    if len(bases) == 1 and "" not in bases:
-        # A repeated measure is a monthly series only when its row labels really are
-        # months.  A region/indicator table may also repeat «تعداد» over years.
-        preview = _row_labels(block, label_columns)
-        month_like = 0
-        for value in preview.values():
-            parsed = parse_period(value)
-            if parsed is not None and parsed.month is not None:
-                month_like += 1
-        if preview and month_like >= max(1, int(len(preview) * 0.6)):
-            return
-
-    boundaries = getattr(block, "boundaries", {}) or {}
-    first_row = int(boundaries.get("first_data_row") or 0)
-    last_row = int(
-        boundaries.get("block_end_row") or boundaries.get("last_data_row") or 0
-    )
-    if not first_row or not last_row:
-        report.blocked_blocks.append(
-            {
-                "sheet": getattr(block, "sheet", ""),
-                "block": getattr(block, "block_id", ""),
-                "reason": "محدوده ردیف‌های داده مشخص نیست.",
-            }
-        )
-        return
-
-    labels = _row_labels(block, label_columns)
-    roles = _row_roles(block)
-    cells = _cells_by_address(block)
-    measures = {column.index: _base_label(str(column.header or ""), period) for column, period in period_columns}
-    period_by_column = {column.index: period_label(period) for column, period in period_columns}
-
-    block_address = str(
-        boundaries.get("address") or getattr(block, "block_id", "") or ""
-    )
-    excluded_by_policy: dict[int, str] = {}
-    unresolved_measures: list[str] = []
-    if component_set is not None:
-        for column, _period in period_columns:
-            try:
-                decision = component_set.decision(
-                    getattr(block, "sheet", ""),
-                    block_address,
-                    header=str(getattr(column, "header", "") or ""),
-                    column_index=int(getattr(column, "index", 0) or 0),
-                )
-            except AttributeError:
-                decision = None
-            if decision is None:
-                continue
-            if not getattr(decision, "authoritative", True):
-                unresolved_measures.append(str(getattr(column, "header", "") or ""))
-            for item in getattr(decision, "excluded_rows", []) or []:
-                excluded_by_policy.setdefault(
-                    int(item.row),
-                    "ردیف والد تأییدشده است و در مقایسه شاخص دوباره شمرده نمی‌شود.",
-                )
-            for item in getattr(decision, "ambiguous_rows", []) or []:
-                excluded_by_policy.setdefault(
-                    int(item.row),
-                    "رابطه والد/فرزند این ردیف حل‌نشده است؛ مقایسه آن به‌عنوان مقدار معتبر منتشر نشد.",
-                )
-        if unresolved_measures:
-            report.warnings.append(
-                "مقایسه برخی شاخص‌ها منتشر نشد؛ مجموعه اجزای معتبر برای ستون‌های "
-                + "، ".join(dict.fromkeys(unresolved_measures))
-                + " حل‌نشده است."
-            )
-    observations = 0
-    for row in range(first_row, last_row + 1):
-        if row in excluded_by_policy:
-            report.excluded_rows.append(
-                {
-                    "sheet": getattr(block, "sheet", ""),
-                    "block": getattr(block, "block_id", ""),
-                    "row": row,
-                    "role": roles.get(row, ROW_DATA),
-                    "label": labels.get(row, ""),
-                    "reason": excluded_by_policy[row],
-                }
-            )
-            continue
-        role = roles.get(row, ROW_DATA)
-        is_total = role in SUMMARY_ROLES
-        if role not in _ALLOWED_ROLES and not is_total:
-            report.excluded_rows.append(
-                {
-                    "sheet": getattr(block, "sheet", ""),
-                    "block": getattr(block, "block_id", ""),
-                    "row": row,
-                    "role": role,
-                    "label": labels.get(row, ""),
-                    "reason": "ردیف درصد/توضیح در مقایسه شاخص وارد نمی‌شود.",
-                }
-            )
-            continue
-        if is_total and role != ROW_TOTAL:
-            report.excluded_rows.append(
-                {
-                    "sheet": getattr(block, "sheet", ""),
-                    "block": getattr(block, "block_id", ""),
-                    "row": row,
-                    "role": role,
-                    "label": labels.get(row, ""),
-                    "reason": "ردیف جمع میانی جدا از اجزا نگه داشته می‌شود و به‌عنوان جمع ثبت‌شده مقایسه می‌شود.",
-                }
-            )
-        label = labels.get(row, "")
-        if not label:
-            continue
-        row_values = []
-        for column_index, period in period_by_column.items():
-            cell = cells.get((row, column_index))
-            row_values.append(
-                (column_index, period, cell, _decimal(cell.value) if cell is not None else None)
-            )
-        if not any(value is not None for _, _, _, value in row_values):
-            continue
-        for column_index, period, cell, value in row_values:
-            measure = measures.get(column_index, "")
-            indicator = label if not measure or measure == label else f"{label} - {measure}"
-            report.observations.append(
-                IndicatorObservation(
-                    indicator=indicator,
-                    measure=measure,
-                    row_label=label,
-                    period=period,
-                    value=value,
-                    sheet=getattr(block, "sheet", ""),
-                    block=getattr(block, "block_id", ""),
-                    address=str(getattr(cell, "address", "")) if cell is not None else "",
-                    source=report.source,
-                    role="total" if is_total else "data",
-                )
-            )
-            observations += 1
-
-
-
 def _comparisons(observations: list[IndicatorObservation]) -> list[IndicatorComparison]:
-    grouped: dict[tuple[str, str, str], list[IndicatorObservation]] = {}
+    grouped: dict[tuple[str, str, str, str], list[IndicatorObservation]] = {}
     for item in observations:
-        # A comparison must stay inside one source: pooling two files would pair
-        # one file's previous period with another file's current period.
-        grouped.setdefault((item.source, item.indicator, item.unit), []).append(item)
+        if not item.is_definite or not item.comparison_eligible:
+            continue
+        # A comparison must stay inside one source and one scope: pooling two
+        # files or two zones would pair unrelated values.
+        grouped.setdefault(
+            (item.source, item.indicator, item.unit, item.scope), []
+        ).append(item)
 
     comparisons: list[IndicatorComparison] = []
-    for (_source, indicator, unit), items in grouped.items():
+    for (_source, indicator, unit, scope), items in grouped.items():
         periods = sorted({item.period for item in items}, key=_period_sort_key)
         if len(periods) < 2:
             continue
@@ -617,6 +332,7 @@ def _comparisons(observations: list[IndicatorObservation]) -> list[IndicatorComp
             sheet=previous.sheet if previous else (current.sheet if current else ""),
             block=previous.block if previous else (current.block if current else ""),
             unit=unit,
+            scope=scope,
             source=(previous.source if previous else (current.source if current else "")),
             role=(
                 "total"
@@ -669,7 +385,19 @@ def combine_indicator_periods(
             warning for warning in report.warnings if warning not in combined.warnings
         )
     combined.periods = sorted(
-        {item.period for item in combined.observations}, key=_period_sort_key
+        {item.period for item in combined.confirmed_observations if item.period},
+        key=_period_sort_key,
     )
     combined.comparisons = _comparisons(combined.observations)
     return combined
+
+
+__all__ = [
+    "AMBIGUITY_NONE",
+    "IndicatorComparison",
+    "IndicatorObservation",
+    "IndicatorPeriodReport",
+    "build_indicator_periods",
+    "combine_indicator_periods",
+    "period_label",
+]
