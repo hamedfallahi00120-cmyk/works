@@ -2,7 +2,9 @@ name: Python PR Validation
 
 # Run the test suite for a new or changed PR only.
 # Deliberately no push-to-main trigger: merging an already validated PR must not
-# spend another Windows runner or repeat the same test suite.
+# spend another Windows runner or repeat the same test suite. A maintainer can
+# start the same job for any ref (including a merged commit) with
+# "Run workflow", which produces test evidence for that exact commit.
 on:
   pull_request:
     branches: [main]
@@ -22,6 +24,7 @@ on:
       - "Deploy_Update.bat"
       - "Build_Release.bat"
       - "Run_Tests.bat"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +32,7 @@ permissions:
 # A newer commit on the same PR supersedes an in-progress run.
 # The merge/close event is intentionally not subscribed to.
 concurrency:
-  group: python-pr-${{ github.event.pull_request.number }}
+  group: python-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -62,5 +65,49 @@ jobs:
       - name: Install dependencies once
         run: python -m pip install -r requirements.txt -r requirements-documents.txt -r requirements-dev.txt
 
+      # The JUnit XML and the terminal summary are the only sources of the
+      # recorded counts. pipefail keeps pytest's exit code authoritative.
       - name: Run test suite once
-        run: python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+        id: tests
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest tests -o addopts="" -q -ra -m "not requires_sample" \
+            --junitxml=test-results/junit.xml | tee pytest-output.txt
+
+      # Evidence is recorded even when the suite fails; the record then carries
+      # conclusion=failure and the release builder refuses to attach it.
+      - name: Record test evidence
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          case "${{ steps.tests.outcome }}" in
+            success) conclusion=success ;;
+            *) conclusion=failure ;;
+          esac
+          python scripts/test_evidence.py \
+            --source ci \
+            --commit "${{ github.sha }}" \
+            --branch "${{ github.head_ref || github.ref_name }}" \
+            --conclusion "$conclusion" \
+            --junit test-results/junit.xml \
+            --stdout-file pytest-output.txt \
+            --output test-evidence/test-evidence.json
+
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-evidence
+          path: test-evidence/test-evidence.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Summarise test evidence
+        if: always()
+        shell: bash
+        run: |
+          if [ -f test-evidence/test-evidence.json ]; then
+            cat test-evidence/test-evidence.json >> "$GITHUB_STEP_SUMMARY"
+          fi

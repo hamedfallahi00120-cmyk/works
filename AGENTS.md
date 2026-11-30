@@ -938,7 +938,34 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
    file; `scripts/build_release.py` (via `Build_Release.bat`) must keep the package
    deterministic, exclude user data/venv/tools/reference/old archives, record SHA-256 and
    verify the archive by extracting it. `tests/test_deploy_manifest.py`,
-   `tests/test_packaging.py` and `tests/test_release_package.py` enforce this.
+   `tests/test_packaging.py`, `tests/test_release_package.py` and
+   `tests/test_release_integrity.py` enforce this.
+
+### Release integrity (P0-05 / D-06)
+
+- A release is built from an explicit full 40-character commit that equals `HEAD`; the
+  file list comes from `git ls-tree` of that commit, so an untracked or private file can
+  never be packaged. A dirty tree is refused unless `--allow-dirty` is recorded.
+- `RELEASE_FILES.sha256` hashes every content file including the generated
+  `RELEASE_NOTES.md`. Only `RELEASE_FILES.sha256` (own digest) and
+  `RELEASE_MANIFEST.json` (holds the listing digest) are excluded; the manifest repeats
+  the exclusion and its reason in `metadata_excluded_from_hash_list`.
+- `file_counts` defines `content_files` / `metadata_files` / `total_members`;
+  `included_files_count` equals `total_members`. Never reintroduce an unexplained
+  `len(files) + N`.
+- `scripts/test_evidence.py` writes the evidence document; CI uploads it as the
+  `test-evidence` artifact. `--test-evidence-from-ci` fetches it for the exact SHA and
+  `build()` rejects a record whose commit differs. Without CI evidence the CLI refuses
+  unless `--allow-unverified-evidence` is given, and the manifest then records
+  `test_evidence_ci_verified: false`.
+- `scripts/build_release.py --verify <archive> [--expect-commit <sha>]
+  [--require-ci-evidence]` is the reusable verifier: archive integrity, required and
+  forbidden members, complete hash listing with zero mismatches, manifest structure and
+  digest, source-commit identity, test-evidence identity, honest `NOT VERIFIED` status
+  and the `.sha256` sidecar. Exit code 0/1.
+- `RELEASE_MANIFEST.json` and `RELEASE_FILES.sha256` are generated artifacts and are
+  git-ignored; a committed copy can never match its own commit. See
+  `docs/RELEASE_INTEGRITY.md`.
 
 Any reported test count must come from the actual command run in the current environment.
 The 38 tests marked `requires_sample` depend on a non-public workbook and are excluded
