@@ -18,6 +18,11 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from local_office_ai.core.exceptions import ReportFormatError, ReportTemplateError
+from local_office_ai.excel.comparison_answers import (
+    format_number,
+    format_percent,
+    format_signed,
+)
 from local_office_ai.excel.normalization import (
     canonical_number,
     extract_numeric_claims,
@@ -370,6 +375,65 @@ def _period_table(integration: Any) -> ReportTable | None:
         rows[:200],
         caption="جدول جمع شاخص‌ها به تفکیک دوره",
         source_note="جمع‌ها فقط از ماه‌های کامل ساخته شده‌اند؛ ماه ناقص حذف و نام آن ثبت شده است.",
+        excel_sheet="تحلیل دوره",
+    )
+
+
+def _comparison_table(request_answers: Iterable[Any]) -> ReportTable | None:
+    """One row per verified comparison, with both source addresses."""
+
+    comparisons = [
+        getattr(answer, "comparison", None) for answer in request_answers or []
+    ]
+    comparisons = [
+        item
+        for item in comparisons
+        if item is not None and getattr(item, "available", False)
+    ]
+    if not comparisons:
+        return None
+    rows: list[list[str]] = []
+    for item in comparisons:
+        rows.append(
+            [
+                str(item.metric),
+                str(item.base_period),
+                format_number(item.base_value),
+                str(item.compare_period),
+                format_number(item.compare_value),
+                format_signed(item.difference),
+                format_percent(item.percent),
+                str(item.direction),
+                item.base_source or "—",
+                item.compare_source or "—",
+            ]
+        )
+    return ReportTable(
+        "مقایسه دوره‌ای شاخص‌ها",
+        [
+            "شاخص",
+            "دوره پایه",
+            "مقدار پایه",
+            "دوره مقایسه",
+            "مقدار مقایسه",
+            "اختلاف",
+            "درصد تغییر",
+            "جهت",
+            "منبع پایه",
+            "منبع مقایسه",
+        ],
+        rows,
+        caption="جدول مقایسه شاخص‌ها در دو دوره با نشانی هر دو مقدار",
+        source_note=(
+            "هر مقدار یک سلول مشخص در فایل منبع است؛ اختلاف و درصد تغییر با Decimal "
+            "محاسبه شده و هیچ شاخصی به شاخص دیگر اضافه نشده است."
+        ),
+        statistical_note=(
+            "درصد تغییر فقط وقتی محاسبه می‌شود که مقدار دوره پایه موجود و غیرصفر باشد؛ "
+            "در غیر این صورت «در دسترس نیست» ثبت می‌شود."
+        ),
+        table_id="TBL-COMPARISON",
+        evidence_id="E-COMPARISON",
         excel_sheet="تحلیل دوره",
     )
 
@@ -1250,6 +1314,9 @@ class ReportContent:
                     source_note="پاسخ‌ها از تحلیل داده و ماتریس دوره‌ها ساخته شده‌اند؛ مدل فقط متن را بیان می‌کند.",
                 )
             )
+        comparison_table = _comparison_table(request_answers)
+        if comparison_table is not None:
+            tables.append(comparison_table)
         for optional_table in (
             _period_table(integration),
             _trend_table(getattr(analysis, "generic", None)),
