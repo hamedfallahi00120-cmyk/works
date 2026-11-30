@@ -1840,6 +1840,10 @@ class StatisticalReconciler:
             return []
         results: list[ReconciliationResult] = []
         for series in integration.series[:12]:
+            if series.cells and all(getattr(cell, "origin", "column") == "row" for cell in series.cells):
+                # A month-per-row table has no independent period total to
+                # reconcile against; its cells are the observations themselves.
+                continue
             for period in series.periods():
                 period_cells = [
                     cell for cell in series.cells if cell.period == period

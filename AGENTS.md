@@ -894,6 +894,48 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   See `docs/PHASE_07_HARDWARE_UX_RELEASE.md`, `docs/USER_GUIDE_FA.md` and
   `docs/INSTALL_GUIDE_FA.md`.
 
+### P1-02 month-per-row period integration
+
+- `excel/month_rows.py` — `MonthRow`, `MonthRowSeries`, `PeriodKey` and
+  `detect_month_rows`. It records month labels stored as table rows
+  (`ماه | تعداد`) with the original label, the label and value cell addresses,
+  the `Decimal` value and one canonical `PeriodKey` (year + Jalali month). Only an exact month
+  name (optionally followed by `ماه` and a four-digit year) qualifies, so
+  `پرونده‌های فروردین`, `جمع فروردین`, `ردیف 12` and `کلانتری ۱۲` stay ordinary
+  labels. The year comes from a label year, an explicit `سال`/`year` column, the
+  table title, the worksheet name or the file name; a missing or conflicting
+  year is `status="ambiguous"` with an explicit warning and never a guess. A
+  duplicate month label is named with both cell addresses and neither value is
+  chosen or summed; a month without a numeric value and a month that is absent
+  are both reported, never zero-filled. Numeric identifier and temporal-key
+  columns are never read as measures.
+- `structure_intelligence.py` — `SheetIntelligence.month_rows` (serialized) plus
+  the series warnings on `SheetIntelligence.warnings`.
+- `period_integration.py` — resolved month rows become ordinary monthly
+  `PeriodTotal` cells (`origin="row"`, `granularity="month"`, month, year and
+  cell address), so ranking, comparison, `period_months`, totals and the request
+  answers work unchanged; the measure, label and year columns are excluded from
+  the annual column totals so the same cells are never counted twice. An
+  ambiguous series consumes nothing, so a workbook without a reliable year keeps
+  its ordinary year bucket. `PeriodIntegration.month_row_sources` records
+  «برگه «X» — سال Y، N ماه» and the `month_rows` check is written into the
+  «کنترل صحت جمع ماهانه» section of the delivered comparison sheet.
+- `statistical_reconciliation.py` — a series made only of row-origin cells is not
+  reconciled against a period total, because the month row *is* the observation
+  and a sum of those cells would only verify itself.
+- `indicator_observations.py` — a block whose month labels were resolved as a
+  month-row series is **not** published again as row indicators; its rows are
+  listed in `excluded_rows` («برچسب ماه است و … در ماتریس دوره‌ها ثبت شده») and
+  the `unconfirmed_layout` warning is not raised. The monthly matrix stays the
+  single owner of those cells.
+- Month-per-sheet workbooks are unchanged; `tests/test_p1_02_row_oriented_periods.py`
+  (24 tests) covers the acceptance example (highest month `اردیبهشت` = 150,
+  granularity `month`), every year evidence source, missing/conflicting years,
+  duplicate labels, missing months, blank values, arbitrary labels, numeric
+  identifier columns, row-level year conflicts, a month list with no `ماه`
+  header, label/value addresses, no double modelling as row indicators,
+  serialization, delivery and the month-per-sheet regression.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
