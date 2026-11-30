@@ -168,6 +168,7 @@ def test_single_measure_accident_metrics_keep_counts_and_casualties_apart(
     # A bare severity label is recorded, but it is not a definite metric.
     assert fatalities.ambiguity != AMBIGUITY_NONE
     assert fatalities.is_definite is False
+    assert "نیازمند تأیید" in fatalities.kind_label
     assert any(
         finding.code == "ambiguous_severity_label" and "فوتی" in finding.message
         for finding in semantics.findings
@@ -509,3 +510,12 @@ def test_english_score_header_is_a_generic_measure(settings, tmp_path: Path) -> 
     assert fatalities.value == Decimal("25")
     assert fatalities.address == "B6"
     assert fatalities.unit == "امتیاز"
+
+    semantics = build_accident_semantics(analysis, source="english.xlsx")
+    fatal_metric = next(item for item in semantics.metrics if item.label == "Fatalities")
+    assert fatal_metric.kind == KIND_FATALITY
+    assert fatal_metric.ambiguity == AMBIGUITY_NONE
+    injured_metric = next(
+        item for item in semantics.metrics if item.label == "Injured persons"
+    )
+    assert injured_metric.kind == KIND_INJURY

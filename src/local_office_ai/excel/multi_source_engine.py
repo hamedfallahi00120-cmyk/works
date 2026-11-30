@@ -819,12 +819,10 @@ class MultiSourceEngine:
                 for item in observations
                 if str(getattr(item, "source", "") or "") == source.name
             }
-        # Fall back to each source profile's metric list; it is the same evidence.
+        # Keep the profile's monthly metrics as well as the row indicators.
         for source in report.sources:
-            if source.name in per_source and per_source[source.name]:
-                continue
             if source.name in per_source:
-                per_source[source.name] = set(source.metrics)
+                per_source[source.name] |= set(source.metrics)
         names = [name for name, values in per_source.items() if values]
         for name in names:
             others = [other for other in names if other != name]

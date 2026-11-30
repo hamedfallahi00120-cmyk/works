@@ -54,8 +54,8 @@ AMBIGUITY_NONE = "none"
 AMBIGUITY_AMBIGUOUS_SEVERITY = "ambiguous_severity"
 
 _ACCIDENT_WORDS = ("تصادف", "تصادفات", "حادثه", "accident", "collision")
-_FATAL_WORDS = ("فوتی", "فوت", "کشته", "جانباخت", "fatal", "death")
-_INJURY_WORDS = ("جرحی", "مجروح", "زخمی", "مصدوم", "injury", "injured")
+_FATAL_WORDS = ("فوتی", "فوت", "کشته", "جانباخت", "fatal", "death", "killed")
+_INJURY_WORDS = ("جرحی", "مجروح", "زخمی", "مصدوم", "injury", "injured", "injuries", "wounded")
 _DAMAGE_WORDS = ("خسارتی", "خسارت", "damage")
 _PERSON_WORDS = (
     "افراد",
@@ -76,9 +76,7 @@ _PERSON_WORDS = (
     "people",
     "fatalities",
     "deaths",
-    "killed",
     "injuries",
-    "injured",
     "casualties",
 )
 _VEHICLE_WORDS = ("وسیله", "خودرو", "موتور", "vehicle")
@@ -261,6 +259,8 @@ class AccidentMetric:
 
     @property
     def kind_label(self) -> str:
+        if self.ambiguity == AMBIGUITY_AMBIGUOUS_SEVERITY:
+            return "شدت نامشخص (نیازمند تأیید)"
         return KIND_FA.get(self.kind, self.kind)
 
     @property
