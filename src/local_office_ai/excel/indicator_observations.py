@@ -177,6 +177,16 @@ _PLACE_HEADER_WORDS = (
     "zone",
     "area",
 )
+_ORGANIZATIONAL_SCOPE_WORDS = (
+    "شعبه",
+    "واحد",
+    "اداره",
+    "سازمان",
+    "branch",
+    "unit",
+    "department",
+    "office",
+)
 _GENERIC_MEASURE_MODIFIERS = {
     "کل",
     "جمع",
@@ -319,10 +329,12 @@ def is_generic_measure_header(header: str) -> bool:
     for token in tokens:
         if token in _GENERIC_MEASURE_MODIFIERS:
             continue
-        if detect_unit(token).unit:
-            continue
+        # "امتیاز" and "score" are both measure words and unit aliases; the
+        # measure meaning wins when the header names no other noun.
         if token in _MEASURE_WORD_SET:
             content.append(token)
+            continue
+        if detect_unit(token).unit:
             continue
         return False
     return bool(content)
@@ -448,6 +460,24 @@ def _layout_score(
             score += 0.15
             reasons.append("برچسب‌های ردیف یکتا هستند")
     return max(0.0, min(1.0, score)), reasons
+
+
+def is_scope_column(column: Any) -> bool:
+    """A geographic/organizational dimension, not a description or a person."""
+
+    header = str(getattr(column, "header", "") or "")
+    if has_word(header, _DESCRIPTIVE_HEADER_WORDS):
+        return False
+    if has_word(header, _PLACE_HEADER_WORDS) or has_word(
+        header, _ORGANIZATIONAL_SCOPE_WORDS
+    ):
+        return True
+    if has_word(header, _ENTITY_HEADER_WORDS) or has_identifier_word(header):
+        return False
+    return str(getattr(column, "semantic_role", "") or "") in {
+        DataRole.GROUP.value,
+        DataRole.CATEGORICAL.value,
+    }
 
 
 def _scope_text(
@@ -767,9 +797,7 @@ def _collect_block(
     scope_columns = [
         column
         for column in label_candidates
-        if column is not label_column
-        and str(getattr(column, "semantic_role", "") or "")
-        in {DataRole.GROUP.value, DataRole.CATEGORICAL.value, DataRole.TEXT.value}
+        if column is not label_column and is_scope_column(column)
     ]
 
     labels = _preview_labels(block, label_column, first_row, last_row)

@@ -460,3 +460,52 @@ def test_unit_and_scope_are_recorded_from_the_source(settings, tmp_path: Path) -
     assert first.value == Decimal("1000")
     assert first.address == "C4"
     assert first.period == "1404"
+
+
+def test_descriptive_column_is_not_treated_as_scope(settings, tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "description.xlsx",
+        {
+            "تخلفات": [
+                ["آمار تخلفات سال 1404"],
+                [],
+                ["شاخص", "شرح", "تعداد"],
+                ["سرعت غیرمجاز", "توضیح الف", 800],
+                ["سبقت غیرمجاز", "توضیح ب", 300],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    report = analysis.indicator_periods
+
+    speed = _observation(report, "سرعت غیرمجاز")
+    assert speed.value == Decimal("800")
+    assert speed.scope == ""
+    assert speed.address == "C4"
+
+
+def test_english_score_header_is_a_generic_measure(settings, tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "english.xlsx",
+        {
+            "Accidents": [
+                ["Accident statistics 1404"],
+                [],
+                ["Indicator", "Score"],
+                ["Total accidents", 500],
+                ["Fatal accidents", 20],
+                ["Fatalities", 25],
+                ["Injury accidents", 80],
+                ["Injured persons", 95],
+                ["Property damage", 40],
+            ]
+        },
+    )
+    analysis = _analyze(settings, path)
+    report = analysis.indicator_periods
+
+    assert len(report.observations) == 6
+    fatalities = _observation(report, "Fatalities")
+    assert fatalities.value == Decimal("25")
+    assert fatalities.address == "B6"
+    assert fatalities.unit == "امتیاز"
