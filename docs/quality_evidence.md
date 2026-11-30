@@ -1401,7 +1401,7 @@ python -m pytest tests/test_release_integrity.py tests/test_release_package.py -
 # 40 passed
 
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
-# 634 passed, 5 skipped, 36 deselected
+# 635 passed, 5 skipped, 36 deselected
 
 python scripts/build_release.py --output-dir dist --test-evidence-from-ci
 # members: 240 (hashed 238), CI-verified evidence: True, verification: OK
@@ -1411,9 +1411,10 @@ python scripts/build_release.py --verify dist/<archive>.zip \
 # 16 checks PASS, verification: OK, exit 0
 ```
 
-Windows CI for the code state (`Python PR Validation`, run `46419121868`, Python 3.14.7):
-`647 passed, 2 skipped, 38 deselected`. The final archive records its own CI run id in
-`test_evidence_records`; the builder never copies an older count.
+Windows CI for the code state (`Python PR Validation`, Python 3.14.7):
+`648 passed, 2 skipped, 38 deselected`. The packaged manifest records the run id and URL of
+the run whose commit it was built from (`test_evidence_records`) and the builder never copies
+an older count, so this line stays valid for later documentation-only commits.
 
 Tampering with one packaged file (`src/local_office_ai/quality/gate.py`, +23 bytes) makes
 verification fail with `sha256_values` naming that file and `archive_sidecar` reporting the
