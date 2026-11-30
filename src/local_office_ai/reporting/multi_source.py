@@ -589,14 +589,26 @@ def build_folder_content(
 
     if accidents is not None and getattr(accidents, "tables", 0):
         metric_rows = [
-            [item.label, item.kind_label, f"{item.sheet}!{item.address}"]
+            [
+                item.label,
+                item.kind_label,
+                "" if getattr(item, "value", None) is None else format(item.value, "f"),
+                getattr(item, "period", "") or "—",
+                getattr(item, "scope", "") or "—",
+                (
+                    "بدون ابهام"
+                    if getattr(item, "ambiguity", "none") == "none"
+                    else "نیازمند تأیید (برچسب مبهم)"
+                ),
+                f"{item.sheet}!{item.address}",
+            ]
             for item in list(getattr(accidents, "metrics", []) or [])[:40]
         ]
         tables.append(
             ReportTable(
                 "تفکیک آمار تصادف و تلفات",
-                ["برچسب منبع", "نوع شاخص", "منبع (سلول)"],
-                metric_rows or [["—", "—", "—"]],
+                ["برچسب منبع", "نوع شاخص", "مقدار", "دوره", "محدوده", "وضعیت ابهام", "منبع (سلول)"],
+                metric_rows or [["—", "—", "—", "—", "—", "—", "—"]],
                 caption="جدول تفکیک شاخص‌های تصادف و تلفات",
                 source_note=(
                     "«تعداد تصادف فوتی/جرحی» با «تعداد افراد فوت‌شده/مجروح» یکسان نیست و "

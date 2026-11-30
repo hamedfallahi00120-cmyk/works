@@ -50,11 +50,35 @@ STATUS_PASS = "PASS"
 STATUS_WARNING = "WARNING"
 STATUS_FAIL = "FAIL"
 
+AMBIGUITY_NONE = "none"
+AMBIGUITY_AMBIGUOUS_SEVERITY = "ambiguous_severity"
+
 _ACCIDENT_WORDS = ("تصادف", "تصادفات", "حادثه", "accident", "collision")
-_FATAL_WORDS = ("فوتی", "فوت", "کشته", "جانباخت", "fatal", "death")
-_INJURY_WORDS = ("جرحی", "مجروح", "زخمی", "مصدوم", "injury", "injured")
+_FATAL_WORDS = ("فوتی", "فوت", "کشته", "جانباخت", "fatal", "death", "killed")
+_INJURY_WORDS = ("جرحی", "مجروح", "زخمی", "مصدوم", "injury", "injured", "injuries", "wounded")
 _DAMAGE_WORDS = ("خسارتی", "خسارت", "damage")
-_PERSON_WORDS = ("افراد", "نفر", "نفرات", "اشخاص", "شده", "شدگان", "persons", "people")
+_PERSON_WORDS = (
+    "افراد",
+    "نفر",
+    "نفرات",
+    "اشخاص",
+    "شده",
+    "شدگان",
+    "فوتی‌ها",
+    "فوتی ها",
+    "کشته‌ها",
+    "کشته ها",
+    "مجروحان",
+    "مجروح‌ها",
+    "مجروح ها",
+    "جانباختگان",
+    "persons",
+    "people",
+    "fatalities",
+    "deaths",
+    "injuries",
+    "casualties",
+)
 _VEHICLE_WORDS = ("وسیله", "خودرو", "موتور", "vehicle")
 _OVERLAP_WORDS = ("سایر", "other", "متفرقه")
 _TOTAL_WORDS = ("جمع", "کل", "total", "مجموع")
@@ -152,6 +176,24 @@ def classify_indicator(label: str, measure: str = "") -> str:
     } else KIND_OTHER
 
 
+def _domain_ambiguity(label: str, kind: str, measure: str = "") -> str:
+    """A bare severity label is not a definite accident/casualty metric.
+
+    ``فوتی`` next to a generic count column can mean fatal accidents or dead
+    people, so it stays ambiguous.  ``فوتی`` under a ``فوتی`` measure column is
+    a casualty count because the column header names the quantity.
+    """
+
+    if kind not in {KIND_FATALITY, KIND_INJURY}:
+        return AMBIGUITY_NONE
+    text = _normalize(label)
+    if _has(text, _ACCIDENT_WORDS) or _has(text, _PERSON_WORDS):
+        return AMBIGUITY_NONE
+    if measure and classify_accident_label(measure) == kind:
+        return AMBIGUITY_NONE
+    return AMBIGUITY_AMBIGUOUS_SEVERITY
+
+
 @dataclass
 class AccidentFinding:
     code: str
@@ -206,10 +248,24 @@ class AccidentMetric:
     label: str
     kind: str
     address: str = ""
+    value: Decimal | None = None
+    period: str = ""
+    unit: str = ""
+    scope: str = ""
+    confidence: float = 0.0
+    ambiguity: str = AMBIGUITY_NONE
+    observations: int = 0
+    source: str = ""
 
     @property
     def kind_label(self) -> str:
+        if self.ambiguity == AMBIGUITY_AMBIGUOUS_SEVERITY:
+            return "شدت نامشخص (نیازمند تأیید)"
         return KIND_FA.get(self.kind, self.kind)
+
+    @property
+    def is_definite(self) -> bool:
+        return self.ambiguity == AMBIGUITY_NONE
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -219,6 +275,14 @@ class AccidentMetric:
             "kind": self.kind,
             "kind_label": self.kind_label,
             "address": self.address,
+            "value": "" if self.value is None else format(self.value, "f"),
+            "period": self.period,
+            "unit": self.unit,
+            "scope": self.scope,
+            "confidence": round(self.confidence, 3),
+            "ambiguity": self.ambiguity,
+            "observations": self.observations,
+            "source": self.source,
         }
 
 
@@ -244,6 +308,12 @@ class AccidentSemanticReport:
         return {item.kind for item in self.metrics}
 
     @property
+    def confirmed_kinds(self) -> set[str]:
+        """Kinds whose label was not flagged as ambiguous."""
+
+        return {item.kind for item in self.metrics if item.is_definite}
+
+    @property
     def is_accident_source(self) -> bool:
         return bool(self.metrics)
 
@@ -261,6 +331,8 @@ class AccidentSemanticReport:
             "tables": self.tables,
             "status": self.status,
             "metrics": [item.to_dict() for item in self.metrics],
+            "detected_kinds": sorted(self.detected_kinds),
+            "confirmed_kinds": sorted(self.confirmed_kinds),
             "zones": self.zones,
             "passages": self.passages,
             "places": [item.to_dict() for item in self.places],
@@ -339,24 +411,50 @@ def build_accident_semantics(
         return report
 
     indicators = build_indicator_periods(analysis, source=source)
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple] = set()
     accident_blocks: set[tuple[str, str]] = set()
+    grouped: dict[tuple[str, str, str, str], list[Any]] = {}
     for observation in indicators.observations:
-        kind = classify_indicator(observation.row_label or observation.indicator, observation.measure)
+        if not observation.is_definite:
+            continue
+        kind = classify_indicator(
+            observation.row_label or observation.indicator, observation.measure
+        )
         if kind == KIND_OTHER:
             continue
-        key = (observation.sheet, observation.block, observation.indicator)
-        if key in seen:
-            continue
+        key = (
+            observation.sheet,
+            observation.block,
+            observation.indicator,
+            observation.scope,
+        )
+        grouped.setdefault(key, []).append(observation)
+    for key, items in grouped.items():
+        first = items[0]
+        kind = classify_indicator(
+            first.row_label or first.indicator, first.measure
+        )
+        values = {item.value for item in items if item.value is not None}
+        periods = {item.period for item in items if item.period}
+        ambiguity = _domain_ambiguity(first.indicator or first.row_label, kind, first.measure)
         seen.add(key)
-        accident_blocks.add((observation.sheet, observation.block))
+        accident_blocks.add((first.sheet, first.block))
         report.metrics.append(
             AccidentMetric(
-                sheet=observation.sheet,
-                block=observation.block,
-                label=observation.indicator,
+                sheet=first.sheet,
+                block=first.block,
+                label=first.indicator,
                 kind=kind,
-                address=observation.address,
+                address=first.address,
+                value=next(iter(values)) if len(values) == 1 else None,
+                period=next(iter(periods)) if len(periods) == 1 else "",
+                unit=first.unit,
+                scope=first.scope,
+                confidence=first.confidence
+                * (0.5 if ambiguity != AMBIGUITY_NONE else 1.0),
+                ambiguity=ambiguity,
+                observations=len(items),
+                source=first.source or source,
             )
         )
 
@@ -374,6 +472,7 @@ def build_accident_semantics(
                 if key in seen:
                     continue
                 seen.add(key)
+                ambiguity = _domain_ambiguity(label, kind, "")
                 report.metrics.append(
                     AccidentMetric(
                         sheet=getattr(block, "sheet", ""),
@@ -381,6 +480,14 @@ def build_accident_semantics(
                         label=label,
                         kind=kind,
                         address=str(getattr(column, "header_address", "") or ""),
+                        unit=str(getattr(column, "unit", "") or ""),
+                        confidence=float(
+                            getattr(column, "role_confidence", 0.0) or 0.8
+                        )
+                        * (0.5 if ambiguity != AMBIGUITY_NONE else 1.0),
+                        ambiguity=ambiguity,
+                        observations=1,
+                        source=source,
                     )
                 )
             _inspect_block(block, report, component_set=component_set)
@@ -413,10 +520,7 @@ def build_accident_semantics(
             )
         )
     for metric in report.metrics:
-        if metric.kind not in {KIND_FATALITY, KIND_INJURY}:
-            continue
-        text = _normalize(metric.label)
-        if _has(text, _ACCIDENT_WORDS) or _has(text, _PERSON_WORDS):
+        if metric.ambiguity != AMBIGUITY_AMBIGUOUS_SEVERITY:
             continue
         report.findings.append(
             AccidentFinding(
@@ -436,7 +540,7 @@ def build_accident_semantics(
         missing = [
             description
             for kind, description in _REQUIRED.items()
-            if kind not in report.detected_kinds
+            if kind not in report.confirmed_kinds
         ]
         report.missing = missing
         if missing:
@@ -455,7 +559,7 @@ def build_accident_semantics(
             (KIND_FATAL_ACCIDENT, KIND_FATALITY),
             (KIND_INJURY_ACCIDENT, KIND_INJURY),
         ):
-            if accident_kind in report.detected_kinds and casualty_kind in report.detected_kinds:
+            if accident_kind in report.confirmed_kinds and casualty_kind in report.confirmed_kinds:
                 report.findings.append(
                     AccidentFinding(
                         code=f"count_vs_casualty::{accident_kind}",
@@ -470,7 +574,7 @@ def build_accident_semantics(
                         },
                     )
                 )
-            elif casualty_kind in report.detected_kinds and accident_kind not in report.detected_kinds:
+            elif casualty_kind in report.confirmed_kinds and accident_kind not in report.confirmed_kinds:
                 report.findings.append(
                     AccidentFinding(
                         code=f"casualty_without_accident_count::{casualty_kind}",

@@ -82,6 +82,7 @@ class SourceProfile:
     metrics: list[str] = field(default_factory=list)
     periods: list[str] = field(default_factory=list)
     units: dict[str, str] = field(default_factory=dict)
+    indicator_observations: int = 0
     has_tables: bool = False
     is_report_pattern: bool = False
     status: str = "unknown"
@@ -99,6 +100,7 @@ class SourceProfile:
             "metrics": list(self.metrics),
             "periods": list(self.periods),
             "units": dict(self.units),
+            "indicator_observations": self.indicator_observations,
             "has_tables": self.has_tables,
             "is_report_pattern": self.is_report_pattern,
             "status": self.status,
@@ -172,6 +174,7 @@ class CrossSourceComparison:
     address_b: str = ""
     status: str = ""
     note: str = ""
+    scope: str = ""
     # ``period_change`` is the within-source previous/current change;
     # ``shared_indicator`` compares the same indicator in two sources.
     kind: str = "period_change"
@@ -202,6 +205,7 @@ class CrossSourceComparison:
             "address_b": self.address_b,
             "status": self.status,
             "note": self.note,
+            "scope": self.scope,
             "kind": self.kind,
         }
 
@@ -349,6 +353,18 @@ class MultiSourceEngine:
     ) -> MultiSourceReport:
         report = MultiSourceReport()
         data_sources = [(name, analysis) for name, analysis in sources if analysis is not None]
+        if indicator_periods is None:
+            from local_office_ai.excel.indicator_periods import (
+                combine_indicator_periods,
+            )
+
+            per_source = [
+                getattr(analysis, "indicator_periods", None)
+                for _name, analysis in data_sources
+            ]
+            per_source = [item for item in per_source if item is not None]
+            if per_source:
+                indicator_periods = combine_indicator_periods(per_source)
         for name, analysis in data_sources:
             report.sources.append(self._profile(name, analysis))
         for index, document in enumerate(documents):
@@ -377,9 +393,21 @@ class MultiSourceEngine:
             if header and unit:
                 units[header] = unit
         metrics = list(getattr(integration, "metric_names", None) or [])
-        for item in getattr(indicators, "observations", []) or []:
-            if item.indicator not in metrics:
-                metrics.append(item.indicator)
+        indicator_metrics = list(getattr(indicators, "metric_names", None) or [])
+        if not indicator_metrics:
+            indicator_metrics = [
+                item.indicator
+                for item in getattr(indicators, "observations", []) or []
+                if getattr(item, "is_definite", True)
+            ]
+        for item in indicator_metrics:
+            if item not in metrics:
+                metrics.append(item)
+        confirmed = [
+            item
+            for item in getattr(indicators, "observations", []) or []
+            if getattr(item, "is_definite", True)
+        ]
         profile = SourceProfile(
             name=name,
             path=str(getattr(meta, "path", "") or ""),
@@ -391,6 +419,7 @@ class MultiSourceEngine:
             metrics=metrics,
             periods=list(getattr(integration, "periods", None) or []) or list(getattr(indicators, "periods", None) or []),
             units=units,
+            indicator_observations=len(confirmed),
             has_tables=bool(getattr(analysis, "tables", None)),
             status="analyzed",
         )
@@ -557,6 +586,7 @@ class MultiSourceEngine:
                     address_b=getattr(item, "current_address", ""),
                     status=getattr(item, "status", ""),
                     note=getattr(item, "note", ""),
+                    scope=getattr(item, "scope", ""),
                     kind="period_change",
                 )
             )
@@ -576,24 +606,45 @@ class MultiSourceEngine:
         """
 
         observations = list(getattr(indicators, "observations", None) or [])
-        grouped: dict[tuple[str, str], list[Any]] = {}
+        grouped: dict[tuple[str, str, str, str], list[Any]] = {}
         for item in observations:
-            key = self._indicator_key(getattr(item, "indicator", "") or getattr(item, "row_label", ""))
+            if not getattr(item, "is_definite", True):
+                continue
+            if not getattr(item, "comparison_eligible", True):
+                continue
+            key = self._indicator_key(
+                getattr(item, "metric_key", "")
+                or getattr(item, "indicator", "")
+                or getattr(item, "row_label", "")
+            )
             period = str(getattr(item, "period", "") or "")
             value = _decimal(getattr(item, "value", None))
             source = str(getattr(item, "source", "") or "")
             if not key or not period or value is None or not source:
                 continue
-            grouped.setdefault((key, period), []).append(item)
-        seen_pairs: set[tuple[str, str, str, str]] = set()
-        for (key, period), items in grouped.items():
+            grouped.setdefault(
+                (
+                    key,
+                    period,
+                    str(getattr(item, "unit", "") or ""),
+                    str(getattr(item, "scope", "") or ""),
+                ),
+                [],
+            ).append(item)
+        seen_pairs: set[tuple[str, str, str, str, str, str]] = set()
+        for (key, period, unit, scope), items in grouped.items():
             for index, first in enumerate(items):
                 for second in items[index + 1:]:
                     source_a = str(getattr(first, "source", "") or "")
                     source_b = str(getattr(second, "source", "") or "")
                     if source_a == source_b:
                         continue
-                    pair_key = tuple(sorted((source_a, source_b))) + (key, period)
+                    pair_key = tuple(sorted((source_a, source_b))) + (
+                        key,
+                        period,
+                        unit,
+                        scope,
+                    )
                     if pair_key in seen_pairs:
                         continue
                     seen_pairs.add(pair_key)
@@ -604,9 +655,9 @@ class MultiSourceEngine:
                     difference = value_b - value_a
                     status = "same_value" if difference == 0 else "different_value"
                     note = (
-                        "هر دو منبع همین شاخص را در همین دوره ثبت کرده‌اند."
+                        "هر دو منبع همین شاخص را در همین دوره و محدوده ثبت کرده‌اند."
                         if difference == 0
-                        else "مقدار ثبت‌شده دو منبع برای همین شاخص و دوره یکسان نیست."
+                        else "مقدار ثبت‌شده دو منبع برای همین شاخص، دوره و محدوده یکسان نیست."
                     )
                     report.comparisons.append(
                         CrossSourceComparison(
@@ -623,6 +674,7 @@ class MultiSourceEngine:
                             address_b=str(getattr(second, "address", "") or ""),
                             status=status,
                             note=note,
+                            scope=scope,
                             kind="shared_indicator",
                         )
                     )
@@ -662,41 +714,71 @@ class MultiSourceEngine:
                             values={},
                         )
                     )
-        # Two sources with the same indicator in the same period but different values.
-        by_indicator: dict[str, list[tuple[str, str, Decimal, str]]] = {}
+        # Two sources with the same indicator in the same period and scope but
+        # different values.  The identity includes the unit and the scope, so a
+        # zone breakdown is never compared with another zone or another unit.
+        by_identity: dict[
+            tuple[str, str, str, str],
+            dict[str, tuple[Decimal, str, str]],
+        ] = {}
         for name, analysis in data_sources:
             indicators = getattr(analysis, "indicator_periods", None)
             for observation in getattr(indicators, "observations", None) or []:
+                if not getattr(observation, "is_definite", True):
+                    continue
+                if not getattr(observation, "comparison_eligible", True):
+                    continue
                 value = _decimal(getattr(observation, "value", None))
                 if value is None:
                     continue
-                key = str(getattr(observation, "indicator", "") or "")
-                period = str(getattr(observation, "period", "") or "")
-                if key and period:
-                    by_indicator.setdefault(key, []).append((name, period, value, str(getattr(observation, "address", ""))))
-        for indicator, values in by_indicator.items():
-            seen: dict[str, tuple[str, Decimal, str]] = {}
-            for name, period, value, address in values:
-                if period not in seen:
-                    seen[period] = (name, value, address)
-                    continue
-                other_name, other_value, other_address = seen[period]
-                if other_name == name or other_value == value:
-                    continue
-                difference = value - other_value
-                report.conflicts.append(
-                    SourceConflict(
-                        kind="value_conflict",
-                        sources=[other_name, name],
-                        detail=(
-                            f"شاخص «{indicator}» در دوره {period} در «{other_name}» مقدار "
-                            f"{_text(other_value)} و در «{name}» مقدار {_text(value)} دارد."
-                        ),
-                        severity=STATUS_FAIL,
-                        values={"period": period, "value_a": other_value, "value_b": value},
-                        addresses=[other_address, address],
-                    )
+                key = str(
+                    getattr(observation, "metric_key", "")
+                    or getattr(observation, "indicator", "")
+                    or ""
                 )
+                period = str(getattr(observation, "period", "") or "")
+                if not key or not period:
+                    continue
+                identity = (
+                    key,
+                    period,
+                    str(getattr(observation, "unit", "") or ""),
+                    str(getattr(observation, "scope", "") or ""),
+                )
+                per_source = by_identity.setdefault(identity, {})
+                if name in per_source:
+                    continue
+                per_source[name] = (
+                    value,
+                    str(getattr(observation, "address", "") or ""),
+                    str(getattr(observation, "indicator", "") or key),
+                )
+        for (key, period, _unit, _scope), per_source in by_identity.items():
+            names = list(per_source)
+            for index, first_name in enumerate(names):
+                for second_name in names[index + 1:]:
+                    first_value, first_address, first_label = per_source[first_name]
+                    second_value, second_address, _second_label = per_source[second_name]
+                    if first_value == second_value:
+                        continue
+                    report.conflicts.append(
+                        SourceConflict(
+                            kind="value_conflict",
+                            sources=[first_name, second_name],
+                            detail=(
+                                f"شاخص «{first_label}» در دوره {period} در «{first_name}» مقدار "
+                                f"{_text(first_value)} و در «{second_name}» مقدار "
+                                f"{_text(second_value)} دارد."
+                            ),
+                            severity=STATUS_FAIL,
+                            values={
+                                "period": period,
+                                "value_a": first_value,
+                                "value_b": second_value,
+                            },
+                            addresses=[first_address, second_address],
+                        )
+                    )
         # Documented periods that do not agree across sources.
         period_sets = {
             name: set(str(item) for item in (getattr(getattr(analysis, "integration", None), "periods", None) or []))
@@ -724,7 +806,11 @@ class MultiSourceEngine:
         self, report: MultiSourceReport, indicators: Any, accident_semantics: Any
     ) -> None:
         per_source: dict[str, set[str]] = {}
-        observations = list(getattr(indicators, "observations", None) or [])
+        observations = [
+            item
+            for item in getattr(indicators, "observations", None) or []
+            if getattr(item, "is_definite", True)
+        ]
         for source in report.sources:
             if source.is_report_pattern or not source.has_tables:
                 continue
@@ -733,12 +819,10 @@ class MultiSourceEngine:
                 for item in observations
                 if str(getattr(item, "source", "") or "") == source.name
             }
-        # Fall back to each source profile's metric list; it is the same evidence.
+        # Keep the profile's monthly metrics as well as the row indicators.
         for source in report.sources:
-            if source.name in per_source and per_source[source.name]:
-                continue
             if source.name in per_source:
-                per_source[source.name] = set(source.metrics)
+                per_source[source.name] |= set(source.metrics)
         names = [name for name, values in per_source.items() if values]
         for name in names:
             others = [other for other in names if other != name]

@@ -115,6 +115,11 @@ def answer_request(
         if analysis is not None:
             answers.extend(_generic_answers(analysis))
 
+    # Row-oriented indicators are evidence in their own right, even when the
+    # workbook also has a monthly matrix.
+    if analysis is not None and not any(item.kind == "indicator" for item in answers):
+        answers.extend(_indicator_answers(analysis))
+
     if intent.has(SCOPE_QUALITY):
         answers.extend(_quality_answers(analysis))
     if intent.has(SCOPE_DISCREPANCY) or intent.primary_scope == "summary":
@@ -366,6 +371,60 @@ def _period_coverage_answers(
             )
         )
     return answers
+
+
+def _indicator_answers(analysis: Any) -> list[RequestAnswer]:
+    """Name the row-oriented indicator cells Python already extracted.
+
+    The values are listed, never summed.  A metric that appears in two scopes is
+    kept as two observations, and an ambiguous label is not listed as a
+    definite administrative metric.
+    """
+
+    report = getattr(analysis, "indicator_periods", None)
+    if report is None:
+        return []
+    unique: dict[tuple[str, str, str, str], Any] = {}
+    for item in getattr(report, "observations", []) or []:
+        if not getattr(item, "is_definite", True):
+            continue
+        if getattr(item, "value", None) is None:
+            continue
+        key = (
+            str(getattr(item, "metric_key", "") or ""),
+            str(getattr(item, "period", "") or ""),
+            str(getattr(item, "scope", "") or ""),
+            str(getattr(item, "unit", "") or ""),
+        )
+        if not key[0]:
+            continue
+        unique.setdefault(key, item)
+    if not unique:
+        return []
+    ordered = sorted(
+        unique.values(),
+        key=lambda item: (item.value, item.indicator),
+        reverse=True,
+    )[:MAX_METRICS]
+    parts: list[str] = []
+    for item in ordered:
+        period = f" در دوره {item.period}" if getattr(item, "period", "") else ""
+        scope = f" ({item.scope})" if getattr(item, "scope", "") else ""
+        parts.append(
+            f"«{item.indicator}»{period}{scope}: {_fmt(item.value)} "
+            f"[{getattr(item, 'sheet', '')}!{getattr(item, 'address', '')}]"
+        )
+    return [
+        RequestAnswer(
+            kind="indicator",
+            title="شاخص‌های ردیفی استخراج‌شده",
+            text="؛ ".join(parts) + ". مقادیر همان‌طور که در سلول ثبت شده‌اند فهرست شدند و با هم جمع نشدند.",
+            value=_fmt(ordered[0].value),
+            source=f"{getattr(ordered[0], 'sheet', '')}!{getattr(ordered[0], 'address', '')}",
+            detail="شاخص‌های ردیفی با آدرس سلول؛ هیچ تجمیعی بین شاخص‌ها یا منابع انجام نشد.",
+            verified=True,
+        )
+    ]
 
 
 def _generic_answers(analysis: Any) -> list[RequestAnswer]:
