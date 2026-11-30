@@ -36,6 +36,11 @@ from local_office_ai.ingestion.records import (
     write_extraction_reports,
 )
 from local_office_ai.reporting.formats import ensure_xlsx_delivery, OutputFormat
+from local_office_ai.reporting.publication import (
+    publication_staging_path,
+    publish_artifact,
+    rebind_gate_paths,
+)
 from local_office_ai.reporting.specification import (
     ReportGenerationResult,
     ReportSpecification,
@@ -355,16 +360,17 @@ class DocumentSetWorkflow:
             )
             return result
 
-        output_path = ensure_xlsx_delivery(
+        requested_output_path = ensure_xlsx_delivery(
             output_path=output,
             default_output_path=self._default_output(),
             explicit_format=output_format,
             request_text=result.request,
             context="گزارش چندمنبعی",
         )
+        staging_output_path = publication_staging_path(requested_output_path)
         from local_office_ai.excel.mixed_report_writer import MixedReportWriter
 
-        result.output_path = str(MixedReportWriter().build(result, output_path))
+        result.output_path = str(MixedReportWriter().build(result, staging_output_path))
         specification = ReportSpecification(
             output_format=OutputFormat.XLSX,
             output_path=Path(result.output_path),
@@ -417,8 +423,52 @@ class DocumentSetWorkflow:
             result.warnings.append(
                 "اجرای مجموعه اسناد جزئی است؛ گزارش معتبر کامل نیست."
             )
+
+        publication = publish_artifact(
+            result.output_path,
+            requested_output_path,
+            status,
+            reasons=result.warnings,
+        )
+        if publication.published_path is None:
+            result.output_path = ""
+            generation.output_path = requested_output_path
+            generation.published = False
+            generation.publication_note = publication.note
+            result.warnings.append(
+                "گزارش مجموعه اسناد منتشر نشد؛ وضعیت اجرا نامعتبر است و هیچ سند نهایی "
+                "تحویل داده نشد."
+            )
+            self.progress("گزارش منتشر نشد: وضعیت اجرا نامعتبر است.")
+        else:
+            result.output_path = str(publication.published_path)
+            generation.output_path = Path(publication.published_path)
+            generation.published = True
+            generation.marked_incomplete = publication.marked_incomplete
+            generation.publication_note = publication.note
+            if publication.marked_incomplete:
+                result.warnings.append(publication.note)
+                self.progress(
+                    f"گزارش ناقص با هشدار «غیرقابل انتشار» ذخیره شد: {result.output_path}"
+                )
+            else:
+                self.progress(f"خروجی ساخته شد: {result.output_path}")
+        quality_gate.metadata["publication"] = {
+            "kind": publication.decision.kind,
+            "requested_path": str(publication.requested_path),
+            "published_path": (
+                str(publication.published_path)
+                if publication.published_path is not None
+                else ""
+            ),
+            "marked_incomplete": publication.marked_incomplete,
+            "preserved_existing": publication.preserved_existing,
+            "note": publication.note,
+        }
+        rebind_gate_paths(
+            quality_gate, staging_output_path, publication.published_path
+        )
         LOGGER.info("document-set run completed files=%d successful=%d elapsed=%.2fs", len(result.files), len(successful), time.perf_counter() - start)
-        self.progress(f"خروجی ساخته شد: {result.output_path}")
         return result
 
     def _validate_source(self, path: Path) -> None:

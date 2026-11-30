@@ -76,6 +76,11 @@ from local_office_ai.reporting import (
     ReportSpecification,
     resolve_output_intent,
 )
+from local_office_ai.reporting.publication import (
+    publication_staging_path,
+    publish_artifact,
+    rebind_gate_paths,
+)
 
 LOGGER = get_logger(__name__)
 
@@ -279,9 +284,11 @@ class ExcelIntelligenceWorkflow:
                 template_path = self._resolve_template_path(None)
             else:
                 template_path = None
+            requested_output_path = output_path
+            staging_output_path = publication_staging_path(requested_output_path)
             specification = ReportSpecification(
                 output_format=intent.output_format,
-                output_path=output_path,
+                output_path=staging_output_path,
                 profile=profile,
                 template_path=template_path,
                 preserve_template_figures=options.keep_template_figures,
@@ -291,7 +298,7 @@ class ExcelIntelligenceWorkflow:
             )
             specification.validate()
             output_path = specification.output_path.resolve()
-            if output_path == source:
+            if requested_output_path == source or output_path == source:
                 raise ProcessingAborted("مسیر خروجی با فایل ورودی یکسان است؛ خروجی در مسیر دیگری ذخیره شود.")
 
             finished_at = datetime.now()
@@ -380,8 +387,63 @@ class ExcelIntelligenceWorkflow:
                 output_present=Path(output_path).is_file(),
             )
             quality_gate.run_status = status.value
-            self._write_sidecar(analysis, performance, output_path, source)
-            self.progress(f"خروجی ساخته شد: {output_path}")
+
+            publication = publish_artifact(
+                output_path,
+                requested_output_path,
+                status,
+                reasons=errors or analysis.warnings,
+            )
+            if publication.published_path is None:
+                output_path = ""
+                generation.output_path = requested_output_path
+                generation.published = False
+                generation.publication_note = publication.note
+                message = (
+                    "دروازه کیفیت: گزارش نامعتبر است و منتشر نشد؛ "
+                    "هیچ سند نهایی تحویل داده نشد."
+                )
+                if message not in errors:
+                    errors.append(message)
+                analysis.warnings.append(publication.note)
+                self.progress("گزارش منتشر نشد: وضعیت اجرا نامعتبر است.")
+            else:
+                output_path = Path(publication.published_path)
+                generation.output_path = output_path
+                generation.published = True
+                generation.marked_incomplete = publication.marked_incomplete
+                generation.publication_note = publication.note
+                if publication.marked_incomplete:
+                    analysis.warnings.append(publication.note)
+                    self.progress(
+                        f"گزارش ناقص با هشدار «غیرقابل انتشار» ذخیره شد: {output_path}"
+                    )
+                else:
+                    self.progress(f"خروجی ساخته شد: {output_path}")
+            quality_gate.metadata["publication"] = {
+                "kind": publication.decision.kind,
+                "requested_path": str(publication.requested_path),
+                "published_path": (
+                    str(publication.published_path)
+                    if publication.published_path is not None
+                    else ""
+                ),
+                "marked_incomplete": publication.marked_incomplete,
+                "preserved_existing": publication.preserved_existing,
+                "note": publication.note,
+            }
+            rebind_gate_paths(
+                quality_gate, staging_output_path, publication.published_path
+            )
+            if performance is not None:
+                performance.output_path = str(output_path)
+
+            self._write_sidecar(
+                analysis,
+                performance,
+                output_path if str(output_path) else requested_output_path,
+                source,
+            )
             return RunResult(
                 output_path=str(output_path),
                 status=status.value,

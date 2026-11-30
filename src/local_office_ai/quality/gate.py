@@ -84,6 +84,23 @@ def _format_extension(value: Any) -> str:
     return f".{code}" if code in {"xlsx", "docx", "pdf"} else ""
 
 
+# A format may have more than one legitimate writer (the classic and the
+# analytical XLSX writers both deliver an .xlsx report).  The gate must reject a
+# writer for a different format, not a valid alternative for the same format.
+_WRITERS_BY_FORMAT = {
+    "xlsx": {"ExcelReportWriter", "XlsxReportWriter"},
+    "docx": {"DocxReportWriter", "DocxTemplateRenderer"},
+}
+
+
+def _accepted_writers(output_format: Any) -> set[str]:
+    accepted = set(_WRITERS_BY_FORMAT.get(_format_code(output_format), set()))
+    expected = _text(getattr(output_format, "writer_name", ""))
+    if expected:
+        accepted.add(expected)
+    return accepted
+
+
 def _stage(
     stage: GateStage,
     status: GateStatus,
@@ -1964,7 +1981,7 @@ class QualityGate:
         if generation is not None:
             writer = _text(getattr(generation, "writer", ""))
             expected_writer = _text(getattr(output_format, "writer_name", ""))
-            if writer and expected_writer and writer != expected_writer:
+            if writer and expected_writer and writer not in _accepted_writers(output_format):
                 status = GateStatus.FAIL
                 checks.append(
                     _finding(
