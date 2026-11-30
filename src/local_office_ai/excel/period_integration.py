@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
 from local_office_ai.core.logging_config import get_logger
@@ -31,6 +31,7 @@ from local_office_ai.excel.normalization import (
     parse_value,
 )
 from local_office_ai.excel.period_alignment import NormalizedPeriod, parse_period
+from local_office_ai.excel.month_rows import STATUS_RESOLVED as MONTH_ROWS_RESOLVED
 from local_office_ai.excel.sheet_analyzer import JALALI_MONTHS, SheetGrid
 
 LOGGER = get_logger(__name__)
@@ -43,6 +44,9 @@ MONTH_INDEX = {name: index for index, name in enumerate(JALALI_MONTHS, start=1)}
 VERIFIED = "verified"
 MISMATCH = "mismatch"
 NOT_CHECKED = "not_checked"
+
+ORIGIN_COLUMN = "column"
+ORIGIN_ROW = "row"
 
 _REF_RE = re.compile(
     r"(?:'([^']+)'|([^\s'!()=+*/\-]+))!\$?([A-Z]{1,3})\$?(\d+)"
@@ -69,6 +73,10 @@ class PeriodTotal:
     granularity: str = "month"
     bucket: str = ""
     bucket_index: int | None = None
+    # ``column``: a cell whose total came from a measure column (the usual
+    # month-per-sheet layout).  ``row``: a month label stored in a row, where
+    # the cell is the observation itself and no independent column total exists.
+    origin: str = ORIGIN_COLUMN
 
     @property
     def label(self) -> str:
@@ -81,6 +89,7 @@ class PeriodTotal:
             "month": self.month,
             "month_index": self.month_index,
             "granularity": self.granularity,
+            "origin": self.origin,
             "bucket": self.bucket or self.month,
             "bucket_index": self.bucket_index,
             "source": self.source,
@@ -489,6 +498,9 @@ class PeriodIntegration:
     # Periods whose label only covers one month: the label is not a real
     # comparison year in this workbook (a mislabelled or stub column).
     suspicious_periods: list[str] = field(default_factory=list)
+    # Sheets whose months were stored as rows; each entry names the sheet, the
+    # resolved year and the number of monthly cells it contributed.
+    month_row_sources: list[str] = field(default_factory=list)
 
     # ------------------------------------------------------------------ #
     @property
@@ -623,6 +635,7 @@ class PeriodIntegration:
             "mismatched_cells": self.mismatched_cells,
             "missing_metric_records": self.missing_metric_records,
             "suspicious_periods": list(self.suspicious_periods),
+            "month_row_sources": list(self.month_row_sources),
             "period_months": {period: self.period_months(period) for period in self.periods},
             "checks": [check.to_dict() for check in self.checks],
             "alignment": list(self.alignment),
@@ -764,18 +777,44 @@ class PeriodIntegrator:
             if getattr(sheet, "row_oriented_periods", False):
                 integration.excluded_sources.append(sheet.sheet)
                 continue
+            grid = grids.get(sheet.sheet)
+            month_row_series = list(getattr(sheet, "month_rows", []) or [])
+            for item in month_row_series:
+                for warning in item.get("warnings", []) or []:
+                    if warning not in integration.warnings:
+                        integration.warnings.append(warning)
+            # Only a resolved series replaces its column total; an ambiguous
+            # month layout keeps the ordinary year bucket instead of dropping it.
+            consumed_letters = {
+                str(item.get("label_column") or "") for item in month_row_series
+            }
+            consumed_letters.update(
+                str(item.get(key) or "")
+                for item in month_row_series
+                if item.get("status") == MONTH_ROWS_RESOLVED
+                for key in ("column", "year_column")
+            )
+            month_row_added = self._add_month_rows(
+                integration,
+                sheet,
+                grid,
+                month_row_series,
+                series,
+                month_set,
+                period_set,
+                granularity_set,
+            )
             month = getattr(sheet, "month", "") or ""
             month_index = getattr(sheet, "month_index", None)
             monthly = bool(month and month_index is not None)
             sheet_period, sheet_granularity, sheet_bucket, sheet_bucket_index = (
                 _sheet_period_info(sheet)
             )
-            if not monthly and not sheet_period:
+            if not monthly and not sheet_period and not month_row_added:
                 if sheet.column_totals:
                     integration.excluded_sources.append(sheet.sheet)
                 continue
             sources.append(sheet.sheet)
-            grid = grids.get(sheet.sheet)
             completeness = not (
                 getattr(sheet, "coverage", None) is not None
                 and getattr(sheet.coverage, "incomplete_period", False)
@@ -788,6 +827,10 @@ class PeriodIntegrator:
                 total = record.get("total")
                 letter = str(record.get("letter") or "")
                 if not metric or letter == "":
+                    continue
+                # A month-row measure is already in the matrix month by month;
+                # its annual column total would double count the same cells.
+                if letter in consumed_letters:
                     continue
                 cell_granularity = "month"
                 cell_bucket = month
@@ -876,6 +919,92 @@ class PeriodIntegrator:
         integration.warnings = self._warnings(integration)
         return integration
 
+    def _add_month_rows(
+        self,
+        integration: PeriodIntegration,
+        sheet: Any,
+        grid: SheetGrid | None,
+        month_row_series: list[dict[str, Any]],
+        series: dict[str, MetricSeries],
+        month_set: set[str],
+        period_set: set[str],
+        granularity_set: set[str],
+    ) -> int:
+        """Turn resolved month rows into monthly cells; return the cell count.
+
+        A month row is one observed value, so its total is the cell value
+        itself.  It is re-read from the grid and marked ``verified`` on the
+        cell, but it is not counted as a recomputed column total: there is no
+        independent period total behind it.
+        """
+
+        added = 0
+        for item in month_row_series:
+            if item.get("status") != MONTH_ROWS_RESOLVED:
+                continue
+            metric = str(item.get("metric") or "")
+            year = str(item.get("year") or "")
+            months = list(item.get("months") or [])
+            if not metric or not year or not months:
+                continue
+            for month in months:
+                total = _decimal_total(month.get("value"))
+                if total is None:
+                    continue
+                name = str(month.get("month") or "")
+                index = int(month.get("month_index") or 0) or None
+                if not name:
+                    continue
+                address = str(month.get("address") or "")
+                cell = PeriodTotal(
+                    metric=metric,
+                    period=year,
+                    month=name,
+                    month_index=index,
+                    source=sheet.sheet,
+                    total=total,
+                    observations=1,
+                    complete=True,
+                    total_address=address,
+                    origin=ORIGIN_ROW,
+                    granularity="month",
+                    bucket=name,
+                    bucket_index=index,
+                )
+                if grid is not None:
+                    cell.verification = self._verify_cell(grid, address, total)
+                    if cell.verification == MISMATCH:
+                        cell.note = "مقدار سلول با مقدار خوانده‌شده یکسان نیست."
+                series.setdefault(metric, MetricSeries(metric=metric)).cells.append(cell)
+                month_set.add(name)
+                period_set.add(year)
+                granularity_set.add("month")
+                added += 1
+            label = f"برگه «{sheet.sheet}» — سال {year}، {len(months)} ماه"
+            if label not in integration.month_row_sources:
+                integration.month_row_sources.append(label)
+        return added
+
+    @staticmethod
+    def _verify_cell(grid: SheetGrid, address: str, expected: Decimal) -> str:
+        """Re-read one cell by address and compare it with the recorded value."""
+
+        match = re.fullmatch(r"([A-Z]{1,3})(\d+)", address or "")
+        if not match:
+            return NOT_CHECKED
+        try:
+            from openpyxl.utils import column_index_from_string
+
+            column_index = column_index_from_string(match.group(1))
+        except (ValueError, KeyError):
+            return NOT_CHECKED
+        parsed = parse_value(
+            grid.value(int(match.group(2)), column_index), kind_hint=ValueKind.NUMBER
+        )
+        if not isinstance(parsed.value, Decimal):
+            return NOT_CHECKED
+        return VERIFIED if parsed.value == expected else MISMATCH
+
     def merge(self, integrations: Iterable[PeriodIntegration], *, source_kind: str = "folder") -> PeriodIntegration:
         """Combine already-built per-file integrations into one matrix."""
 
@@ -899,6 +1028,9 @@ class PeriodIntegrator:
                     if cell.granularity != "month" and cell.bucket:
                         period_buckets.add(cell.bucket)
                 periods.update(bucket.periods())
+            for label in integration.month_row_sources:
+                if label not in merged.month_row_sources:
+                    merged.month_row_sources.append(label)
             merged.verified_cells += integration.verified_cells
             merged.mismatched_cells += integration.mismatched_cells
             merged.alignment.extend(integration.alignment)
@@ -1106,6 +1238,20 @@ class PeriodIntegrator:
                     ),
                 )
             )
+        if integration.month_row_sources:
+            checks.append(
+                IntegrationCheck(
+                    code="month_rows",
+                    label="دوره‌های ماهانه در ردیف‌ها",
+                    status="passed",
+                    affected=len(integration.month_row_sources),
+                    detail=(
+                        "برچسب ماه در ردیف‌های جدول شناسایی شد و به دوره سالانه نسبت داده شد: "
+                        + "؛ ".join(integration.month_row_sources)
+                        + "."
+                    ),
+                )
+            )
         if integration.suspicious_periods:
             checks.append(
                 IntegrationCheck(
@@ -1211,6 +1357,19 @@ def _ordered_months(values: Iterable[str]) -> list[str]:
     known = set(values)
     ordered = [name for name in JALALI_MONTHS if name in known]
     return ordered + sorted(known - set(ordered))
+
+
+def _decimal_total(value: Any) -> Decimal | None:
+    """Read a month-row value as ``Decimal`` (in-memory or already serialized)."""
+
+    if isinstance(value, Decimal):
+        return value
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
 
 
 def _text(value: Decimal | None) -> str | None:

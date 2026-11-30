@@ -652,6 +652,25 @@ class IndicatorObservationReport:
         }
 
 
+def _resolved_month_rows(analysis: Any) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Resolved month-row series of every sheet, keyed by sheet and label column.
+
+    A ``ماه | تعداد`` table is a monthly period series, not an unconfirmed row
+    indicator: :mod:`local_office_ai.excel.month_rows` already proved the month
+    labels and resolved their year.
+    """
+
+    index: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    intelligence = getattr(analysis, "intelligence", None)
+    for sheet in getattr(intelligence, "sheets", []) or []:
+        for item in getattr(sheet, "month_rows", []) or []:
+            if str(item.get("status") or "") != "resolved" or not item.get("year"):
+                continue
+            key = (str(item.get("sheet") or ""), str(item.get("label_column") or ""))
+            index.setdefault(key, []).append(item)
+    return index
+
+
 def build_indicator_observations(
     analysis: Any,
     *,
@@ -661,6 +680,7 @@ def build_indicator_observations(
     """Extract canonical observations from every analyzable block."""
 
     report = IndicatorObservationReport(source=source)
+    month_rows = _resolved_month_rows(analysis)
     if component_set is None:
         component_set = getattr(analysis, "component_set", None)
     extraction = getattr(analysis, "extraction", None)
@@ -682,13 +702,31 @@ def build_indicator_observations(
                 source=report.source,
                 sheet_period=sheet_period,
                 component_set=component_set,
+                month_rows=month_rows,
             )
     _mark_duplicate_identities(report)
-    if not report.observations and not report.blocked_blocks:
+    if not report.observations and not report.blocked_blocks and not report.excluded_rows:
         report.warnings.append(
             "هیچ بلوکی با شاخص ردیفی و مقدار عددی قابل استخراج پیدا نشد."
         )
     return report
+
+
+def _month_row_series(
+    month_rows: dict[tuple[str, str], list[dict[str, Any]]] | None,
+    sheet: str,
+    label_column: Any,
+    measure_candidates: list[Any],
+) -> list[dict[str, Any]]:
+    """Resolved month-row series of this block (one per measure column and year)."""
+
+    if not month_rows:
+        return []
+    candidates = month_rows.get((sheet, str(getattr(label_column, "letter", "") or "")))
+    if not candidates:
+        return []
+    letters = {str(getattr(column, "letter", "") or "") for column in measure_candidates}
+    return [item for item in candidates if str(item.get("column") or "") in letters]
 
 
 def _collect_block(
@@ -698,6 +736,7 @@ def _collect_block(
     source: str,
     sheet_period: str,
     component_set: Any,
+    month_rows: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
 ) -> None:
     columns = list(getattr(block, "columns", []) or [])
     sheet = str(getattr(block, "sheet", "") or "")
@@ -756,6 +795,36 @@ def _collect_block(
                     "sheet": sheet,
                     "block": block_id,
                     "reason": "ستون برچسب ردیف شناسایی نشد؛ مقدار هر ردیف به شاخص نسبت داده نشد.",
+                }
+            )
+        return
+
+    month_row_series = _month_row_series(
+        month_rows, sheet, label_column, measure_candidates
+    )
+    if month_row_series:
+        # The month labels are a monthly period series already recorded by
+        # ``month_rows``/``PeriodIntegration``; repeating them as row
+        # indicators would publish the same cells under a second identity.
+        excluded_labels = _preview_labels(block, label_column, first_row, last_row)
+        excluded_roles = row_roles(block)
+        years = "، ".join(
+            dict.fromkeys(str(item.get("year") or "") for item in month_row_series)
+        )
+        for row in range(first_row, last_row + 1):
+            if row not in excluded_labels:
+                continue
+            report.excluded_rows.append(
+                {
+                    "sheet": sheet,
+                    "block": block_id,
+                    "row": row,
+                    "role": excluded_roles.get(row, ROW_DATA),
+                    "label": excluded_labels[row][0],
+                    "reason": (
+                        f"برچسب ماه است و به‌عنوان دوره ماهانه سال {years} در ماتریس "
+                        "دوره‌ها ثبت شده؛ به‌عنوان شاخص ردیفی تکرار نمی‌شود."
+                    ),
                 }
             )
         return

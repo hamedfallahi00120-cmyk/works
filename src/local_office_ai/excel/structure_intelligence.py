@@ -74,6 +74,7 @@ from local_office_ai.excel.row_classification import (
     classify_block_rows,
     row_role_from_label,
 )
+from local_office_ai.excel.month_rows import detect_month_rows
 from local_office_ai.excel.sheet_analyzer import (
     JALALI_MONTHS,
     HeaderBand,
@@ -346,6 +347,8 @@ class SheetIntelligence:
     period_confidence: float = 0.0
     year_pairs: list[dict[str, Any]] = field(default_factory=list)
     row_oriented_periods: bool = False
+    # Month labels stored as rows (``ماه | تعداد``) with their resolved period.
+    month_rows: list[dict[str, Any]] = field(default_factory=list)
     derived: bool = False
     referenced_sheets: list[str] = field(default_factory=list)
     formula_cells: int = 0
@@ -410,6 +413,7 @@ class SheetIntelligence:
             "period_confidence": round(self.period_confidence, 3),
             "year_pairs": list(self.year_pairs),
             "row_oriented_periods": self.row_oriented_periods,
+            "month_rows": _jsonable(self.month_rows),
             "derived": self.derived,
             "referenced_sheets": list(self.referenced_sheets),
             "formula_cells": self.formula_cells,
@@ -544,6 +548,13 @@ class StructureIntelligenceAnalyzer:
                 )
 
         intel.row_roles, intel.summary_rows = self._row_roles(grid, primary, tables)
+        intel.month_rows = detect_month_rows(
+            grid, primary, intel, row_roles=intel.row_roles
+        )
+        for series in intel.month_rows:
+            for warning in series.get("warnings", []) or []:
+                if warning not in intel.warnings:
+                    intel.warnings.append(warning)
         intel.derived, referenced = self._references(
             grid, primary, known_sheets or {grid.sheet_name}
         )
