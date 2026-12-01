@@ -1681,7 +1681,7 @@ break analysis), classified `optional-fallback`.
 
 ```bash
 QT_QPA_PLATFORM=offscreen python -m pytest tests/test_p2_03_exception_boundaries.py -o addopts="" -q
-# 12 passed
+# 13 passed
 
 QT_QPA_PLATFORM=offscreen python -m pytest tests/test_phase03_extraction.py \
   tests/test_quality_gate.py tests/test_duplicate_control.py \
@@ -1690,8 +1690,13 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests/test_phase03_extraction.py \
 # 96 passed
 
 QT_QPA_PLATFORM=offscreen python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
-# 795 passed, 1 skipped, 38 deselected (exit 0)
+# 796 passed, 1 skipped, 38 deselected (exit 0)
 ```
+
+The suite also proves the optional-AI boundary: an unexpected model failure is
+logged, returns `AI_ANALYSIS_FAILED` with `python_analysis: executed` and
+`model_analysis: not_executed`, so an offline rule-based answer can never be
+read as a successful Qwen analysis.
 
 PySide6 and `libegl1`/`libxkbcommon-x11-0` were installed in this sandbox, so
 the UI tests that used to skip now run; the only remaining skip is the real

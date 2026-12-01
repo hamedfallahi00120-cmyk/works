@@ -34,6 +34,16 @@ truncated to 300 characters. Callers pass identifiers only (file name,
 worksheet, page, block address), never raw cell values, credentials or
 document text.
 
+### Mapping to the audit questions
+
+| Audit question | Categories | Representative handlers |
+| --- | --- | --- |
+| Hide data-processing failures | `data-processing` | `workbook_inspector.inspect_workbook`, `folder_workflow.run` (per-file), `document_set_workflow.run`, `ingestion.reader._read_pdf` page tables, `docx_validation.validate_docx_output`, `quality.gate` package checks |
+| Convert errors into defaults | `optional-fallback`, `defensive` | `_docx_footnotes` returns `[]`, `_external_links` returns `0`, PPTX chart type becomes `"unknown"`, workbook close is ignored |
+| Intentional optional fallbacks | `optional-fallback` | `AIProgress._emit` ignores a broken callback, reference Word inspection becomes a warning, a broken Word style table keeps the rest of the inspection |
+| Protect UI worker boundaries | `ui-boundary` | `ui/desktop/workers.py` (11), `ui/wizard.py` (5), `ui/cli.py::main`, `preview._load`, `state.resolved_output_format`/`set_output_format`, `fonts._supports_persian`, page `_output_note` |
+| Handle external service failures | `external-service` | `ai/analyzer.py`, `ai/image_studio.py`, `ai/ollama_client.py` error body, `monitoring.resource_monitor`, `monitoring.status_report`, `ui/desktop/hardware.py` sensors, OCR in `ingestion.reader._read_pdf` |
+
 ## Inventory (current HEAD)
 
 68 broad handlers remain, all classified:
@@ -98,7 +108,10 @@ classified `optional-fallback` and has no user-visible consequence.
 - a failing sheet inspection is reported in `meta` and in the run warnings;
 - a corrupt workbook in a folder run is listed in `unsupported`;
 - a UI worker failure is logged as `ui-boundary` and still produces the
-  operator-facing message.
+  operator-facing message;
+- an unexpected model failure is logged and stays `AI_ANALYSIS_FAILED` with
+  `python_analysis: executed` and `model_analysis: not_executed`, so an offline
+  rule-based answer is never presented as a successful Qwen analysis.
 
 ## Known limits
 

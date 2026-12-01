@@ -1079,12 +1079,14 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   read, gate validation attach and template RTL defaults.
 - Deliberately silent: `AIProgress._emit` (a broken progress callback must not
   break analysis); classified `optional-fallback`.
-- `tests/test_p2_03_exception_boundaries.py` (12 tests) enforces the marker,
+- `tests/test_p2_03_exception_boundaries.py` (13 tests) enforces the marker,
   forbids bare/`BaseException` handlers, requires every visible handler to log
   or record, requires cleanup to re-raise, checks structured/bounded logging,
   and exercises a corrupt DOCX, a failing sheet inspection, a corrupt workbook
-  in a folder run and a UI worker failure. Never add a broad handler without a
-  marker, and never let a data-processing catch return a valid-looking result.
+  in a folder run, a UI worker failure and an unexpected model failure (which
+  stays `AI_ANALYSIS_FAILED` with `python_analysis: executed`). Never add a
+  broad handler without a marker, and never let a data-processing catch return
+  a valid-looking result.
 
 ### Instructions for the next AI agent
 

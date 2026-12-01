@@ -263,3 +263,34 @@ def test_ui_worker_failure_is_logged_and_surfaced(caplog) -> None:
     assert record.boundary_category == "ui-boundary"
     assert "FakeWorker" in record.getMessage()
     assert friendly_error(RuntimeError("boom")).startswith("خطای غیرمنتظره")
+
+
+def test_ai_failure_stays_distinguishable_from_python_analysis(
+    settings, make_workbook, monkeypatch, caplog
+) -> None:
+    from local_office_ai.ai.analyzer import AIAnalyzer
+    from local_office_ai.ai.telemetry import AI_ANALYSIS_FAILED
+    from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
+
+    path = make_workbook(
+        "ai_boundary.xlsx",
+        {"داده": [["شاخص", "تعداد"], ["الف", 3], ["ب", 4]]},
+    )
+    analysis = ExcelIntelligenceWorkflow(settings).analyze_only(path)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("unexpected model failure")
+
+    monkeypatch.setattr(AIAnalyzer, "_select_model", boom)
+    with caplog.at_level(logging.ERROR, logger="local_office_ai.ai.analyzer"):
+        outcome = AIAnalyzer(settings).analyze(analysis, use_ai=True)
+
+    assert outcome.mode == "offline"
+    assert outcome.status == AI_ANALYSIS_FAILED
+    assert outcome.metadata["provenance"] == {
+        "python_analysis": "executed",
+        "model_analysis": "not_executed",
+        "rule_based_fallback": "executed",
+    }
+    assert any("Python" in warning for warning in outcome.response.warnings)
+    assert "unexpected AI failure" in caplog.text
