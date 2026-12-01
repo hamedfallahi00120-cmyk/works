@@ -220,11 +220,12 @@ def _ranking_table(ranking: Any) -> ReportTable | None:
 def _source_table(sources: list[ReportSource]) -> ReportTable:
     return ReportTable(
         "ثبت منابع",
-        ["شناسه", "نام منبع", "نوع", "نقش", "دوره", "وضعیت", "تعداد ردیف", "شاخص‌ها"],
+        ["شناسه", "نام منبع", "مسیر", "نوع", "نقش", "دوره", "وضعیت", "تعداد ردیف", "شاخص‌ها"],
         [
             [
                 source.source_id,
                 source.name,
+                source.path or "—",
                 source.file_type or "—",
                 source.role_label or source.role or "—",
                 source.period or "—",
@@ -332,6 +333,7 @@ def build_folder_content(
         stamp_text = f"{stamp_text} {stamp.strftime('%H:%M')}"
     files = list(getattr(result, "files", []) or [])
     analyses = [item for item in files if getattr(item, "analysis", None) is not None]
+    documents = [item for item in files if getattr(item, "document", None) is not None]
     sources = _report_sources(result, files)
     matching = getattr(result, "matching", None)
     duplicate = getattr(result, "duplicate_control", None)
@@ -381,6 +383,12 @@ def build_folder_content(
         "report.request": (request or getattr(result, "request", "") or "—", "درخواست کاربر", "request", ""),
         "files.total": (str(len(files)), "تعداد فایل منبع", "folder", ""),
         "files.analyzed": (str(analyses_count), "فایل‌های تحلیل‌شده", "folder", ""),
+        "files.documents": (
+            str(len(documents)),
+            "اسناد پشتیبان/الگو (بدون جمع عددی)",
+            "folder",
+            "",
+        ),
         "files.failed": (str(len(failed)), "فایل‌های ناموفق", "folder", ""),
         "blocks.detected": (str(len(all_blocks)), "بلوک‌های استخراج‌شده", "extraction", ""),
         "periods.count": (str(len(periods)), "دوره‌های شناسایی‌شده", "periods", "، ".join(periods)),
@@ -424,6 +432,7 @@ def build_folder_content(
     identity_rows = [
         ReportRow("فایل‌های منبع", "، ".join(_name(item) for item in files) or "—"),
         ReportRow("فایل‌های تحلیل‌شده", _text(analyses_count)),
+        ReportRow("اسناد پشتیبان/الگو (بدون جمع عددی)", _text(len(documents))),
         ReportRow("فایل‌های ناموفق", _text(len(failed))),
         ReportRow("دوره‌های شناسایی‌شده", "، ".join(periods) or "در دسترس نبود"),
         ReportRow("درخواست کاربر", request or getattr(result, "request", "") or "—"),

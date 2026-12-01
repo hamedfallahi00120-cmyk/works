@@ -132,8 +132,21 @@ def test_include_documents_accounts_for_every_supported_file(settings, tmp_path)
         assert by_name[name].role_label == "سند پشتیبان"
 
     assert result.unsupported == []
-    assert Path(result.output_path).is_file()
 
+    profiles = {source.name: source for source in result.multi_source.sources}
+    for name in ("report.docx", "note.pdf", "brief.pptx"):
+        assert Path(profiles[name].path) == (folder / name).resolve()
+        assert profiles[name].file_type in {"word", "pdf", "powerpoint"}
+        assert profiles[name].metrics == []
+
+    evidence_sources = result.evidence.sources
+    assert any(source.filename == "counts.xlsx" for source in evidence_sources)
+    for name in ("report.docx", "note.pdf", "brief.pptx"):
+        matches = [source for source in evidence_sources if source.filename == name]
+        assert matches
+        assert any(Path(source.path) == (folder / name).resolve() for source in matches)
+
+    assert Path(result.output_path).is_file()
     workbook = openpyxl.load_workbook(result.output_path, data_only=True)
     values = {
         str(cell)
@@ -141,7 +154,7 @@ def test_include_documents_accounts_for_every_supported_file(settings, tmp_path)
         for cell in row
         if cell is not None
     }
-    assert "نقش منبع" in values
+    assert {"نقش منبع", "مسیر"} <= values
     assert {
         "counts.xlsx",
         "report.docx",
@@ -150,7 +163,52 @@ def test_include_documents_accounts_for_every_supported_file(settings, tmp_path)
         "منبع اصلی",
         "سند پشتیبان",
         "الگوی گزارش (منبع آمار نیست)",
+        str((folder / "report.docx").resolve()),
+        str((folder / "note.pdf").resolve()),
+        str((folder / "brief.pptx").resolve()),
     } <= values
+
+
+def test_folder_docx_source_register_keeps_every_document_path(settings, tmp_path):
+    from docx import Document
+
+    folder = _mixed_folder(tmp_path)
+    output = tmp_path / "out" / "mixed.docx"
+    result = FolderWorkflow(settings, progress=lambda message: None).run(
+        folder,
+        use_ai=False,
+        output=output,
+        output_format="docx",
+        include_documents=True,
+    )
+
+    assert Path(result.output_path).is_file()
+    document = Document(result.output_path)
+    header: list[str] | None = None
+    rows: list[list[str]] = []
+    for table in document.tables:
+        cells = [cell.text for cell in table.rows[0].cells]
+        if cells and cells[0] == "شناسه" and "نام منبع" in cells:
+            header = cells
+            rows = [[cell.text for cell in row.cells] for row in table.rows[1:]]
+            break
+    assert header == [
+        "شناسه",
+        "نام منبع",
+        "مسیر",
+        "نوع",
+        "نقش",
+        "دوره",
+        "وضعیت",
+        "تعداد ردیف",
+        "شاخص‌ها",
+    ]
+    by_name = {row[1]: row for row in rows}
+    for name in ("counts.xlsx", "report.docx", "note.pdf", "brief.pptx"):
+        assert by_name[name][2] == str((folder / name).resolve())
+    assert by_name["report.docx"][4] == "الگوی گزارش (منبع آمار نیست)"
+    assert by_name["note.pdf"][4] == "سند پشتیبان"
+    assert by_name["brief.pptx"][4] == "سند پشتیبان"
 
 
 def test_second_workbook_is_a_secondary_numerical_source(settings, tmp_path):
@@ -239,7 +297,12 @@ def test_unsupported_files_are_reported_explicitly(settings, tmp_path):
         for cell in row
         if cell is not None
     }
-    assert {"legacy.xls", "readme.md", "پشتیبانی نمی‌شود"} <= values
+    assert {
+        "legacy.xls",
+        "readme.md",
+        "پشتیبانی نمی‌شود",
+        str((folder / "legacy.xls").resolve()),
+    } <= values
 
 
 def test_broken_supported_document_is_reported_as_failed(settings, tmp_path):

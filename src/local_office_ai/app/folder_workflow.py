@@ -987,16 +987,20 @@ class FolderReportWriter(ExcelReportWriter):
         row = 3
         self._header(ws, row, ["موضوع", "مقدار"])
         row += 1
-        analyzed = sum(1 for item in result.files if item.status in {"تحلیل شد", "خوانده شد"})
-        failed = len(result.files) - analyzed
-        documents = sum(1 for item in result.files if item.document is not None)
+        analyzed = sum(1 for item in result.files if item.analysis is not None)
+        documents = sum(
+            1
+            for item in result.files
+            if item.document is not None and item.status == "خوانده شد"
+        )
+        failed = len(result.files) - analyzed - documents
         unsupported = len(result.unsupported)
         info = [
             ("پوشه", result.folder),
             ("تعداد فایل", len(result.files)),
-            ("فایل‌های تحلیل‌شده", analyzed),
+            ("فایل‌های Excel تحلیل‌شده", analyzed),
+            ("اسناد پشتیبان/الگو خوانده‌شده (بدون جمع عددی)", documents),
             ("فایل‌های ناموفق", failed),
-            ("اسناد پشتیبان/الگو (بدون جمع عددی)", documents),
             ("فایل‌های پشتیبانی‌نشده", unsupported),
             ("تعداد شاخص مشترک", len(result.metrics)),
             ("تطبیق معنایی بین منابع", self._matching_summary(result)),
@@ -1197,18 +1201,24 @@ class FolderReportWriter(ExcelReportWriter):
             row += 2
             self._section(ws, row, "منابع و دامنه", 8)
             row += 1
-            self._header(ws, row, ["منبع", "دامنه", "نقش", "شاخص", "دوره‌ها", "الگو"])
+            self._header(
+                ws,
+                row,
+                ["منبع", "مسیر", "نوع فایل", "دامنه", "نقش", "شاخص", "دوره‌ها", "الگو"],
+            )
             row += 1
             roles = {getattr(item, "source", ""): getattr(item, "label_fa", "") for item in getattr(report, "roles", []) or []}
             for source in report.sources:
                 self._value_cell(ws, row, 1, getattr(source, "name", ""))
-                self._value_cell(ws, row, 2, getattr(source, "domain_label", ""))
-                self._value_cell(ws, row, 3, roles.get(getattr(source, "name", ""), ""))
-                self._value_cell(ws, row, 4, len(getattr(source, "metrics", []) or []))
-                self._value_cell(ws, row, 5, "، ".join(getattr(source, "periods", []) or []) or "—")
-                self._value_cell(ws, row, 6, "بله" if getattr(source, "is_report_pattern", False) else "خیر")
+                self._value_cell(ws, row, 2, getattr(source, "path", "") or "—")
+                self._value_cell(ws, row, 3, getattr(source, "file_type", "") or "—")
+                self._value_cell(ws, row, 4, getattr(source, "domain_label", ""))
+                self._value_cell(ws, row, 5, roles.get(getattr(source, "name", ""), ""))
+                self._value_cell(ws, row, 6, len(getattr(source, "metrics", []) or []))
+                self._value_cell(ws, row, 7, "، ".join(getattr(source, "periods", []) or []) or "—")
+                self._value_cell(ws, row, 8, "بله" if getattr(source, "is_report_pattern", False) else "خیر")
                 row += 1
-            self._body(ws, row - len(report.sources), row - 1, 1, 6)
+            self._body(ws, row - len(report.sources), row - 1, 1, 8)
 
         if report is not None and getattr(report, "conflicts", None):
             row += 2
@@ -1446,11 +1456,11 @@ class FolderReportWriter(ExcelReportWriter):
     def _file_list(self, wb: Workbook, result: FolderResult) -> None:
         ws = wb.create_sheet("فهرست فایل‌ها")
         self._rtl(ws)
-        self._title(ws, "فهرست فایل‌های پوشه و خلاصه هر فایل", 11)
+        self._title(ws, "فهرست فایل‌های پوشه و خلاصه هر فایل", 12)
         self._header(
             ws,
             3,
-            ["فایل", "برگه", "ردیف", "ستون", "ستون عددی", "شاخص", "ماه‌ها", "دوره‌ها", "سلول خالی", "وضعیت", "نقش منبع"],
+            ["فایل", "برگه", "ردیف", "ستون", "ستون عددی", "شاخص", "ماه‌ها", "دوره‌ها", "سلول خالی", "وضعیت", "نقش منبع", "مسیر"],
         )
         row = 4
         for item in result.files:
@@ -1465,6 +1475,7 @@ class FolderReportWriter(ExcelReportWriter):
             self._value_cell(ws, row, 9, item.missing_ratio or "—")
             self._value_cell(ws, row, 10, item.status)
             self._value_cell(ws, row, 11, item.role_label or "—")
+            self._value_cell(ws, row, 12, item.path or "—")
             self._fill(
                 ws.cell(row, 10),
                 GREEN if item.status in {"تحلیل شد", "خوانده شد"} else RED,
@@ -1474,10 +1485,11 @@ class FolderReportWriter(ExcelReportWriter):
             self._value_cell(ws, row, 1, item.get("name", ""))
             self._value_cell(ws, row, 10, "پشتیبانی نمی‌شود")
             self._value_cell(ws, row, 11, item.get("reason", ""))
+            self._value_cell(ws, row, 12, item.get("path", "") or "—")
             self._fill(ws.cell(row, 10), RED)
             row += 1
-        self._body(ws, 4, row - 1, 1, 11)
-        self._widths(ws, {"A": 40, "B": 8, "C": 10, "D": 10, "E": 12, "F": 10, "G": 50, "H": 20, "I": 12, "J": 16, "K": 30})
+        self._body(ws, 4, row - 1, 1, 12)
+        self._widths(ws, {"A": 40, "B": 8, "C": 10, "D": 10, "E": 12, "F": 10, "G": 50, "H": 20, "I": 12, "J": 16, "K": 30, "L": 60})
         ws.freeze_panes = "A4"
         self._print_setup(ws)
 

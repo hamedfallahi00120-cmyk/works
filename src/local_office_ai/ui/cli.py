@@ -53,7 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--file", "-f", help="مسیر فایل Excel ورودی")
     parser.add_argument(
         "--folder",
-        help="تحلیل همه فایل‌های Excel یک پوشه و مقایسه بین آن‌ها",
+        help=(
+            "تحلیل فایل‌های Excel یک پوشه و مقایسه بین آن‌ها؛ با "
+            "--include-documents اسناد پشتیبان هم خوانده می‌شوند"
+        ),
     )
     parser.add_argument(
         "--include-documents",
@@ -65,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--document",
+        "--documents",
         dest="documents",
         action="append",
         metavar="PATH",
