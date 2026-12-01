@@ -1,7 +1,7 @@
 # Controlled exception handling audit (P2-03, audit finding D-10)
 
 Scope: every broad `except Exception` handler in `src/local_office_ai/`.
-Baseline: `main` at the audited commit (PR #21). This document records the
+Baseline: `main` at `0601f57` (P2-02 merged). This document records the
 inventory, the classification contract and the handlers that were narrowed,
 made visible or left deliberately broad.
 
@@ -46,7 +46,11 @@ document text.
 
 ## Inventory (current HEAD)
 
-68 broad handlers remain, all classified:
+Measured with an AST walk on `main` at `0601f57`: **85** broad handlers.
+After this stage **68** remain, all classified. The 17-handler difference is
+not a deleted safety net: 17 handlers were narrowed to explicit exception
+tuples (13 listed sites; two of them cover several handlers each) and none was
+removed without a replacement contract.
 
 | Category | Handlers |
 | --- | --- |
@@ -56,12 +60,11 @@ document text.
 | `cleanup` | 6 |
 | `optional-fallback` | 3 |
 
-The audit counted 78 occurrences before this stage. The difference is not a
-deleted safety net: several handlers were narrowed to explicit exception
-tuples, and some files were reorganized by earlier merged stages. No handler
-was removed without a replacement contract.
+
 
 ## Handlers narrowed to an explicit exception contract
+
+Seventeen handlers across the sites below.
 
 | File | Handler | Was | Now |
 | --- | --- | --- | --- |

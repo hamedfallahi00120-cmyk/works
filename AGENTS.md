@@ -1063,9 +1063,10 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   (category, component, operation, exception type, identifier-only context) and
   returns a flattened, 300-character-bounded description for a warning or gate
   finding. Callers never pass raw cell values or document text.
-- `docs/EXCEPTION_HANDLING_AUDIT.md` is the inventory (68 handlers: 24
-  data-processing, 24 ui-boundary, 11 external-service, 6 cleanup,
-  3 optional-fallback) plus the narrowed handlers and the visibility fixes.
+- `docs/EXCEPTION_HANDLING_AUDIT.md` is the inventory: 85 broad handlers on
+  `main` at `0601f57`, 17 narrowed to explicit tuples, 68 remaining and
+  classified (24 data-processing, 24 ui-boundary, 11 external-service,
+  6 cleanup, 3 optional-fallback) plus the visibility fixes.
 - Failures that used to be too quiet are now visible: a sheet that cannot be
   inspected adds a run warning (not only an audit-only note); a corrupt `.xlsx`
   in a folder run is listed in `FolderResult.unsupported` instead of

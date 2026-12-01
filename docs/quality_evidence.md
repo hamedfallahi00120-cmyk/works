@@ -1645,10 +1645,11 @@ checks.
 
 ### P2-03 controlled exception handling (audit finding D-10)
 
-The audit counted 78 `except Exception` handlers in `src/`. Replacing them
+A measured AST walk on `main` at `0601f57` found 85 `except Exception`
+handlers in `src/` (the audit's 78 was an earlier snapshot). Replacing them
 blindly would have removed real protections (one bad file must not stop a
 folder run, a UI worker must not crash the window), so the stage classified
-them instead.
+them instead: 17 narrowed to explicit tuples, 68 remaining and classified.
 
 Contract: every broad handler carries `# boundary: <category>` and the shared
 `core/error_boundary.py` helpers log a structured, bounded line. The inventory
