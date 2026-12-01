@@ -1024,6 +1024,30 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   key, a year key, a month key, clean/analytical profile independence and
   serialization. Audit finding D-05 is closed.
 
+### P2-02 percentage semantics and normalization
+
+- `excel/normalization.py` owns one percentage contract: a cell with an explicit
+  percent marker is a fractional ratio (`۲۵ درصد`, `25%`, `۲۵٪`, `25 percent`,
+  `25 pct`, `25％`, `۲۵﹪` all become `Decimal("0.25")`). `strip_percent_markers`
+  is the single recogniser used by `parse_number`, `parse_value` and
+  `looks_like_number`; `PERCENT_MARKERS` covers `%`, `٪`, `％`, `﹪`.
+- A bare number is never forced to a ratio: `25` stays `25`, `0.25` stays
+  `0.25`. The marker, not the column header, decides. The raw source text is
+  preserved on `NormalizedValue.raw`.
+- A percentage word inside prose (`۲۵ درصد از کل`, `25% increase`) does not turn
+  the whole cell into a number; `parse_value` keeps it text while `parse_number`
+  reports `0.25` with the `embedded-in-text` method.
+- Percentage change computed by the reporting layer is a different quantity and
+  stays in percentage points. `request_report._period_compare_sheet` and
+  `folder_workflow._file_comparison` now use `PERCENT_POINTS_FORMAT`
+  (`0.00"%"`), not Excel's `%` format, which would multiply the stored points by
+  100 again. Display formatting stays separate from the value.
+- `tests/test_percentage_semantics.py` (17 tests) covers twelve equivalent
+  spellings, raw preservation, bare numbers, prose, a mixed `درصد` column whose
+  mean is `0.25` and total is `None`, a real period-comparison cell stored as
+  `19.35` with a points format, and the folder share cell (`100` points).
+  Audit finding D-11 is closed.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
@@ -1300,6 +1324,10 @@ is such a file: 4 sheets labelled 1403/1404, 4 labelled 1404/1405, heaviest over
   `reference`) out. `tests/test_deploy_manifest.py` enforces it.
 - A missing monthly grid is reported as «دوره ماهانه شناسایی نشد», never as «0 ماه».
 - Scale words (هزار/میلیون/میلیارد/همت) multiply the parsed `Decimal`; never drop them.
+- A marked percentage is a fractional ratio in every spelling (`۲۵ درصد`, `25%`,
+  `۲۵٪`, `25 percent` → `0.25`); a bare number stays as written. Computed
+  percentage change stays in points and uses a points display format, never
+  Excel's scaling `%` format.
 - `config/synonyms.json` is a matching aid only: never rewrite `institution_raw` or cell text.
 - AI number comparison uses `NumberComparisonPolicy` with zero tolerance. Do not reintroduce
   a relative tolerance for financial figures.

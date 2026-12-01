@@ -8,6 +8,18 @@ Design rules
   interpretation changes the meaning (day/month swap, thousands separator),
   they say which rule was applied.
 * Money is produced as :class:`decimal.Decimal`, never as binary float.
+
+Percentage contract
+-------------------
+A cell value that carries an explicit percent marker is stored as a
+*fractional ratio*: ``25%``, ``۲۵ درصد``, ``25 percent`` and ``۲۵٪`` all become
+``Decimal("0.25")``.  This is the single internal representation, mirroring
+Excel's native percent semantics.  A bare number (``0.25`` or ``25``) is left
+untouched; the marker, not the column header, decides.  Percentage *change*
+computed later by the reporting/reconciliation layer is a different quantity
+and is stored in percentage points (``12.5`` means a +12.5% change); it must be
+displayed with a points format, never Excel's ``%`` format, which would
+multiply it by 100 a second time.
 """
 
 from __future__ import annotations
@@ -41,6 +53,34 @@ CURRENCY_TOKENS = (
     "تومان", "تومن", "ریال", "ريال", "درهم", "دلار", "یورو",
     "tooman", "toman", "rial", "irr", "usd", "eur", "$", "€", "£",
 )
+
+# Explicit percent markers: ASCII %, Arabic ٪, fullwidth ％ and small ﹪.
+# The Persian/Arabic/English words are matched separately so ``۲۵ درصد`` and
+# ``25 percent`` carry the same meaning as ``25%``.
+PERCENT_SCALE = Decimal("100")
+PERCENT_MARKERS = ("%", "٪", "％", "﹪")
+_PERCENT_WORD_RE = re.compile(
+    r"(?<![^\W\d_])(?:درصد(?:ی)?|percent(?:age)?|pct)(?![^\W\d_])",
+    re.IGNORECASE,
+)
+
+
+def strip_percent_markers(text: str) -> tuple[str, bool]:
+    """Remove an explicit percent marker and report whether one was present.
+
+    Only a marker makes a number a ratio.  ``25`` alone stays a count, so a
+    percentage column of bare numbers keeps its source meaning.
+    """
+    found = False
+    for marker in PERCENT_MARKERS:
+        if marker in text:
+            found = True
+            text = text.replace(marker, " ")
+    if _PERCENT_WORD_RE.search(text):
+        found = True
+        text = _PERCENT_WORD_RE.sub(" ", text)
+    return text, found
+
 
 # Scale words carry a magnitude, not a currency. They must multiply the parsed
 # figure, otherwise "۲ میلیون تومان" silently becomes 2 instead of 2,000,000.
@@ -465,9 +505,7 @@ def parse_number(
             unit = token
             lowered = lowered.replace(token, " ")
             break
-    percent = "%" in lowered or "٪" in lowered
-    if percent:
-        lowered = lowered.replace("%", " ").replace("٪", " ")
+    lowered, percent = strip_percent_markers(lowered)
 
     scaled_sum = _parse_scaled_sum(lowered)
     if scaled_sum is not None:
@@ -476,7 +514,7 @@ def parse_number(
             total = -total
             warnings.append("negative word applied")
         if percent:
-            total = total / Decimal(100)
+            total = total / PERCENT_SCALE
             warnings.append("percent converted to fraction")
         if unit:
             warnings.append(f"currency unit removed: {unit}")
@@ -544,7 +582,7 @@ def parse_number(
     if scale_multiplier is not None:
         value = value * scale_multiplier
     if percent:
-        value = value / Decimal(100)
+        value = value / PERCENT_SCALE
         warnings.append("percent converted to fraction")
     if unit:
         warnings.append(f"currency unit removed: {unit}")
@@ -675,7 +713,8 @@ def looks_like_number(text: Any) -> bool:
     value = strip_invisible(normalize_digits(text)).strip()
     if not value or value.upper() in EXCEL_ERRORS or not re.search(r"\d", value):
         return False
-    letters = re.sub(r"[\d\s.,٬٫'’_%٪()\[\]+*/\-−–—]", "", value)
+    value, _ = strip_percent_markers(value)
+    letters = re.sub(r"[\d\s.,٬٫'’_%٪％﹪()\[\]+*/\-−–—]", "", value)
     if letters:
         lowered = value.lower()
         for token in CURRENCY_TOKENS:
@@ -684,7 +723,7 @@ def looks_like_number(text: Any) -> bool:
             lowered = lowered.replace(token.lower(), " ")
         for token in ("حدود", "تقریبا", "تقریباً", "بالغ"):
             lowered = lowered.replace(token, " ")
-        letters = re.sub(r"[\d\s.,٬٫'’_%٪()\[\]+*/\-−–—]", "", lowered)
+        letters = re.sub(r"[\d\s.,٬٫'’_%٪％﹪()\[\]+*/\-−–—]", "", lowered)
         return not letters
     return True
 
