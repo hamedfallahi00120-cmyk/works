@@ -56,6 +56,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="تحلیل همه فایل‌های Excel یک پوشه و مقایسه بین آن‌ها",
     )
     parser.add_argument(
+        "--include-documents",
+        action="store_true",
+        help=(
+            "در تحلیل پوشه، اسناد پشتیبانی‌شده (DOCX/PDF/PPTX/CSV/TXT/تصویر) را هم "
+            "بخوان؛ این اسناد فقط زمینه/الگو هستند و در جمع عددی وارد نمی‌شوند"
+        ),
+    )
+    parser.add_argument(
+        "--document",
+        dest="documents",
+        action="append",
+        metavar="PATH",
+        help="افزودن یک سند پشتیبان مشخص به تحلیل پوشه (قابل تکرار)",
+    )
+    parser.add_argument(
         "--request",
         "-r",
         help="درخواست کاربر به زبان فارسی (نوع تحلیل و شاخص‌های هدف از همین متن خوانده می‌شود)",
@@ -196,6 +211,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.folder:
         return _run_folder(settings, args, profile, report_date=report_date)
+
+    if args.include_documents or args.documents:
+        print(
+            "خطا: --include-documents و --document فقط همراه با --folder معنا دارند.",
+            file=sys.stderr,
+        )
+        return 2
 
     if not args.file:
         print("خطا: مسیر فایل ورودی لازم است. مثال: --file \"C:\\data\\book.xlsx\"", file=sys.stderr)
@@ -399,6 +421,8 @@ def _run_folder(
             output=args.output,
             output_format=args.output_format,
             profile=profile,
+            documents=args.documents,
+            include_documents=args.include_documents,
             template=args.template,
             keep_template_figures=args.keep_template_figures,
             report_date=report_date,
@@ -411,9 +435,18 @@ def _run_folder(
         return int(ExitCode.FAILED)
     print(f"تعداد فایل: {len(result.files)}")
     for item in result.files:
-        print(f"  - {item.name}: {item.status} | شاخص {item.metrics} | ماه‌ها {item.months or '—'}")
+        role = f" | نقش: {item.role_label}" if item.role_label else ""
+        print(
+            f"  - {item.name}: {item.status}{role} | شاخص {item.metrics} | "
+            f"ماه‌ها {item.months or '—'}"
+        )
         if item.error:
             print(f"      خطا: {item.error}")
+    for item in result.unsupported:
+        print(
+            f"  - {item['name']}: پشتیبانی نمی‌شود | {item['reason']}",
+            file=sys.stderr,
+        )
     if result.output_path:
         print(f"خروجی: {result.output_path}")
     gate = getattr(result, "quality_gate", None)
