@@ -48,7 +48,11 @@ from local_office_ai.excel.period_integration import PeriodIntegration
 from local_office_ai.excel.ranking_answers import build_rankings
 from local_office_ai.excel.report_writer import ExcelReportWriter
 from local_office_ai.excel.semantic_matching import match_across_sources
-from local_office_ai.ingestion.reader import DocumentReader
+from local_office_ai.ingestion.reader import (
+    EXCEL_SUFFIXES,
+    SUPPORTED_DOCUMENT_SUFFIXES,
+    DocumentReader,
+)
 from local_office_ai.quality import (
     QualityGate,
     RunStatus,
@@ -125,6 +129,8 @@ class FileOutcome:
     analysis: Any = None
     integration: Any = None
     document: Any = None
+    role: str = ""
+    role_label: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -142,6 +148,8 @@ class FileOutcome:
             "status": self.status,
             "error": self.error,
             "file_type": getattr(self.document, "kind", "") if self.document is not None else "xlsx",
+            "role": self.role,
+            "role_label": self.role_label,
         }
 
 
@@ -170,6 +178,8 @@ class FolderResult:
     ai_required: bool = False
     input_unchanged: bool = True
     report: Any = None
+    # Files found in an opted-in mixed folder that this application cannot read.
+    unsupported: list[dict[str, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     status: str = "completed"
 
@@ -240,6 +250,7 @@ class FolderResult:
                 else self.report
             ),
             "files": [item.to_dict() for item in self.files],
+            "unsupported": [dict(item) for item in self.unsupported],
             "warnings": list(self.warnings),
             "status": self.status,
         }
@@ -272,11 +283,13 @@ class FolderWorkflow:
         selected: Sequence[Path | str] | None = None,
         sources: Sequence[Path | str] | None = None,
         documents: Sequence[Path | str] | None = None,
+        include_documents: bool = False,
         template: Path | str | None = None,
         keep_template_figures: bool = False,
         report_date: date | None = None,
     ) -> FolderResult:
         source = Path(folder).expanduser().resolve()
+        unsupported_paths: list[tuple[Path, str]] = []
         if sources is not None:
             files = [Path(item).expanduser().resolve() for item in sources]
             missing = [path for path in files if not path.is_file()]
@@ -291,16 +304,27 @@ class FolderWorkflow:
         else:
             if not source.is_dir():
                 raise EngineError(f"پوشه پیدا نشد: {source}")
-            files = self.scan(source)
+            files = self.scan(source, include_documents=include_documents)
+            unsupported_paths = (
+                self.scan_unsupported(source) if include_documents else []
+            )
         if selected is not None:
             allowed = {Path(item).expanduser().resolve() for item in selected}
             files = [path for path in files if path.resolve() in allowed]
+            unsupported_paths = [
+                (path, reason)
+                for path, reason in unsupported_paths
+                if path.resolve() in allowed
+            ]
         documents_paths = [Path(item).expanduser().resolve() for item in (documents or [])]
+        seen_documents = {str(path).casefold() for path in documents_paths}
         # A selected source list may contain Word/PDF/PPTX alongside workbooks:
         # those are read as supporting/pattern documents, never as Excel data.
         for path in list(files):
-            if path.suffix.lower() not in {".xlsx", ".xlsm"}:
-                documents_paths.append(path)
+            if path.suffix.lower() not in EXCEL_SUFFIXES:
+                if str(path).casefold() not in seen_documents:
+                    documents_paths.append(path)
+                    seen_documents.add(str(path).casefold())
                 files.remove(path)
         intent = resolve_output_intent(
             explicit_format=output_format,
@@ -314,6 +338,16 @@ class FolderWorkflow:
                 "قالب با قالب خروجی انتخاب‌شده هم‌خوان نیست."
             )
         result = FolderResult(folder=str(source), request=(request or "").strip())
+        for path, reason in unsupported_paths:
+            result.unsupported.append(
+                {
+                    "name": path.name,
+                    "path": str(path),
+                    "suffix": path.suffix.lower(),
+                    "reason": reason,
+                }
+            )
+            result.warnings.append(f"{path.name}: {reason}")
         ai_required = bool(require_ai or request_requires_ai(request))
         result.ai_requested = bool(use_ai)
         result.ai_required = ai_required
@@ -445,6 +479,14 @@ class FolderWorkflow:
             indicator_periods=result.indicator_periods,
             accident_semantics=result.accident_semantics,
         )
+        role_by_name = {
+            role.source: role for role in getattr(result.multi_source, "roles", []) or []
+        }
+        for item in result.files:
+            role = role_by_name.get(item.name)
+            if role is not None:
+                item.role = role.role
+                item.role_label = role.label_fa
         primary_outcome = max(
             (item for item in result.files if item.analysis is not None),
             key=lambda item: (item.metrics, item.rows),
@@ -728,10 +770,48 @@ class FolderWorkflow:
         return result
 
     # ------------------------------------------------------------------ #
-    def scan(self, folder: Path, *, recursive: bool = True) -> list[Path]:
+    def scan(
+        self,
+        folder: Path,
+        *,
+        recursive: bool = True,
+        include_documents: bool = False,
+    ) -> list[Path]:
+        allowed = set(EXCEL_SUFFIXES)
+        if include_documents:
+            allowed |= SUPPORTED_DOCUMENT_SUFFIXES
+        found: list[Path] = []
+        for path in self._iter_files(folder, recursive=recursive):
+            suffix = path.suffix.lower()
+            if suffix not in allowed:
+                continue
+            if suffix in EXCEL_SUFFIXES and not self._is_workbook(path):
+                continue
+            found.append(path)
+        return sorted(found, key=lambda item: str(item).casefold())
+
+    def scan_unsupported(
+        self, folder: Path, *, recursive: bool = True
+    ) -> list[tuple[Path, str]]:
+        """List files that a mixed-folder run cannot read, with the reason."""
+
+        found: list[tuple[Path, str]] = []
+        for path in self._iter_files(folder, recursive=recursive):
+            suffix = path.suffix.lower()
+            if suffix in {".xls", ".doc", ".ppt"}:
+                found.append(
+                    (path, "قالب قدیمی است؛ ابتدا به xlsx، docx یا pptx تبدیل شود.")
+                )
+            elif suffix not in SUPPORTED_DOCUMENT_SUFFIXES:
+                found.append((path, f"قالب «{suffix or 'بدون پسوند'}» پشتیبانی نمی‌شود."))
+            elif suffix in EXCEL_SUFFIXES and not self._is_workbook(path):
+                found.append((path, "فایل Excel معتبر یا قابل خواندن نیست."))
+        return sorted(found, key=lambda item: str(item[0]).casefold())
+
+    @staticmethod
+    def _iter_files(folder: Path, *, recursive: bool = True):
         root = Path(folder).resolve()
         iterator = root.rglob("*") if recursive else root.iterdir()
-        found: list[Path] = []
         for path in iterator:
             try:
                 if path.is_symlink() or not path.is_file():
@@ -739,14 +819,11 @@ class FolderWorkflow:
                 relative = path.relative_to(root)
                 if any(part.lower() in _SKIP_DIRS for part in relative.parts[:-1]):
                     continue
-                if path.name.startswith(("~$", ".")) or path.suffix.lower() not in {".xlsx", ".xlsm"}:
+                if path.name.startswith(("~$", ".")):
                     continue
-                if not self._is_workbook(path):
-                    continue
-                found.append(path)
             except (OSError, ValueError):
                 continue
-        return sorted(found, key=lambda item: str(item).casefold())
+            yield path
 
     @staticmethod
     def _is_workbook(path: Path) -> bool:
@@ -915,17 +992,25 @@ class FolderReportWriter(ExcelReportWriter):
         row = 3
         self._header(ws, row, ["موضوع", "مقدار"])
         row += 1
-        analyzed = sum(1 for item in result.files if item.status in {"تحلیل شد", "خوانده شد"})
-        failed = len(result.files) - analyzed
+        analyzed = sum(1 for item in result.files if item.analysis is not None)
+        documents = sum(
+            1
+            for item in result.files
+            if item.document is not None and item.status == "خوانده شد"
+        )
+        failed = len(result.files) - analyzed - documents
+        unsupported = len(result.unsupported)
         info = [
             ("پوشه", result.folder),
             ("تعداد فایل", len(result.files)),
-            ("فایل‌های تحلیل‌شده", analyzed),
+            ("فایل‌های Excel تحلیل‌شده", analyzed),
+            ("اسناد پشتیبان/الگو خوانده‌شده (بدون جمع عددی)", documents),
             ("فایل‌های ناموفق", failed),
+            ("فایل‌های پشتیبانی‌نشده", unsupported),
             ("تعداد شاخص مشترک", len(result.metrics)),
             ("تطبیق معنایی بین منابع", self._matching_summary(result)),
             ("دوره تحلیل", result.period or "—"),
-            ("وضعیت", "کامل" if failed == 0 else "با هشدار"),
+            ("وضعیت", "کامل" if failed == 0 and unsupported == 0 else "با هشدار"),
             ("درخواست کاربر", result.request or "—"),
             ("تفسیر درخواست", self._request_reading(result) or "—"),
             ("پاسخ درخواست", self._folder_answer(result, merged) or "—"),
@@ -1121,18 +1206,24 @@ class FolderReportWriter(ExcelReportWriter):
             row += 2
             self._section(ws, row, "منابع و دامنه", 8)
             row += 1
-            self._header(ws, row, ["منبع", "دامنه", "نقش", "شاخص", "دوره‌ها", "الگو"])
+            self._header(
+                ws,
+                row,
+                ["منبع", "مسیر", "نوع فایل", "دامنه", "نقش", "شاخص", "دوره‌ها", "الگو"],
+            )
             row += 1
             roles = {getattr(item, "source", ""): getattr(item, "label_fa", "") for item in getattr(report, "roles", []) or []}
             for source in report.sources:
                 self._value_cell(ws, row, 1, getattr(source, "name", ""))
-                self._value_cell(ws, row, 2, getattr(source, "domain_label", ""))
-                self._value_cell(ws, row, 3, roles.get(getattr(source, "name", ""), ""))
-                self._value_cell(ws, row, 4, len(getattr(source, "metrics", []) or []))
-                self._value_cell(ws, row, 5, "، ".join(getattr(source, "periods", []) or []) or "—")
-                self._value_cell(ws, row, 6, "بله" if getattr(source, "is_report_pattern", False) else "خیر")
+                self._value_cell(ws, row, 2, getattr(source, "path", "") or "—")
+                self._value_cell(ws, row, 3, getattr(source, "file_type", "") or "—")
+                self._value_cell(ws, row, 4, getattr(source, "domain_label", ""))
+                self._value_cell(ws, row, 5, roles.get(getattr(source, "name", ""), ""))
+                self._value_cell(ws, row, 6, len(getattr(source, "metrics", []) or []))
+                self._value_cell(ws, row, 7, "، ".join(getattr(source, "periods", []) or []) or "—")
+                self._value_cell(ws, row, 8, "بله" if getattr(source, "is_report_pattern", False) else "خیر")
                 row += 1
-            self._body(ws, row - len(report.sources), row - 1, 1, 6)
+            self._body(ws, row - len(report.sources), row - 1, 1, 8)
 
         if report is not None and getattr(report, "conflicts", None):
             row += 2
@@ -1370,11 +1461,11 @@ class FolderReportWriter(ExcelReportWriter):
     def _file_list(self, wb: Workbook, result: FolderResult) -> None:
         ws = wb.create_sheet("فهرست فایل‌ها")
         self._rtl(ws)
-        self._title(ws, "فهرست فایل‌های پوشه و خلاصه هر فایل", 10)
+        self._title(ws, "فهرست فایل‌های پوشه و خلاصه هر فایل", 13)
         self._header(
             ws,
             3,
-            ["فایل", "برگه", "ردیف", "ستون", "ستون عددی", "شاخص", "ماه‌ها", "دوره‌ها", "سلول خالی", "وضعیت"],
+            ["فایل", "برگه", "ردیف", "ستون", "ستون عددی", "شاخص", "ماه‌ها", "دوره‌ها", "سلول خالی", "وضعیت", "نقش منبع", "مسیر", "یادداشت"],
         )
         row = 4
         for item in result.files:
@@ -1388,10 +1479,24 @@ class FolderReportWriter(ExcelReportWriter):
             self._value_cell(ws, row, 8, item.periods or "—")
             self._value_cell(ws, row, 9, item.missing_ratio or "—")
             self._value_cell(ws, row, 10, item.status)
-            self._fill(ws.cell(row, 10), GREEN if item.status == "تحلیل شد" else RED)
+            self._value_cell(ws, row, 11, item.role_label or "—")
+            self._value_cell(ws, row, 12, item.path or "—")
+            self._value_cell(ws, row, 13, item.error or "—")
+            self._fill(
+                ws.cell(row, 10),
+                GREEN if item.status in {"تحلیل شد", "خوانده شد"} else RED,
+            )
             row += 1
-        self._body(ws, 4, row - 1, 1, 10)
-        self._widths(ws, {"A": 40, "B": 8, "C": 10, "D": 10, "E": 12, "F": 10, "G": 50, "H": 20, "I": 12, "J": 16})
+        for item in result.unsupported:
+            self._value_cell(ws, row, 1, item.get("name", ""))
+            self._value_cell(ws, row, 10, "پشتیبانی نمی‌شود")
+            self._value_cell(ws, row, 11, "—")
+            self._value_cell(ws, row, 12, item.get("path", "") or "—")
+            self._value_cell(ws, row, 13, item.get("reason", ""))
+            self._fill(ws.cell(row, 10), RED)
+            row += 1
+        self._body(ws, 4, row - 1, 1, 13)
+        self._widths(ws, {"A": 40, "B": 8, "C": 10, "D": 10, "E": 12, "F": 10, "G": 50, "H": 20, "I": 12, "J": 16, "K": 30, "L": 60, "M": 50})
         ws.freeze_panes = "A4"
         self._print_setup(ws)
 

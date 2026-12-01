@@ -76,6 +76,8 @@ def _extract_numbers(text: str) -> list[str]:
 class EvidenceSource:
     source_id: str
     filename: str
+    path: str = ""
+    file_type: str = ""
     sheet: str = ""
     block: str = ""
     address: str = ""
@@ -91,6 +93,8 @@ class EvidenceSource:
         return {
             "source_id": self.source_id,
             "filename": self.filename,
+            "path": self.path,
+            "file_type": self.file_type,
             "sheet": self.sheet,
             "block": self.block,
             "address": self.address,
@@ -260,6 +264,8 @@ class EvidenceBuilder:
         self,
         *,
         filename: str,
+        path: str = "",
+        file_type: str = "",
         sheet: str = "",
         block: str = "",
         address: str = "",
@@ -281,6 +287,8 @@ class EvidenceBuilder:
         source = EvidenceSource(
             source_id=source_id,
             filename=filename,
+            path=path,
+            file_type=file_type,
             sheet=sheet,
             block=block,
             address=location,
@@ -477,6 +485,19 @@ class EvidenceBuilder:
         return self.finalize()
 
     def from_multi_source(self, report: Any, *, source_name: str = "") -> EvidencePackage:
+        # A supporting document has no cell claim, so register its file identity
+        # explicitly.  Workbook provenance stays cell-based as before.
+        for profile in getattr(report, "sources", None) or []:
+            filename = str(getattr(profile, "name", "") or "")
+            file_type = str(getattr(profile, "file_type", "") or "")
+            if not filename or file_type.lower() in {"xlsx", "xlsm"}:
+                continue
+            self.add_source(
+                filename=filename,
+                path=str(getattr(profile, "path", "") or ""),
+                file_type=file_type,
+                validation_status=VALIDATION_PASS,
+            )
         for comparison in getattr(report, "comparisons", None) or []:
             source_a = str(getattr(comparison, "source_a", "") or source_name)
             source_b = str(getattr(comparison, "source_b", "") or source_name)
