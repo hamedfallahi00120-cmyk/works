@@ -819,7 +819,81 @@ def build_provenance_ledger(
     _add_reconciliation_records(ledger, analysis, filename, cells)
     _add_period_records(ledger, analysis, filename, columns, cells)
     _add_answer_records(ledger, analysis, filename, primary_metrics, cells)
+    add_ranking_provenance(ledger, getattr(analysis, "ranking", None))
     _link_related_records(ledger)
+    return ledger
+
+
+def add_ranking_provenance(ledger: ProvenanceLedger, ranking: Any) -> ProvenanceLedger:
+    """Record every ranked value against the cell the ranking read.
+
+    A rank is derived from one source cell, so the record points at that cell
+    and keeps the rank, period and unit.  An entry without an address cannot be
+    traced and is left out of the ledger rather than recorded without evidence.
+    """
+
+    for result in getattr(ranking, "results", []) or []:
+        if not getattr(result, "ok", False):
+            continue
+        dimension = str(getattr(result, "dimension", "") or "")
+        metric = str(getattr(result, "metric", "") or "")
+        for entry in getattr(result, "entries", []) or []:
+            addresses = [
+                address
+                for address in (
+                    list(getattr(entry, "addresses", []) or [])
+                    or [str(getattr(entry, "address", "") or "")]
+                )
+                if address
+            ]
+            if not addresses:
+                continue
+            sheet = str(getattr(entry, "sheet", "") or "")
+            label = str(getattr(entry, "label", "") or "")
+            filename = str(getattr(entry, "filename", "") or "") or ledger.filename
+            sources = [
+                ProvenanceSource(
+                    filename=filename,
+                    sheet=sheet,
+                    block=str(getattr(entry, "block", "") or ""),
+                    cell=address,
+                    label=label,
+                    original_value=_text(getattr(entry, "value", "")),
+                    normalized_value=_text(getattr(entry, "value", "")),
+                    period=str(getattr(entry, "period", "") or ""),
+                    note="سلول منبع رتبه",
+                )
+                for address in addresses
+            ]
+            ledger.add(
+                ProvenanceRecord(
+                    key=(
+                        "ranking."
+                        + dimension
+                        + "."
+                        + metric.replace(" ", "_")
+                        + "."
+                        + label.replace(" ", "_")
+                    ),
+                    filename=filename,
+                    sheet=sheet,
+                    block=str(getattr(entry, "block", "") or ""),
+                    cell="؛ ".join(addresses),
+                    original_label=label,
+                    normalized_label=label,
+                    original_value=_text(getattr(entry, "value", "")),
+                    normalized_value=_text(getattr(entry, "value", "")),
+                    period=str(getattr(entry, "period", "") or ""),
+                    unit=str(getattr(entry, "unit", "") or ""),
+                    operation=f"رتبه‌بندی {getattr(result, 'dimension_label', dimension)}",
+                    formula="",
+                    validation_status=GateStatus.PASS.value,
+                    sources=sources,
+                    derived=True,
+                    important=True,
+                    notes=[f"رتبه {getattr(entry, 'rank', '')}"],
+                )
+            )
     return ledger
 
 

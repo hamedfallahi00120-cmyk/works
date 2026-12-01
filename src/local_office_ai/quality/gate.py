@@ -293,6 +293,64 @@ def _build_validity(
     )
 
 
+def _delivered_rankings(generation: Any, report_content: Any) -> list[Any]:
+    """Ranking rows that really reached the report content or artifact."""
+
+    from local_office_ai.reporting.delivery import (
+        delivered_rankings_from_content,
+        extract_delivered_rankings,
+    )
+
+    delivered: list[Any] = []
+    if generation is not None:
+        path = str(getattr(generation, "output_path", "") or "")
+        if path:
+            delivered.extend(extract_delivered_rankings(path))
+    elif report_content is not None:
+        delivered.extend(delivered_rankings_from_content(report_content))
+    return delivered
+
+
+def _ranking_evidence(analyses: list[Any]) -> dict[str, Any]:
+    """What the ranking engine recorded, including its failure reasons."""
+
+    payloads = [
+        getattr(analysis, "ranking", None)
+        for analysis in analyses or []
+        if getattr(analysis, "ranking", None) is not None
+    ]
+    results = [
+        result
+        for payload in payloads
+        for result in (getattr(payload, "results", []) or [])
+    ]
+    return {
+        "requested": any(bool(getattr(item, "requested", False)) for item in payloads),
+        "statuses": sorted({str(getattr(item, "status", "")) for item in results}),
+        "ranked": sum(1 for item in results if getattr(item, "ok", False)),
+        "metrics": sorted(
+            {
+                str(getattr(item, "metric", ""))
+                for item in results
+                if getattr(item, "metric", "")
+            }
+        ),
+        "available_metrics": sorted(
+            {
+                str(name)
+                for payload in payloads
+                for name in (getattr(payload, "available_metrics", []) or [])
+            }
+        )[:12],
+        "reasons": [
+            warning
+            for result in results
+            if not getattr(result, "ok", False)
+            for warning in (getattr(result, "warnings", []) or [])
+        ][:5],
+    }
+
+
 def _delivered_comparisons(generation: Any, report_content: Any) -> list[Any]:
     """Comparison rows that really reached the report content or artifact."""
 
@@ -378,6 +436,7 @@ class QualityGate:
                 request=request,
                 comparison_count=self._comparison_count(analysis),
                 delivered=delivered,
+                delivered_rankings=_delivered_rankings(generation, report_content),
                 finalized=generation is not None,
             )
         )
@@ -472,9 +531,13 @@ class QualityGate:
                     )
                 )
 
-        from local_office_ai.quality.provenance import add_indicator_provenance
+        from local_office_ai.quality.provenance import (
+            add_indicator_provenance,
+            add_ranking_provenance,
+        )
 
         add_indicator_provenance(merged, getattr(result, "indicator_periods", None))
+        add_ranking_provenance(merged, getattr(result, "ranking", None))
 
         analyses = [item.analysis for item in outcomes]
         stages: list[GateStageResult] = []
@@ -512,6 +575,10 @@ class QualityGate:
                         request=request if request is not None else getattr(result, "request", ""),
                         comparison_count=self._comparison_count(result),
                         delivered=_delivered_comparisons(generation, report_content),
+                        delivered_rankings=_delivered_rankings(generation, report_content),
+                        ranking_available=len(
+                            getattr(getattr(result, "ranking", None), "ranked", []) or []
+                        ),
                         finalized=generation is not None,
                     )
                 )
@@ -1724,6 +1791,8 @@ class QualityGate:
         request: str | None = None,
         comparison_count: int = 0,
         delivered: list[Any] | None = None,
+        delivered_rankings: list[Any] | None = None,
+        ranking_available: int = 0,
         finalized: bool = False,
     ) -> GateStageResult:
         """Check that the user's actual request produced a delivered answer.
@@ -1732,7 +1801,9 @@ class QualityGate:
         internal calculation is not delivery either.  When the request names a
         comparison, the comparison must appear in the report content or the
         final artifact; otherwise this stage fails so the delivery cannot be
-        reported as ``COMPLETED``.
+        reported as ``COMPLETED``.  A ranking request behaves the same way: a
+        descriptive statistic is not a ranking, so a missing ranking is a
+        failure, not a warning.
         """
 
         from local_office_ai.ai.request_analyzer import (
@@ -1744,6 +1815,7 @@ class QualityGate:
         from local_office_ai.reporting.delivery import covers_expected
 
         delivered = list(delivered or [])
+        delivered_rankings = list(delivered_rankings or [])
         analyses = [item for item in analyses or [] if item is not None]
         intent = None
         for analysis in analyses:
@@ -1880,15 +1952,71 @@ class QualityGate:
                         evidence={"years": years},
                     )
                 )
-        if SCOPE_RANKING in scopes and "ranking" not in kinds:
-            status = worst_status([status, GateStatus.WARNING])
-            checks.append(
-                _finding(
-                    "request-ranking",
-                    GateStatus.WARNING,
-                    "درخواست رتبه‌بندی/بیشترین-کمترین داده شد اما پاسخ رتبه‌بندی ثبت نشد.",
-                )
+        ranking_answers = [
+            answer
+            for answer in answers
+            if _text(getattr(answer, "kind", "")) == "ranking"
+            and getattr(answer, "verified", None) is not False
+        ]
+        if SCOPE_RANKING in scopes:
+            ranking_evidence = _ranking_evidence(analyses)
+            ranking_evidence["answers"] = len(ranking_answers)
+            ranking_evidence["available_rankings"] = int(ranking_available)
+            ranking_evidence["delivered"] = len(delivered_rankings)
+            source_ranking = (
+                _text(getattr(intent, "ranking_dimension", "")) == "source"
             )
+            if source_ranking:
+                # A cross-file ranking can only be answered by the folder-level
+                # ranking; a per-file ranking is a different question.
+                produced = int(ranking_available)
+                ranking_evidence["source_ranking"] = True
+            else:
+                produced = len(ranking_answers) or int(ranking_available)
+            if not produced:
+                status = GateStatus.FAIL
+                reasons = "؛ ".join(ranking_evidence.get("reasons", [])[:2])
+                checks.append(
+                    _finding(
+                        "request-ranking",
+                        GateStatus.FAIL,
+                        "درخواست رتبه‌بندی/بیشترین-کمترین داده شد اما هیچ رتبه‌بندی معتبری "
+                        "تولید نشد؛ آمار توصیفی جای رتبه‌بندی را نمی‌گیرد."
+                        + (f" دلیل: {reasons}" if reasons else ""),
+                        evidence=ranking_evidence,
+                    )
+                )
+            elif finalized and delivered_rankings:
+                checks.append(
+                    _finding(
+                        "request-ranking",
+                        GateStatus.PASS,
+                        "رتبه‌بندی درخواستی با نشانی منبع در گزارش نهایی تحویل شد.",
+                        evidence=ranking_evidence,
+                    )
+                )
+            elif finalized and not delivered_rankings:
+                status = GateStatus.FAIL
+                checks.append(
+                    _finding(
+                        "request-ranking-not-delivered",
+                        GateStatus.FAIL,
+                        "رتبه‌بندی محاسبه شد اما در محتوای گزارش نهایی وجود ندارد.",
+                        evidence=ranking_evidence,
+                    )
+                )
+            else:
+                status = worst_status([status, GateStatus.WARNING])
+                checks.append(
+                    _finding(
+                        "request-ranking-pending",
+                        GateStatus.WARNING,
+                        "رتبه‌بندی محاسبه شد اما گزارش نهایی هنوز تولید نشده است؛ "
+                        "تحویل آن پس از ساخت خروجی بررسی می‌شود.",
+                        evidence=ranking_evidence,
+                    )
+                )
+
         if SCOPE_TREND in scopes and "trend" not in kinds:
             status = worst_status([status, GateStatus.WARNING])
             checks.append(

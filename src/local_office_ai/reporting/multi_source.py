@@ -180,6 +180,43 @@ def _report_sources(result: Any, files: list[Any]) -> list[ReportSource]:
     return sources
 
 
+def _ranking_table(ranking: Any) -> ReportTable | None:
+    """One row per ranked cross-source value, with its source cell address."""
+
+    results = [item for item in getattr(ranking, "results", []) or [] if item.ok]
+    if not results:
+        return None
+    rows: list[list[str]] = []
+    for item in results[:5]:
+        for entry in item.entries[:25]:
+            rows.append(
+                [
+                    str(entry.rank),
+                    _text(entry.label),
+                    _number(entry.value),
+                    _text(entry.period or item.period) or "—",
+                    _text(entry.unit or item.unit) or "—",
+                    _text(entry.source) or "—",
+                    _text(item.dimension_label),
+                    "رتبه برابر با مقدار مساوی" if entry.tied else "—",
+                ]
+            )
+    if not rows:
+        return None
+    return ReportTable(
+        "رتبه‌بندی درخواستی",
+        ["رتبه", "برچسب", "مقدار", "دوره", "واحد", "منبع", "بُعد رتبه‌بندی", "توضیح"],
+        rows,
+        caption="جدول رتبه‌بندی محاسبه‌شده با Python",
+        source_note=(
+            "هر ردیف مقدار یک سلول مشخص است؛ رتبه‌های مساوی حفظ شده و ترتیب ردیف "
+            "مبنای شکستن برابرها نبوده است."
+        ),
+        statistical_note="رتبه‌بندی فقط روی مقادیر هم‌واحد، هم‌دوره و هم‌محدوده انجام شد.",
+        table_id="TBL-RANKING",
+    )
+
+
 def _source_table(sources: list[ReportSource]) -> ReportTable:
     return ReportTable(
         "ثبت منابع",
@@ -397,6 +434,9 @@ def build_folder_content(
     sections.append(ReportSection("شناسنامه گزارش", identity_rows))
 
     tables: list[ReportTable] = [_source_table(sources)]
+    ranking_table = _ranking_table(getattr(result, "ranking", None))
+    if ranking_table is not None:
+        tables.append(ranking_table)
     if unresolved_components:
         rows = []
         for decision in unresolved_components[:40]:

@@ -67,6 +67,16 @@ class RequestReportMixin:
                     "، ".join(integration.sources) or "—",
                 )
             )
+        for label, value in (
+            ("عملیات درخواستی", getattr(intent, "operation_label", "")),
+            ("شاخص هدف", getattr(intent, "target_metric", "")),
+            ("دوره درخواستی", getattr(intent, "requested_period", "")),
+            ("دوره مقایسه", getattr(intent, "comparison_period", "")),
+            ("بُعد رتبه‌بندی", getattr(intent, "ranking_dimension_label", "")),
+            ("بُعد گروه‌بندی", getattr(intent, "grouping_dimension", "")),
+        ):
+            if value:
+                rows.append((label, value))
         for label, value in rows:
             self._value_cell(ws, row, 1, label)
             self._value_cell(ws, row, 2, value)
@@ -156,6 +166,45 @@ class RequestReportMixin:
             self._body(ws, comparison_header + 1, max(comparison_header + 1, row - 1), 1, 11)
             for index in range(comparison_header + 1, row):
                 ws.row_dimensions[index].height = 32
+
+        ranking = getattr(analysis, "ranking", None)
+        ranking_results = [
+            item for item in getattr(ranking, "results", []) or [] if item.ok
+        ]
+        for result in ranking_results[:5]:
+            row += 1
+            self._section(
+                ws,
+                row,
+                f"رتبه‌بندی {result.dimension_label} | {result.metric}",
+                7,
+            )
+            row += 1
+            self._header(
+                ws,
+                row,
+                ["رتبه", "برچسب", "مقدار", "دوره", "واحد", "منبع", "توضیح"],
+            )
+            ranking_header = row
+            row += 1
+            for entry in result.entries[:25]:
+                self._value_cell(ws, row, 1, entry.rank)
+                self._value_cell(ws, row, 2, entry.label)
+                value_cell = ws.cell(row, 3, to_excel_number(entry.value))
+                value_cell.number_format = COUNT_FORMAT
+                self._value_cell(ws, row, 4, entry.period or result.period or "—")
+                self._value_cell(ws, row, 5, entry.unit or result.unit or "—")
+                self._value_cell(ws, row, 6, entry.source or "—")
+                self._value_cell(
+                    ws,
+                    row,
+                    7,
+                    "رتبه برابر با مقدار مساوی" if entry.tied else result.basis,
+                )
+                row += 1
+            self._body(ws, ranking_header + 1, max(ranking_header + 1, row - 1), 1, 7)
+            for index in range(ranking_header + 1, row):
+                ws.row_dimensions[index].height = 30
 
         row += 1
         last_column = 11 if comparisons else 6

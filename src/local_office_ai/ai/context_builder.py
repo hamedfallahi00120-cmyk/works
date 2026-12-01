@@ -1406,6 +1406,12 @@ def allowed_numbers(analysis: AnalysisResult) -> set[str]:
         counts = intelligence.status_counts
         for value in counts.values():
             allowed.add(str(value))
+    ranking = getattr(analysis, "ranking", None)
+    for result in getattr(ranking, "results", None) or []:
+        for entry in getattr(result, "entries", None) or []:
+            if isinstance(entry.value, Decimal):
+                allowed.add(canonical_number(entry.value))
+        allowed.add(str(len(getattr(result, "entries", None) or [])))
     allowed.add("0")
     return allowed
 

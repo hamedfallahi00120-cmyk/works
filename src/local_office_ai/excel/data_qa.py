@@ -31,7 +31,12 @@ from local_office_ai.excel.comparison_answers import (
 from local_office_ai.excel.period_integration import (
     MetricSeries,
     PeriodIntegration,
-    PeriodTotal,
+)
+from local_office_ai.excel.ranking_answers import (
+    DIMENSION_MONTH,
+    RankingReport,
+    RankingResult,
+    build_rankings,
 )
 
 
@@ -45,6 +50,7 @@ class RequestAnswer:
     detail: str = ""
     verified: bool | None = None
     comparison: ComparisonAnswer | None = None
+    ranking: RankingResult | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -58,6 +64,7 @@ class RequestAnswer:
             "comparison": (
                 self.comparison.to_dict() if self.comparison is not None else None
             ),
+            "ranking": self.ranking.to_dict() if self.ranking is not None else None,
         }
 
 
@@ -94,11 +101,15 @@ def answer_request(
         )
 
     metrics: list[MetricSeries] = []
+    ranking_report = build_rankings(intent, analysis, integration)
+    if analysis is not None:
+        # The quality gate and the report writers read the same ranking report.
+        analysis.ranking = ranking_report
+    if intent.has(SCOPE_RANKING) or not intent.scopes or intent.primary_scope == "summary":
+        answers.extend(_ranking_answers(ranking_report))
     if integration is not None and integration.is_usable:
         metrics = select_metrics(intent, integration)
         period = ranking_period(intent, integration)
-        if intent.has(SCOPE_RANKING) or not intent.scopes or intent.primary_scope == "summary":
-            answers.extend(_ranking_answers(metrics, period))
         if intent.has(SCOPE_COMPARISON) or intent.primary_scope == "summary":
             answers.extend(_comparison_answers(analysis, intent, integration, metrics))
         if intent.has(SCOPE_TREND):
@@ -175,38 +186,111 @@ def _scope_answer(
     )
 
 
-def _ranking_answers(metrics: Iterable[MetricSeries], period: str) -> list[RequestAnswer]:
+def _ranking_answers(report: RankingReport) -> list[RequestAnswer]:
+    """One answer per ranking, and an explicit answer when none was possible."""
+
     answers: list[RequestAnswer] = []
-    for item in metrics:
-        best = item.best(period)
-        worst = item.worst(period)
-        if best is None or worst is None or best.month == worst.month:
-            continue
-        gap = (best.total or Decimal(0)) - (worst.total or Decimal(0))
+    for result in getattr(report, "results", []) or []:
+        if result.ok:
+            answers.append(
+                RequestAnswer(
+                    kind="ranking",
+                    title=_ranking_title(result),
+                    text=_ranking_text(result),
+                    value=_ranking_value(result),
+                    source=_ranking_source(result),
+                    detail=_ranking_detail(result),
+                    verified=True,
+                    ranking=result,
+                )
+            )
+        elif report.requested:
+            reason = " ".join(result.warnings) or result.status_label
+            answers.append(
+                RequestAnswer(
+                    kind="ranking_unavailable",
+                    title=f"رتبه‌بندی انجام نشد | {result.metric or 'شاخص درخواستی'}",
+                    text=(
+                        f"رتبه‌بندی درخواستی انجام نشد: {result.status_label}. {reason} "
+                        "هیچ رتبه‌ای بدون مقدار معتبر و قابل مقایسه ساخته نشد."
+                    ),
+                    value="انجام نشد",
+                    source="بررسی ماتریس دوره‌ها، شاخص‌های ردیفی و جدول اصلی",
+                    detail=(
+                        "شاخص‌های موجود: " + "، ".join(report.available_metrics[:12])
+                        if report.available_metrics
+                        else "شاخص عددی قابل رتبه‌بندی پیدا نشد."
+                    ),
+                    verified=False,
+                    ranking=result,
+                )
+            )
+    return answers
+
+
+def _ranking_title(result: RankingResult) -> str:
+    if result.dimension == DIMENSION_MONTH:
+        return f"بیشترین و کمترین ماه | {result.metric}"
+    return f"رتبه‌بندی {result.dimension_label} | {result.metric}"
+
+
+def _ranking_text(result: RankingResult) -> str:
+    if result.dimension == DIMENSION_MONTH:
+        # The sentence names both ends of the range, so it stays correct for a
+        # "lowest month" request as well.
+        best = max(result.entries, key=lambda entry: entry.value)
+        worst = min(result.entries, key=lambda entry: entry.value)
+        gap = best.value - worst.value
         text = (
-            f"در دوره {period}، بیشترین «{item.metric}» در ماه {best.month} با "
-            f"{_fmt(best.total)} و کمترین در ماه {worst.month} با {_fmt(worst.total)} ثبت شده است؛ "
-            f"اختلاف دو ماه {_fmt(gap)} است."
+            f"در دوره {result.period}، بیشترین «{result.metric}» در ماه {best.label} با "
+            f"{_fmt(best.value)} و کمترین در ماه {worst.label} با {_fmt(worst.value)} "
+            f"ثبت شده است؛ اختلاف دو ماه {_fmt(gap)} است."
         )
-        excluded_cells = [cell for cell in item.cells if cell.period == period and not cell.complete]
-        detail = (
-            "ماه ناقص از رتبه‌بندی کنار گذاشته شد: "
-            + "، ".join(f"{cell.month} ({cell.observations} روز ثبت‌شده)" for cell in excluded_cells)
-            if excluded_cells
-            else "همه ماه‌های این دوره کامل بودند؛ رتبه‌بندی روی همه آن‌ها انجام شد."
+        if result.ties:
+            labels = "، ".join(entry.label for entry in result.top)
+            text += f" مقدار رتبه یکم بین ماه‌های «{labels}» برابر است."
+        return text
+    return result.summary_fa()
+
+
+def _ranking_value(result: RankingResult) -> str:
+    top = result.top[0]
+    if result.dimension == DIMENSION_MONTH:
+        return f"{top.label}: {_fmt(top.value)}"
+    return _fmt(top.value)
+
+
+def _ranking_source(result: RankingResult) -> str:
+    """Label and cell address of every displayed rank, so each value is traceable."""
+
+    sources = [
+        f"{entry.label} ({entry.source})" if entry.source else entry.label
+        for entry in result.entries[:5]
+    ]
+    return "؛ ".join(sources)
+
+
+def _ranking_detail(result: RankingResult) -> str:
+    parts = [result.basis] if result.basis else []
+    if result.ties:
+        parts.append(
+            "رتبه‌های برابر حفظ شدند و بر اساس ترتیب ردیف شکسته نشدند: "
+            + "، ".join(f"{entry.label} (رتبه {entry.rank})" for entry in result.ties)
         )
-        answers.append(
-            RequestAnswer(
-                kind="ranking",
-                title=f"بیشترین و کمترین ماه | {item.metric}",
-                text=text,
-                value=f"{best.month}: {_fmt(best.total)}",
-                source=_source(best) + "؛ " + _source(worst),
-                detail=detail,
-                verified=True,
+    if result.excluded:
+        parts.append(
+            "کنار گذاشته‌شده: "
+            + "، ".join(
+                f"{item.get('label') or 'بدون برچسب'} — {item.get('reason', '')}"
+                for item in result.excluded[:6]
             )
         )
-    return answers
+    if result.warnings:
+        parts.extend(result.warnings)
+    parts.append(
+        f"{len(result.entries)} مقدار در رتبه‌بندی شرکت کرد و هر مقدار نشانی سلول خود را دارد."
+    )
+    return " ".join(parts)
 
 
 def _comparison_answers(
@@ -607,7 +691,3 @@ def _fmt(value: Decimal | None) -> str:
         return f"{int(value):,}"
     return f"{value.normalize():,f}"
 
-
-def _source(cell: PeriodTotal) -> str:
-    address = cell.total_address or "جمع ستون"
-    return f"{cell.source}!{address}"
