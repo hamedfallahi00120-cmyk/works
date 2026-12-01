@@ -26,7 +26,6 @@ RED = "FCE4D6"
 YELLOW = "FFF2CC"
 GREY = "F2F2F2"
 COUNT_FORMAT = "#,##0;[Red]-#,##0"
-PERCENT_FORMAT = "0.00%;[Red]-0.00%"
 SIGNED_FORMAT = "+#,##0;[Red]-#,##0;0"
 PERCENT_POINTS_FORMAT = '0.00"%"'
 
@@ -405,7 +404,9 @@ class RequestReportMixin:
             self._value_cell(ws, row, 3, change.total_b)
             self._value_cell(ws, row, 4, change.difference)
             percent_cell = ws.cell(row, 5, to_excel_number(change.percent))
-            percent_cell.number_format = PERCENT_FORMAT
+            # ``change.percent`` is in percentage points (19.35 means 19.35%);
+            # Excel's ``%`` format would multiply it by 100 again.
+            percent_cell.number_format = PERCENT_POINTS_FORMAT
             if change.percent is None:
                 percent_cell.value = "—"
             self._value_cell(ws, row, 6, change.direction)

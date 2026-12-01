@@ -106,7 +106,9 @@ RED = "FCE4D6"
 YELLOW = "FFF2CC"
 GREY = "F2F2F2"
 COUNT_FORMAT = "#,##0;[Red]-#,##0"
-PERCENT_FORMAT = "0.00%;[Red]-0.00%"
+# Share/percent values are stored in percentage points (60 means 60%), so a
+# literal-percent format is used; Excel's "%" format would multiply by 100.
+PERCENT_POINTS_FORMAT = '0.00"%"'
 
 _SKIP_DIRS = {"output", "temp", "processed", "logs"}
 
@@ -1544,7 +1546,7 @@ class FolderReportWriter(ExcelReportWriter):
                 top = max(totals.values())
                 share = (top / total * 100) if total else None
                 share_cell = ws.cell(row, 3 + len(files), to_excel_number(share))
-                share_cell.number_format = PERCENT_FORMAT
+                share_cell.number_format = PERCENT_POINTS_FORMAT
             else:
                 self._value_cell(ws, row, 2 + len(files), "—")
                 self._value_cell(ws, row, 3 + len(files), "—")

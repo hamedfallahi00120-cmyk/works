@@ -1580,3 +1580,65 @@ python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 Skips are optional document dependencies (`pdfplumber`, `pptx`) and PySide6
 (`libEGL.so.1`) in this Linux sandbox. Real owner workbooks and Windows rendering
 remain owner-side checks.
+
+### P2-02 percentage semantics (audit finding D-11)
+
+The audit saw different figures for `۲۵ درصد` and `25%`. `parse_number` recognised
+only the `%` and `٪` symbols:
+
+```python
+percent = "%" in lowered or "٪" in lowered
+```
+
+The Persian/English word forms fell through to plain number parsing, so the
+`/100` scaling was lost:
+
+| input | before | after |
+|---|---|---|
+| `۲۵ درصد` | `Decimal("25")` | `Decimal("0.25")` |
+| `25 percent` / `25 per cent` | `Decimal("25")` | `Decimal("0.25")` |
+| `٢٥ بالمئة` / `٢٥ في المئة` | `Decimal("25")` | `Decimal("0.25")` |
+| `25%` / `۲۵٪` / `٢٥٪` | `Decimal("0.25")` | `Decimal("0.25")` |
+| `25` (bare) | `Decimal("25")` | `Decimal("25")` |
+
+Fixed contract:
+
+- One canonical internal representation: a marked percentage is a fractional
+  ratio. `strip_percent_markers` is the single recogniser shared by
+  `parse_number`, `parse_value` and `looks_like_number`; the marker set covers
+  `%`, `٪`, `％`, `﹪` plus the `درصد`/`percent`/`percentage`/`pct`/`per cent`
+  words and the Arabic `بالمئة`/`بالمائة`/`في المئة`/`في المائة` phrases.
+- `excel/units.py` recognises the same percentage headers, so a column headed
+  `بالمئة`, `في المئة`, `per cent` or `pct` is treated as a ratio and receives no
+  arithmetic total.
+- A bare number is not forced to a ratio; the marker, not the header, decides.
+  Raw text stays on `NormalizedValue.raw`.
+- Prose such as `۲۵ درصد از کل` remains text in `parse_value`; explicit
+  `parse_number` reports the ratio with `method="embedded-in-text"`.
+- A computed percentage change stays in percentage points. The period-comparison
+  sheet used Excel's `%` format, which multiplied the stored points by 100 again
+  (stored `19.35` displayed as `1935.00%`); it now uses `0.00"%"`. The folder
+  share cell (stored `100`) had the same defect and is fixed the same way.
+
+```bash
+python -m pytest tests/test_percentage_semantics.py -o addopts="" -q
+# 24 passed
+
+python -m pytest tests/test_normalization.py tests/test_structure_intelligence.py \
+  tests/test_statistical_reconciliation.py tests/test_request_comparison_delivery.py \
+  tests/test_phase03_extraction.py tests/test_output_quality.py \
+  tests/test_semantic_matching.py -o addopts="" -q -m "not requires_sample"
+# 159 passed
+
+python -m pytest tests/test_units_synonyms_semantics.py -o addopts="" -q
+# 7 passed
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 761 passed, 6 skipped, 36 deselected (exit 0)
+```
+
+Skips are 5 PySide6 UI tests (`No module named 'PySide6'`) and 1 real-Ollama
+test. The optional document dependencies were installed in this sandbox, so the
+earlier 25-skip ledger count shrank; the 24 new tests are the only collection
+delta. Real owner workbooks, Word rendering and real Qwen remain owner-side
+checks.
