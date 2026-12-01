@@ -322,6 +322,15 @@ def test_broken_supported_document_is_reported_as_failed(settings, tmp_path):
     assert "broken.docx" in broken.error or broken.error
     assert any("broken.docx" in warning for warning in result.warnings)
 
+    workbook = openpyxl.load_workbook(result.output_path, data_only=True)
+    rows = {
+        str(row[0]): [str(cell) for cell in row]
+        for row in workbook["فهرست فایل‌ها"].iter_rows(values_only=True)
+        if row and row[0] is not None
+    }
+    assert rows["broken.docx"][9] == "خطا"
+    assert rows["broken.docx"][12] == broken.error
+
 
 def test_cli_include_documents_processes_the_mixed_folder(project_root, tmp_path, capsys):
     folder = _mixed_folder(tmp_path)

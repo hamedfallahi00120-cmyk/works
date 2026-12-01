@@ -311,6 +311,11 @@ class FolderWorkflow:
         if selected is not None:
             allowed = {Path(item).expanduser().resolve() for item in selected}
             files = [path for path in files if path.resolve() in allowed]
+            unsupported_paths = [
+                (path, reason)
+                for path, reason in unsupported_paths
+                if path.resolve() in allowed
+            ]
         documents_paths = [Path(item).expanduser().resolve() for item in (documents or [])]
         seen_documents = {str(path).casefold() for path in documents_paths}
         # A selected source list may contain Word/PDF/PPTX alongside workbooks:
@@ -1456,11 +1461,11 @@ class FolderReportWriter(ExcelReportWriter):
     def _file_list(self, wb: Workbook, result: FolderResult) -> None:
         ws = wb.create_sheet("فهرست فایل‌ها")
         self._rtl(ws)
-        self._title(ws, "فهرست فایل‌های پوشه و خلاصه هر فایل", 12)
+        self._title(ws, "فهرست فایل‌های پوشه و خلاصه هر فایل", 13)
         self._header(
             ws,
             3,
-            ["فایل", "برگه", "ردیف", "ستون", "ستون عددی", "شاخص", "ماه‌ها", "دوره‌ها", "سلول خالی", "وضعیت", "نقش منبع", "مسیر"],
+            ["فایل", "برگه", "ردیف", "ستون", "ستون عددی", "شاخص", "ماه‌ها", "دوره‌ها", "سلول خالی", "وضعیت", "نقش منبع", "مسیر", "یادداشت"],
         )
         row = 4
         for item in result.files:
@@ -1476,6 +1481,7 @@ class FolderReportWriter(ExcelReportWriter):
             self._value_cell(ws, row, 10, item.status)
             self._value_cell(ws, row, 11, item.role_label or "—")
             self._value_cell(ws, row, 12, item.path or "—")
+            self._value_cell(ws, row, 13, item.error or "—")
             self._fill(
                 ws.cell(row, 10),
                 GREEN if item.status in {"تحلیل شد", "خوانده شد"} else RED,
@@ -1484,12 +1490,13 @@ class FolderReportWriter(ExcelReportWriter):
         for item in result.unsupported:
             self._value_cell(ws, row, 1, item.get("name", ""))
             self._value_cell(ws, row, 10, "پشتیبانی نمی‌شود")
-            self._value_cell(ws, row, 11, item.get("reason", ""))
+            self._value_cell(ws, row, 11, "—")
             self._value_cell(ws, row, 12, item.get("path", "") or "—")
+            self._value_cell(ws, row, 13, item.get("reason", ""))
             self._fill(ws.cell(row, 10), RED)
             row += 1
-        self._body(ws, 4, row - 1, 1, 12)
-        self._widths(ws, {"A": 40, "B": 8, "C": 10, "D": 10, "E": 12, "F": 10, "G": 50, "H": 20, "I": 12, "J": 16, "K": 30, "L": 60})
+        self._body(ws, 4, row - 1, 1, 13)
+        self._widths(ws, {"A": 40, "B": 8, "C": 10, "D": 10, "E": 12, "F": 10, "G": 50, "H": 20, "I": 12, "J": 16, "K": 30, "L": 60, "M": 50})
         ws.freeze_panes = "A4"
         self._print_setup(ws)
 
