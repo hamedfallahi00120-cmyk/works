@@ -41,6 +41,13 @@ TYPE_FA = {
     "empty": "خالی",
     "error": "خطا",
 }
+TEMPORAL_KIND_FA = {
+    "date": "تاریخ",
+    "day": "روز",
+    "month": "ماه",
+    "year": "سال",
+    "mixed": "مخلوط",
+}
 ROLE_FA = {
     ColumnRole.INSTITUTION: "مؤسسه/طرف حساب",
     ColumnRole.PRINCIPAL: "اصل وام",
@@ -308,12 +315,14 @@ class GenericReportMixin:
         intelligence = analysis.intelligence
         ws = wb.create_sheet("کیفیت و پوشش داده")
         self._rtl(ws)
-        self._title(ws, "کیفیت و پوشش داده: صفر واقعی، خالی، نامعتبر، خطا و دوره تکمیل‌نشده", 11)
+        self._title(ws, "کیفیت و پوشش داده: صفر واقعی، خالی، نامعتبر، خطا و دوره تکمیل‌نشده", 14)
         row = 3
         self._header(ws, row, [
-            "برگه", "دوره انتظار", "مشاهده‌شده", "بدون مقدار", "اولین روز", "آخرین روز",
-            "آخرین مشاهده تقویمی (کاندید)", "صفر واقعی (سلول)", "سلول خالی", "مقدار نامعتبر",
-            "خطای فرمول",
+            "برگه", "دوره انتظار", "مشاهده‌شده", "بدون مقدار", "نوع کلید زمانی",
+            "اولین مقدار زمانی", "آخرین مقدار زمانی",
+            "اولین ردیف داده (مکان منبع)", "آخرین ردیف داده (مکان منبع)",
+            "آخرین مشاهده تقویمی (کاندید)", "صفر واقعی (سلول)", "سلول خالی",
+            "مقدار نامعتبر", "خطای فرمول",
         ])
         header_row = row
         row += 1
@@ -325,8 +334,11 @@ class GenericReportMixin:
                     coverage.expected_observations if coverage and coverage.expected_observations else "—",
                     coverage.observed_observations if coverage else 0,
                     coverage.missing_observations if coverage and coverage.missing_observations is not None else "—",
-                    coverage.first_period if coverage else "—",
-                    coverage.last_period if coverage else "—",
+                    TEMPORAL_KIND_FA.get(coverage.temporal_kind, "—") if coverage else "—",
+                    self._temporal_value(coverage, "first_period"),
+                    self._temporal_value(coverage, "last_period"),
+                    coverage.first_row if coverage and coverage.first_row is not None else "—",
+                    coverage.last_row if coverage and coverage.last_row is not None else "—",
                     self._last_calendar_observation(sheet),
                     coverage.explicit_zero_cells if coverage else 0,
                     coverage.blank_cells if coverage else 0,
@@ -336,7 +348,7 @@ class GenericReportMixin:
                 for offset, value in enumerate(values, start=1):
                     self._value_cell(ws, row, offset, value)
                 row += 1
-        self._body(ws, header_row + 1, max(header_row + 1, row - 1), 1, 11)
+        self._body(ws, header_row + 1, max(header_row + 1, row - 1), 1, 14)
 
         if intelligence is not None:
             row += 2
@@ -359,8 +371,19 @@ class GenericReportMixin:
                     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=10)
                     ws.cell(row, 1, f"• {sheet.sheet}: {note}").alignment = Alignment(horizontal="right", wrap_text=True)
                     row += 1
-        self._widths(ws, {"A": 22, "B": 12, "C": 12, "D": 12, "E": 12, "F": 12, "G": 28, "H": 14, "I": 12, "J": 14, "K": 12})
+        self._widths(ws, {
+            "A": 22, "B": 12, "C": 12, "D": 12, "E": 14, "F": 16, "G": 16,
+            "H": 18, "I": 18, "J": 26, "K": 14, "L": 12, "M": 14, "N": 12,
+        })
         self._print_setup(ws)
+
+    @staticmethod
+    def _temporal_value(coverage, attribute: str) -> str:
+        if coverage is None:
+            return "—"
+        if coverage.temporal_status != "detected":
+            return "در دسترس نیست"
+        return getattr(coverage, attribute) or "در دسترس نیست"
 
     @staticmethod
     def _last_calendar_observation(sheet) -> str:

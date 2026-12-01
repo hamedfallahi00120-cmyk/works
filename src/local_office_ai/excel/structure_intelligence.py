@@ -35,6 +35,7 @@ from local_office_ai.core.models import (
 from local_office_ai.core.settings import Settings
 from local_office_ai.excel.normalization import (
     EXCEL_ERRORS,
+    format_jalali,
     jalali_to_gregorian,
     looks_like_date,
     looks_like_number,
@@ -77,9 +78,11 @@ from local_office_ai.excel.row_classification import (
 from local_office_ai.excel.month_rows import detect_month_rows
 from local_office_ai.excel.sheet_analyzer import (
     JALALI_MONTHS,
+    TEMPORAL_KEY_WORDS,
     HeaderBand,
     SheetGrid,
     extract_periods,
+    header_matches,
 )
 
 LOGGER = get_logger(__name__)
@@ -179,8 +182,15 @@ class DataCoverage:
     expected_observations: int | None = None
     observed_observations: int = 0
     missing_observations: int | None = None
+    # First/last reporting value is set only from a real date or a recognised
+    # temporal key.  Physical row numbers live in ``first_row``/``last_row``.
     first_period: str = ""
     last_period: str = ""
+    temporal_kind: str = ""
+    temporal_status: str = "unavailable"
+    temporal_column: str = ""
+    first_row: int | None = None
+    last_row: int | None = None
     missing_labels: list[str] = field(default_factory=list)
     explicit_zero_cells: int = 0
     blank_cells: int = 0
@@ -198,6 +208,11 @@ class DataCoverage:
             "missing_observations": self.missing_observations,
             "first_period": self.first_period,
             "last_period": self.last_period,
+            "temporal_kind": self.temporal_kind,
+            "temporal_status": self.temporal_status,
+            "temporal_column": self.temporal_column,
+            "first_row": self.first_row,
+            "last_row": self.last_row,
             "missing_labels": list(self.missing_labels),
             "explicit_zero_cells": self.explicit_zero_cells,
             "blank_cells": self.blank_cells,
@@ -1021,6 +1036,65 @@ class StructureIntelligenceAnalyzer:
             if role_map.get(row, ROW_DATA) in structural
         }
 
+    @staticmethod
+    def _header_temporal_kind(header: str) -> str | None:
+        text = normalize_text(normalize_digits(header or "")).lower().strip(" :.-")
+        if not text:
+            return None
+        for kind, words in TEMPORAL_KEY_WORDS:
+            if any(header_matches(text, word) for word in words):
+                return kind
+        return None
+
+    def _temporal_labels(
+        self,
+        grid: SheetGrid,
+        column: ColumnProfile | None,
+        rows: Iterable[int],
+    ) -> list[tuple[str, Any, str]]:
+        """Return ``(kind, sort_key, display)`` for genuine temporal cells.
+
+        A worksheet row number never enters this list.  Only a parsed date or a
+        value that satisfies its temporal key range (day 1..31, month 1..12,
+        year in the supported bands) becomes a reporting value.
+        """
+        if column is None:
+            return []
+        header_kind = self._header_temporal_kind(column.header)
+        labels: list[tuple[str, Any, str]] = []
+        for row in rows:
+            cell = grid.get(row, column.index)
+            if cell is None or cell.is_empty:
+                continue
+            parsed = parse_value(cell.value)
+            if parsed.kind is ValueKind.DATE and isinstance(parsed.value, date):
+                labels.append(
+                    ("date", parsed.value.toordinal(), format_jalali(parsed.value))
+                )
+                continue
+            number = _decimal(cell.value)
+            if number is None or not float(number).is_integer():
+                continue
+            value = int(number)
+            kind = header_kind
+            if kind == "year":
+                if not (1300 <= value <= 1500 or 1900 <= value <= 2100):
+                    continue
+            elif kind == "month":
+                if not 1 <= value <= 12:
+                    continue
+            elif kind == "day":
+                if not 1 <= value <= 31:
+                    continue
+            elif 1 <= value <= 31:
+                kind = "day"
+            elif 1300 <= value <= 1500 or 1900 <= value <= 2100:
+                kind = "year"
+            else:
+                continue
+            labels.append((kind, value, str(value)))
+        return labels
+
     def _coverage(
         self,
         grid: SheetGrid,
@@ -1045,23 +1119,45 @@ class StructureIntelligenceAnalyzer:
                 continue
             if self._row_has_numeric(grid, row, measure_cols):
                 observed_rows.append(row)
-        observed_labels: list[str] = []
-        labels_are_days = False
-        if temporal is not None:
-            for row in observed_rows:
-                cell = grid.get(row, temporal.index)
-                if cell is None:
-                    continue
-                value = _decimal(cell.value)
-                if value is not None:
-                    observed_labels.append(str(int(value)))
-            labels_are_days = bool(observed_labels)
-        if not observed_labels:
-            observed_labels = [str(row) for row in observed_rows]
         coverage.observed_observations = len(observed_rows)
-        if observed_labels:
-            coverage.first_period = observed_labels[0]
-            coverage.last_period = observed_labels[-1]
+        if observed_rows:
+            coverage.first_row = observed_rows[0]
+            coverage.last_row = observed_rows[-1]
+
+        # The first/last reporting value comes from a real date or a recognised
+        # temporal key only.  Physical row positions are never converted into
+        # calendar days (audit finding D-05).
+        labels = self._temporal_labels(grid, temporal, observed_rows)
+        kinds = {kind for kind, _, _ in labels}
+        coverage.temporal_kind = next(iter(kinds)) if len(kinds) == 1 else (
+            "mixed" if kinds else ""
+        )
+        if labels and len(kinds) == 1:
+            coverage.temporal_status = "detected"
+            coverage.temporal_column = (
+                (temporal.header or temporal.letter) if temporal is not None else ""
+            )
+            ordered = sorted(labels, key=lambda item: item[1])
+            coverage.first_period = ordered[0][2]
+            coverage.last_period = ordered[-1][2]
+        else:
+            coverage.temporal_status = "unavailable"
+            coverage.first_period = ""
+            coverage.last_period = ""
+            if labels:
+                coverage.notes.append(
+                    "مقادیر کلید زمانی از چند نوع متفاوت‌اند و ترتیب زمانی قابل اثبات نیست؛ "
+                    "اولین و آخرین روز گزارش «در دسترس نیست»."
+                )
+            else:
+                coverage.notes.append(
+                    "کلید زمانی معتبر (تاریخ یا سال/ماه/روز) برای تعیین اولین و آخرین روز گزارش "
+                    "پیدا نشد؛ این مقدارها «در دسترس نیست». شماره ردیف فقط مکان منبع است و "
+                    "به‌عنوان روز گزارش خوانده نمی‌شود."
+                )
+
+        labels_are_days = coverage.temporal_kind == "day" and bool(labels)
+        observed_days = [str(key) for kind, key, _ in labels if kind == "day"]
         # Day-by-day coverage is only meaningful when the date column really
         # holds day numbers; row numbers must never be read as days.
         expected = (
@@ -1071,7 +1167,7 @@ class StructureIntelligenceAnalyzer:
         )
         if expected is not None and temporal is not None:
             coverage.expected_observations = expected
-            observed_set = set(observed_labels)
+            observed_set = set(observed_days)
             coverage.missing_labels = [
                 str(day) for day in range(1, expected + 1) if str(day) not in observed_set
             ]
@@ -1093,7 +1189,12 @@ class StructureIntelligenceAnalyzer:
                 pending += 1
                 if expected is not None and temporal is not None and labels_are_days:
                     value = _decimal(grid.value(row, temporal.index))
-                    if value is not None and str(int(value)) not in coverage.missing_labels:
+                    if (
+                        value is not None
+                        and float(value).is_integer()
+                        and 1 <= int(value) <= expected
+                        and str(int(value)) not in coverage.missing_labels
+                    ):
                         coverage.missing_labels.append(str(int(value)))
         coverage.pending_rows = pending
         if coverage.missing_labels and coverage.missing_observations is not None:
@@ -1329,7 +1430,13 @@ class StructureIntelligenceAnalyzer:
             if row in skip_rows:
                 continue
             value = _decimal(grid.value(row, temporal.index))
-            if value is not None and float(value).is_integer():
+            # Only a real day-of-month can build a calendar date; a year or a
+            # worksheet row position is not a day.
+            if (
+                value is not None
+                and float(value).is_integer()
+                and 1 <= int(value) <= 31
+            ):
                 days.append(int(value))
         if not days:
             return []
