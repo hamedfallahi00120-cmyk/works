@@ -1004,6 +1004,26 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   workbooks; the owner's real files, Word rendering and real Qwen remain
   owner-side checks.
 
+### P2-01 temporal coverage validity
+
+- `DataCoverage.first_period` / `last_period` are reporting values only. They are
+  set from a parsed date (Jalali text, Gregorian `datetime`, Excel date cell) or a
+  recognised temporal key whose values satisfy the range (day 1..31, month 1..12,
+  year 1300..1500 / 1900..2100). They are ordered by the value, not by row order.
+- A worksheet row number is never converted into a day. When no valid temporal key
+  exists, `temporal_status="unavailable"`, both fields stay empty and the audit
+  «کیفیت و پوشش داده» sheet prints «در دسترس نیست».
+- Physical location is preserved separately as `first_row` / `last_row` and shown
+  only in the «اولین ردیف داده (مکان منبع)» / «آخرین ردیف داده (مکان منبع)» columns.
+- Day-by-day completeness (`expected_observations`, `missing_labels`) is computed
+  only when the key really is a day column; a year or month key never fabricates
+  missing days. `_reconstructed_dates` also refuses a value outside 1..31 and a
+  month/year key header.
+- `tests/test_p2_01_temporal_coverage.py` (12 tests) covers a no-date workbook,
+  Jalali text dates, Gregorian datetimes, the rendered audit sheet, a day-number
+  key, a year key, a month key, clean/analytical profile independence and
+  serialization. Audit finding D-05 is closed.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted

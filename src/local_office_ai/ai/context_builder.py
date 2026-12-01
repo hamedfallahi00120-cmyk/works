@@ -250,6 +250,8 @@ def _intelligence_facts(analysis: AnalysisResult) -> dict[str, Any] | None:
                     "observed": coverage.observed_observations,
                     "missing": coverage.missing_observations,
                     "missing_labels": coverage.missing_labels[:15],
+                    "temporal_status": coverage.temporal_status,
+                    "temporal_kind": coverage.temporal_kind,
                     "explicit_zeros": coverage.explicit_zero_cells,
                     "blanks": coverage.blank_cells,
                     "invalid": coverage.invalid_cells,
