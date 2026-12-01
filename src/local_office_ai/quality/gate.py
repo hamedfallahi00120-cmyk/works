@@ -531,9 +531,13 @@ class QualityGate:
                     )
                 )
 
-        from local_office_ai.quality.provenance import add_indicator_provenance
+        from local_office_ai.quality.provenance import (
+            add_indicator_provenance,
+            add_ranking_provenance,
+        )
 
         add_indicator_provenance(merged, getattr(result, "indicator_periods", None))
+        add_ranking_provenance(merged, getattr(result, "ranking", None))
 
         analyses = [item.analysis for item in outcomes]
         stages: list[GateStageResult] = []

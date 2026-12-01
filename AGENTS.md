@@ -944,15 +944,18 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   words (`بیشترین`, `کمترین`, `بالاترین`, `رتبه‌بندی`), years and month names
   are never metric names. `ranking_wants_least` records a lowest-first request;
   `ranking_dimension_label` gives the Persian label for the report sheets.
+  `measure_hint` keeps one measure word (`تعداد`, `مجموع`, `مبلغ`, `میانگین` ...)
+  as a hint about the *kind* of figure, never as a metric; two different measure
+  words leave it empty instead of guessing.
 - `excel/ranking_answers.py` — `RankingEntry`, `RankingResult`, `RankingReport`,
   `order_entries`, `rank_months`, `rank_indicators`, `rank_rows`, `rank_sources`
   and `build_rankings`. A ranking is answered from four existing evidence
   sources only: the monthly `PeriodIntegration` (complete months of the
   requested period), row-oriented indicator observations, the normalized rows of
   the primary table, and comparable cross-source values. Every entry keeps its
-  worksheet, block and cell address and stays `Decimal`. Units, periods, scope
-  and month completeness are checked before ranking; ties share a rank and keep
-  their source order; a missing value is never zero. `metric_not_found`,
+  file, worksheet, block and cell address and stays `Decimal`. Units, periods,
+  scope and month completeness are checked before ranking; ties share a rank and
+  keep their source order; a missing value is never zero. `metric_not_found`,
   `single_candidate`, `unit_conflict`, `period_conflict`, `scope_conflict`,
   `not_comparable`, `incomplete_period` and `no_data` are explicit failure
   statuses, never an empty success. A `جمع`/subtotal row and a percentage column
@@ -961,6 +964,11 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   value, label+address source, detail) and one `ranking_unavailable` answer when
   nothing could be ranked. `RequestAnswer.ranking` keeps the full result, and
   `analysis.ranking` carries the same report to the gate and the writers.
+- `quality/provenance.py` — `add_ranking_provenance` records every ranked value
+  as a derived, important record pointing at its source cell, with rank, period,
+  unit and the source file name (a folder ranking names the contributing file).
+  It runs inside `build_provenance_ledger` and on the folder's merged ledger, so
+  the provenance stage and the evidence package see the ranked figures.
 - `reporting/delivery.py` — `DeliveredRanking`, `extract_delivered_rankings`,
   `delivered_rankings_from_content` and `covers_expected` read the ranking table
   back from the delivered XLSX/DOCX.
@@ -977,15 +985,21 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 - `ai/context_builder.py` — every ranked value and the entry count join
   `allowed_numbers`, so the model may quote a ranked figure only because Python
   approved it.
-- `tests/test_p1_04_request_intent_ranking.py` (19 tests, real openpyxl
+- `tests/test_p1_04_request_intent_ranking.py` (27 tests, real openpyxl
   workbooks and real DOCX): intent separation for the three acceptance requests,
-  operation words/years never becoming metrics, row ranking with addresses and
-  excluded totals/blanks, tied ranks, competition ordering, month ranking
-  (highest and lowest), row-oriented indicator ranking, cross-source ranking of
-  comparable values, unfulfilled ranking as `FAIL` with exit code 4, unknown
-  metric not guessed, clean/analytical XLSX and DOCX delivery, a computed
-  ranking missing from the artifact, folder cross-source failure, serialization
-  and the model allow-list.
+  operation words/years/month names never becoming metrics, a measure word
+  choosing the count column, row ranking with addresses and excluded totals/
+  blanks, tied ranks, competition ordering, month ranking (highest and lowest),
+  row-oriented indicator ranking, cross-source ranking of comparable values,
+  mixed units/periods/scope refused, unfulfilled ranking as `FAIL` with exit code
+  4, unknown metric not guessed, clean/analytical XLSX, single-file DOCX and
+  folder XLSX/DOCX delivery, a computed ranking missing from the artifact,
+  folder cross-source failure, ranking provenance in the single-file and folder
+  ledgers, serialization and the model allow-list.
+- Verified acceptance in this sandbox: «کدام شاخص بیشترین تعداد را دارد؟» →
+  `ضرب و جرح 300 (شاخص‌ها!B3)`, «کدام ماه بیشترین تعداد تصادف را دارد؟» →
+  `اردیبهشت 90 (تصادفات 1403!B3)`, «رتبه‌بندی مناطق بر اساس مجموع تخلفات» →
+  `منطقه دو 40 (داده!B3)`, each with gate `PASS` and exit code 0.
 - Honest status: the sandbox proves the wiring and the arithmetic on synthetic
   workbooks; the owner's real files, Word rendering and real Qwen remain
   owner-side checks.

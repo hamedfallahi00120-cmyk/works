@@ -126,6 +126,7 @@ class RankingEntry:
     label: str
     value: Decimal
     rank: int = 0
+    filename: str = ""
     sheet: str = ""
     block: str = ""
     address: str = ""
@@ -148,6 +149,7 @@ class RankingEntry:
         return {
             "rank": self.rank,
             "label": self.label,
+            "filename": self.filename,
             "value": _text(self.value),
             "unit": self.unit,
             "period": self.period,
@@ -501,6 +503,7 @@ def rank_indicators(intent: RequestIntent, report: Any) -> list[RankingResult]:
             RankingEntry(
                 label=str(getattr(item, "indicator", "") or ""),
                 value=item.value,
+                filename=str(getattr(item, "source", "") or ""),
                 sheet=str(getattr(item, "sheet", "") or ""),
                 block=block,
                 address=str(getattr(item, "address", "") or ""),
@@ -826,6 +829,7 @@ def rank_sources(intent: RequestIntent, multi_source: Any) -> list[RankingResult
             RankingEntry(
                 label=source,
                 value=value,
+                filename=source,
                 sheet=sheet,
                 address=address,
                 unit=unit,
@@ -897,6 +901,13 @@ def build_rankings(
     wanted = [name for name in (getattr(intent, "matched_metrics", None) or []) if name]
     phrase = str(getattr(intent, "target_metric", "") or "")
     preferred = _preferred_dimension(intent)
+    hint = str(getattr(intent, "measure_hint", "") or "")
+    if hint and not wanted and not phrase:
+        # «بیشترین تعداد» names a kind of figure: prefer the count metrics and
+        # keep every candidate when no header carries that word.
+        hinted = [item for item in candidates if item.metric and _matches(hint, item.metric)]
+        if hinted:
+            candidates = hinted
     if wanted or phrase:
         matched = [
             item

@@ -13,6 +13,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import openpyxl
+import pytest
 from local_office_ai.ai.request_analyzer import RequestAnalyzer
 from local_office_ai.app.coordinator import Coordinator
 from local_office_ai.app.folder_workflow import FolderWorkflow
@@ -496,3 +497,220 @@ def test_analytical_profile_also_delivers_the_ranking(tmp_path):
         if item.stage is GateStage.REQUEST_FULFILLMENT
     )
     assert stage.status is not GateStatus.FAIL
+
+
+# --------------------------------------------------------------------------- #
+# 8. The three acceptance requests and their provenance
+# --------------------------------------------------------------------------- #
+def _indicator_book(folder):
+    return _workbook(
+        folder / "indicators.xlsx",
+        [["شاخص", "تعداد"], ["سرقت", 120], ["ضرب و جرح", 300], ["تصادف", 45]],
+        title="شاخص‌ها",
+    )
+
+
+def _month_row_book(folder):
+    return _workbook(
+        folder / "months.xlsx",
+        [["ماه", "تعداد تصادف"], ["فروردین", 40], ["اردیبهشت", 90], ["خرداد", 60]],
+        title="تصادفات 1403",
+    )
+
+
+@pytest.mark.parametrize(
+    ("book", "prompt", "top_label", "top_value", "dimension"),
+    [
+        (
+            _indicator_book,
+            "کدام شاخص بیشترین تعداد را دارد؟",
+            "ضرب و جرح",
+            Decimal("300"),
+            "indicator",
+        ),
+        (
+            _month_row_book,
+            "کدام ماه بیشترین تعداد تصادف را دارد؟",
+            "اردیبهشت",
+            Decimal("90"),
+            DIMENSION_MONTH,
+        ),
+        (
+            _violations_book,
+            "رتبه‌بندی مناطق بر اساس مجموع تخلفات",
+            "منطقه دو",
+            Decimal("300"),
+            DIMENSION_ROW,
+        ),
+    ],
+)
+def test_acceptance_requests_produce_grounded_rankings(
+    tmp_path, book, prompt, top_label, top_value, dimension
+):
+    settings = _settings(tmp_path)
+    path = book(tmp_path)
+    run = Coordinator(settings, console=False).run(
+        path, use_ai=False, request=prompt, output=tmp_path / "out.xlsx"
+    )
+    ranking = run.analysis.ranking
+    assert ranking.requested
+    assert ranking.ok, [result.status for result in ranking.results]
+    first = ranking.results[0]
+    assert first.dimension == dimension
+    best = first.top[0]
+    assert best.label == top_label
+    assert best.value == top_value
+    assert best.source, "every ranked value keeps its cell address"
+
+    stage = next(
+        item for item in run.quality_gate.stages
+        if item.stage is GateStage.REQUEST_FULFILLMENT
+    )
+    assert stage.status is GateStatus.PASS
+    assert run.status in {"completed", "completed_with_warnings"}
+    assert exit_code_for_run_status(run.status) == 0
+
+
+def test_measure_word_prefers_the_count_metric(tmp_path):
+    """«بیشترین تعداد» ranks counts, not every numeric column."""
+
+    settings = _settings(tmp_path)
+    path = _workbook(
+        tmp_path / "mixed.xlsx",
+        [
+            ["شاخص", "تعداد", "مبلغ"],
+            ["سرقت", 120, 5_000_000],
+            ["ضرب و جرح", 300, 2_000_000],
+            ["تصادف", 45, 9_000_000],
+        ],
+        title="شاخص‌ها",
+    )
+    analysis = _analyze(settings, path, "کدام شاخص بیشترین تعداد را دارد؟")
+    assert analysis.request_intent.measure_hint == "تعداد"
+    ranked = analysis.ranking.ranked
+    assert [result.metric for result in ranked] == ["تعداد"]
+
+
+def test_ranking_provenance_records_every_ranked_value(tmp_path):
+    settings = _settings(tmp_path)
+    path = _violations_book(tmp_path)
+    run = Coordinator(settings, console=False).run(
+        path,
+        use_ai=False,
+        request="رتبه‌بندی مناطق بر اساس مجموع تخلفات",
+        output=tmp_path / "out.xlsx",
+    )
+    ledger = run.analysis.provenance
+    records = [item for item in ledger.records if item.key.startswith("ranking.")]
+    assert len(records) == len(run.analysis.ranking.ranked[0].entries)
+    for record in records:
+        assert record.sources, "a ranked value must point at a source cell"
+        assert record.cell
+        assert record.derived and record.important
+    assert ledger.status is GateStatus.PASS
+    stage = next(
+        item for item in run.quality_gate.stages
+        if item.stage is GateStage.PROVENANCE_COMPLETENESS
+    )
+    assert stage.status is GateStatus.PASS
+
+
+def test_folder_ranking_provenance_names_the_source_file(tmp_path):
+    settings = _settings(tmp_path)
+    folder = tmp_path / "input"
+    folder.mkdir()
+    for name, rows in (
+        ("الف.xlsx", [("تصادف فوتی", 10), ("تصادف جرحی", 20)]),
+        ("ب.xlsx", [("تصادف فوتی", 15), ("تصادف جرحی", 5)]),
+    ):
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.title = "1404"
+        sheet.append(["شاخص", "تعداد"])
+        for label, value in rows:
+            sheet.append([label, value])
+        workbook.save(folder / name)
+
+    result = FolderWorkflow(settings).run(
+        folder,
+        use_ai=False,
+        request="کدام فایل بیشترین تعداد تصادف را دارد؟",
+        output=tmp_path / "folder.xlsx",
+    )
+    assert result.ranking.ok
+    records = [
+        item for item in result.quality_gate.provenance.records
+        if item.key.startswith("ranking.source.")
+    ]
+    assert len(records) == 4
+    assert {record.filename for record in records} == {"الف.xlsx", "ب.xlsx"}
+    assert all(record.sources for record in records)
+    stage = next(
+        item for item in result.quality_gate.stages
+        if item.stage is GateStage.REQUEST_FULFILLMENT
+    )
+    assert stage.status is GateStatus.PASS
+
+
+def test_ranking_refuses_mixed_units_periods_and_scopes():
+    """A ranking needs one unit, one period and one scope before it may exist."""
+
+    from local_office_ai.excel import ranking_answers as module
+
+    cases = (
+        ("unit", "نفر", "تومان", module.UNIT_CONFLICT),
+        ("period", "1403", "1404", module.PERIOD_CONFLICT),
+        ("scope", "منطقه یک", "منطقه دو", module.SCOPE_CONFLICT),
+    )
+    for field, first, second, status in cases:
+        result = module.RankingResult(metric="تعداد", dimension=DIMENSION_ROW)
+        entries = [
+            module.RankingEntry(
+                label="الف", value=Decimal("10"), **{field: first}
+            ),
+            module.RankingEntry(
+                label="ب", value=Decimal("20"), **{field: second}
+            ),
+        ]
+        module._finalise(result, entries)
+        assert result.status == status, field
+        assert not result.ok
+        assert result.entries == []
+        assert result.warnings, field
+
+
+def test_folder_word_report_delivers_the_cross_source_ranking(tmp_path):
+    settings = _settings(tmp_path)
+    folder = tmp_path / "input"
+    folder.mkdir()
+    for name, rows in (
+        ("الف.xlsx", [("تصادف فوتی", 10), ("تصادف جرحی", 20)]),
+        ("ب.xlsx", [("تصادف فوتی", 15), ("تصادف جرحی", 5)]),
+    ):
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.title = "1404"
+        sheet.append(["شاخص", "تعداد"])
+        for label, value in rows:
+            sheet.append([label, value])
+        workbook.save(folder / name)
+
+    output = tmp_path / "folder.docx"
+    result = FolderWorkflow(settings).run(
+        folder,
+        use_ai=False,
+        request="کدام فایل بیشترین تعداد تصادف را دارد؟",
+        output=output,
+    )
+    delivered = extract_delivered_rankings(output)
+    assert [(item.rank, item.label, item.value) for item in delivered] == [
+        (1, "ب.xlsx", Decimal("15")),
+        (2, "الف.xlsx", Decimal("10")),
+        (1, "الف.xlsx", Decimal("20")),
+        (2, "ب.xlsx", Decimal("5")),
+    ]
+    stage = next(
+        item for item in result.quality_gate.stages
+        if item.stage is GateStage.REQUEST_FULFILLMENT
+    )
+    assert stage.status is GateStatus.PASS

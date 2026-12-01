@@ -51,6 +51,24 @@ DIMENSION_INDICATOR = "indicator"
 DIMENSION_ROW = "row"
 DIMENSION_SOURCE = "source"
 
+# Measure words name a *kind* of figure, not a metric.  They only hint which
+# numeric column the request is about; the real metric comes from the data.
+_MEASURE_HINTS = (
+    "تعداد کل",
+    "تعداد",
+    "مجموع",
+    "جمع",
+    "مبلغ",
+    "میانگین",
+    "مقدار",
+    "درصد",
+    "count",
+    "total",
+    "sum",
+    "amount",
+    "average",
+)
+
 RANKING_DIMENSION_FA = {
     DIMENSION_MONTH: "ماه",
     DIMENSION_INDICATOR: "شاخص",
@@ -223,6 +241,7 @@ class RequestIntent:
     grouping_dimension: str = ""
     basis_phrase: str = ""
     ranking_dimension: str = ""
+    measure_hint: str = ""
 
     @property
     def primary_scope(self) -> str:
@@ -279,6 +298,7 @@ class RequestIntent:
             "basis_phrase": self.basis_phrase,
             "ranking_dimension": self.ranking_dimension,
             "ranking_dimension_label": self.ranking_dimension_label,
+            "measure_hint": self.measure_hint,
         }
 
 
@@ -349,6 +369,7 @@ class RequestAnalyzer:
         intent.grouping_dimension = self._extract_grouping_dimension(normalized)
         intent.basis_phrase = self._extract_basis_phrase(normalized)
         intent.ranking_dimension = self._extract_ranking_dimension(normalized)
+        intent.measure_hint = self._extract_measure_hint(normalized)
 
         intent.requested_metrics = self._extract_metric_phrases(normalized)
         intent.target_metric = intent.requested_metrics[0] if intent.requested_metrics else ""
@@ -526,6 +547,28 @@ class RequestAnalyzer:
             r"\s+(?:و|را|در|به|با|طی|برای|بر|از)\s+", match.group(1), maxsplit=1
         )[0]
         return self._clean_metric_phrase(phrase)
+
+    def _extract_measure_hint(self, normalized: str) -> str:
+        """The measure word the request used («تعداد», «مجموع», ...), if any.
+
+        One word is a hint about the kind of figure, never a metric name.  Two
+        different measure words leave the hint empty instead of guessing.
+        """
+
+        found = [
+            word
+            for word in _MEASURE_HINTS
+            if self._contains(normalized, word)
+        ]
+        if not found:
+            return ""
+        longest = max(found, key=len)
+        others = [
+            word
+            for word in found
+            if word != longest and word not in longest and longest not in word
+        ]
+        return longest if not others else ""
 
     def _extract_ranking_dimension(self, normalized: str) -> str:
         """What the ranking is *about*: months, indicators, files or rows.

@@ -1501,3 +1501,41 @@ python run_engine.py --file one.xlsx --request "بالاترین شاخص" --no-
 
 Windows/Word rendering, real Qwen narrative and the owner's real administrative workbooks.
 The sandbox evidence uses synthetic openpyxl workbooks only.
+
+### Follow-up: acceptance requests, provenance and the Word/folder paths
+
+The first pass answered the ranking request but left three gaps against the task
+contract: the three audit acceptance requests were not driven end to end, the
+ranking values were not part of the provenance ledger, and `«بیشترین تعداد»`
+ranked every numeric column instead of the count.
+
+```bash
+# the three audit acceptance requests, real openpyxl workbooks, no AI
+python -m pytest tests/test_p1_04_request_intent_ranking.py -o addopts="" -q -k acceptance
+# 3 passed
+# کدام شاخص بیشترین تعداد را دارد؟   -> ضرب و جرح 300 (شاخص‌ها!B3)   gate PASS
+# کدام ماه بیشترین تعداد تصادف را دارد؟ -> اردیبهشت 90 (تصادفات 1403!B3) gate PASS
+# رتبه‌بندی مناطق بر اساس مجموع تخلفات  -> منطقه دو 40 (داده!B3)      gate PASS
+```
+
+- `ai/request_analyzer.py` also records `measure_hint` (one measure word such as
+  `تعداد`), so `«بیشترین تعداد»` ranks the count column and not a `مبلغ` column.
+- `quality/provenance.py::add_ranking_provenance` records every ranked value as a
+  derived important record with its source cell; it runs in
+  `build_provenance_ledger` and on the folder's merged ledger, so
+  `PROVENANCE_COMPLETENESS` is `PASS` and `build_evidence_package` carries a
+  `calculated_fact` claim for each rank (`منطقه دو: 40` at `B3`).
+- Folder XLSX and folder DOCX both deliver the cross-source ranking
+  (`extract_delivered_rankings` reads four rows from «خلاصه پوشه» and from
+  `docx-table-2`), and the folder gate reports `request-ranking` `PASS`.
+
+```bash
+python -m pytest tests/test_p1_04_request_intent_ranking.py -o addopts="" -q
+# 27 passed
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 716 passed, 5 skipped, 36 deselected
+```
+
+Not verified here: Word rendering on Windows, real Qwen narrative and the owner's
+real workbooks.
