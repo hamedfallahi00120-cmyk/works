@@ -45,6 +45,7 @@ from local_office_ai.excel.multi_source_engine import analyze_multi_source
 from local_office_ai.excel.component_set import combine_component_sets
 from local_office_ai.excel.period_alignment import TEMPORAL_FA
 from local_office_ai.excel.period_integration import PeriodIntegration
+from local_office_ai.excel.ranking_answers import build_rankings
 from local_office_ai.excel.report_writer import ExcelReportWriter
 from local_office_ai.excel.semantic_matching import match_across_sources
 from local_office_ai.ingestion.reader import DocumentReader
@@ -159,6 +160,9 @@ class FolderResult:
     accident_semantics: Any = None
     quality_gate: Any = None
     multi_source: Any = None
+    # Deterministic ranking over comparable cross-source values; a request that
+    # cannot be ranked keeps an explicit failure status here.
+    ranking: Any = None
     evidence: Any = None
     reasoning: Any = None
     ai: dict[str, Any] = field(default_factory=dict)
@@ -210,6 +214,11 @@ class FolderResult:
                 self.multi_source.to_dict()
                 if hasattr(self.multi_source, "to_dict")
                 else self.multi_source
+            ),
+            "ranking": (
+                self.ranking.to_dict()
+                if hasattr(self.ranking, "to_dict")
+                else self.ranking
             ),
             "evidence": (
                 self.evidence.to_dict()
@@ -443,6 +452,18 @@ class FolderWorkflow:
         )
         if primary_outcome is not None:
             primary_outcome.analysis.multi_source = result.multi_source
+        request_intent = next(
+            (
+                item.analysis.request_intent
+                for item in result.files
+                if item.analysis is not None
+                and getattr(item.analysis, "request_intent", None) is not None
+            ),
+            None,
+        )
+        result.ranking = build_rankings(
+            request_intent, multi_source=result.multi_source
+        )
 
         # The AI switch must really control model execution.  With ``use_ai``
         # false no model is called; evidence and reasoning stay deterministic.
@@ -916,6 +937,39 @@ class FolderReportWriter(ExcelReportWriter):
             self._value_cell(ws, row, 2, value)
             row += 1
         self._body(ws, 4, row - 1, 1, 2)
+        ranking = getattr(result, "ranking", None)
+        ranking_results = [
+            item for item in getattr(ranking, "results", []) or [] if item.ok
+        ]
+        for item in ranking_results[:5]:
+            row += 2
+            self._section(ws, row, f"رتبه‌بندی {item.dimension_label} | {item.metric}", 7)
+            row += 1
+            self._header(
+                ws,
+                row,
+                ["رتبه", "برچسب", "مقدار", "دوره", "واحد", "منبع", "توضیح"],
+            )
+            header_row = row
+            row += 1
+            for entry in item.entries[:25]:
+                self._value_cell(ws, row, 1, entry.rank)
+                self._value_cell(ws, row, 2, entry.label)
+                value_cell = ws.cell(row, 3, to_excel_number(entry.value))
+                value_cell.number_format = COUNT_FORMAT
+                self._value_cell(ws, row, 4, entry.period or item.period or "—")
+                self._value_cell(ws, row, 5, entry.unit or item.unit or "—")
+                self._value_cell(ws, row, 6, entry.source or "—")
+                self._value_cell(
+                    ws,
+                    row,
+                    7,
+                    "رتبه برابر با مقدار مساوی" if entry.tied else item.basis,
+                )
+                row += 1
+            self._body(ws, header_row + 1, max(header_row + 1, row - 1), 1, 7)
+            for index in range(header_row + 1, row):
+                ws.row_dimensions[index].height = 30
         if result.warnings:
             row += 2
             self._section(ws, row, "هشدارها", 4)

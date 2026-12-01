@@ -936,6 +936,60 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   header, label/value addresses, no double modelling as row indicators,
   serialization, delivery and the month-per-sheet regression.
 
+### P1-04 request intent and ranking delivery
+
+- `ai/request_analyzer.py` separates the requested operation from the target
+  metric, the requested period, the comparison period, the grouping dimension
+  and the ranking dimension (`month`, `indicator`, `row`, `source`). Operation
+  words (`بیشترین`, `کمترین`, `بالاترین`, `رتبه‌بندی`), years and month names
+  are never metric names. `ranking_wants_least` records a lowest-first request;
+  `ranking_dimension_label` gives the Persian label for the report sheets.
+- `excel/ranking_answers.py` — `RankingEntry`, `RankingResult`, `RankingReport`,
+  `order_entries`, `rank_months`, `rank_indicators`, `rank_rows`, `rank_sources`
+  and `build_rankings`. A ranking is answered from four existing evidence
+  sources only: the monthly `PeriodIntegration` (complete months of the
+  requested period), row-oriented indicator observations, the normalized rows of
+  the primary table, and comparable cross-source values. Every entry keeps its
+  worksheet, block and cell address and stays `Decimal`. Units, periods, scope
+  and month completeness are checked before ranking; ties share a rank and keep
+  their source order; a missing value is never zero. `metric_not_found`,
+  `single_candidate`, `unit_conflict`, `period_conflict`, `scope_conflict`,
+  `not_comparable`, `incomplete_period` and `no_data` are explicit failure
+  statuses, never an empty success. A `جمع`/subtotal row and a percentage column
+  are never ranked.
+- `excel/data_qa.py` — one `ranking` answer per verified ranking (title, text,
+  value, label+address source, detail) and one `ranking_unavailable` answer when
+  nothing could be ranked. `RequestAnswer.ranking` keeps the full result, and
+  `analysis.ranking` carries the same report to the gate and the writers.
+- `reporting/delivery.py` — `DeliveredRanking`, `extract_delivered_rankings`,
+  `delivered_rankings_from_content` and `covers_expected` read the ranking table
+  back from the delivered XLSX/DOCX.
+- `quality/gate.py` — a ranking request whose ranking was not produced is
+  `FAIL` (`request-ranking`), not `WARNING`; a computed ranking missing from the
+  final artifact is `FAIL` (`request-ranking-not-delivered`); a cross-file
+  request needs the folder-level ranking (`ranking_available`). The stage
+  evidence lists the failure reasons and the available metrics.
+- `excel/request_report.py`, `reporting/specification.py`, `reporting/multi_source.py`,
+  `app/folder_workflow.py` — the ranking table (rank, label, value, period, unit,
+  source cell) is written into «پاسخ درخواست», the analytical workbook, the Word
+  report and «خلاصه پوشه»; the interpretation rows show operation, target metric,
+  requested/comparison period and ranking/grouping dimension.
+- `ai/context_builder.py` — every ranked value and the entry count join
+  `allowed_numbers`, so the model may quote a ranked figure only because Python
+  approved it.
+- `tests/test_p1_04_request_intent_ranking.py` (19 tests, real openpyxl
+  workbooks and real DOCX): intent separation for the three acceptance requests,
+  operation words/years never becoming metrics, row ranking with addresses and
+  excluded totals/blanks, tied ranks, competition ordering, month ranking
+  (highest and lowest), row-oriented indicator ranking, cross-source ranking of
+  comparable values, unfulfilled ranking as `FAIL` with exit code 4, unknown
+  metric not guessed, clean/analytical XLSX and DOCX delivery, a computed
+  ranking missing from the artifact, folder cross-source failure, serialization
+  and the model allow-list.
+- Honest status: the sandbox proves the wiring and the arithmetic on synthetic
+  workbooks; the owner's real files, Word rendering and real Qwen remain
+  owner-side checks.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted

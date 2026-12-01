@@ -1439,3 +1439,65 @@ new digest; exit code 1.
 Windows packaging, the owner's Windows target, GPU/OCR/real Qwen and real-file acceptance.
 A Linux packaging pass is not Windows acceptance; the manifest keeps
 `NOT VERIFIED - OWNER WINDOWS TARGET ACCEPTANCE REQUIRED`.
+
+---
+
+## P1-04 — Request intent, metric matching and ranking delivery (E-23)
+
+### What the audit found
+
+The request "highest indicator" produced only scope and descriptive answers. No ranking
+answer was produced, the quality gate returned `WARNING` and the CLI returned exit code 0.
+A ranking request was therefore reported as a success while the requested operation never
+ran. The request analyser also had no separation between the operation, the target metric,
+the period, the comparison period and the grouping dimension, so years and operation words
+could leak into the metric name.
+
+### What changed
+
+- `ai/request_analyzer.py` separates operation, target metric, requested/comparison period,
+  grouping dimension and ranking dimension, and records `ranking_wants_least`. Years, month
+  names and operation words are never treated as metric names. A Persian
+  `ranking_dimension_label` is exposed for the report sheets.
+- `excel/ranking_answers.py` (new) answers a ranking request from four existing evidence
+  sources — the monthly `PeriodIntegration`, row-oriented indicator observations, the
+  normalized rows of the primary table and comparable cross-source values — and never
+  recomputes a figure. Every entry keeps its worksheet, block and cell address; values stay
+  `Decimal`; ties share a rank and are never broken by row order. Units, periods, scope and
+  month completeness are validated before a ranking is produced, and a missing value is
+  never a zero. An unknown metric, a single candidate, mixed units/periods/scope or an
+  incomplete period returns an explicit failure status instead of an empty success.
+- `excel/data_qa.py` emits one grounded `ranking` answer per ranking and an explicit
+  `ranking_unavailable` answer when nothing could be ranked. `AnalysisResult.ranking`
+  carries the same report to the gate, the report writers and the model allow-list.
+- `reporting/delivery.py` extracts the ranking rows that really reached the artifact;
+  `quality/gate.py` fails the request stage when a ranking request produced no verified
+  ranking, and fails again when a computed ranking is missing from the final file.
+  A cross-file ranking request needs the folder-level ranking, not a per-file one.
+- `excel/request_report.py`, `reporting/specification.py` and `reporting/multi_source.py`
+  write the ranking table (rank, label, value, period, unit, source cell) into the XLSX
+  request sheet, the analytical workbook and the Word report; `app/folder_workflow.py`
+  writes it into «خلاصه پوشه».
+- `ai/context_builder.py` adds every ranked value to `allowed_numbers`, so Qwen may quote a
+  ranked figure only because Python approved it.
+
+### Commands and results in this sandbox (Linux, Python 3.13.15)
+
+```bash
+python -m pytest tests/test_p1_04_request_intent_ranking.py -o addopts="" -q
+# 19 passed
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 708 passed, 5 skipped, 36 deselected
+
+python run_engine.py --file two.xlsx --request "رتبه‌بندی مناطق بر اساس مجموع تخلفات" --no-ai --yes
+# gate PASS 17/0/0, exit 0, «پاسخ درخواست» holds رتبه 1 منطقه دو (داده!B4)
+
+python run_engine.py --file one.xlsx --request "بالاترین شاخص" --no-ai --yes
+# request-ranking FAIL, «ناموفق — گزارش معتبر نیست», exit 4
+```
+
+### Not verified here
+
+Windows/Word rendering, real Qwen narrative and the owner's real administrative workbooks.
+The sandbox evidence uses synthetic openpyxl workbooks only.

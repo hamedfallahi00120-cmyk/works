@@ -271,6 +271,114 @@ def _normalized_metric(value: str) -> str:
     return normalize_text(normalize_digits(str(value or "")))
 
 
+# --------------------------------------------------------------------------- #
+# Ranking delivery
+# --------------------------------------------------------------------------- #
+RANKING_HEADERS = ["رتبه", "برچسب", "مقدار", "دوره", "واحد", "منبع", "توضیح"]
+
+
+@dataclass
+class DeliveredRanking:
+    """One ranking row that is really present in the final artifact."""
+
+    rank: int
+    label: str
+    value: Decimal | None = None
+    period: str = ""
+    unit: str = ""
+    location: str = ""
+    metric: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rank": self.rank,
+            "label": self.label,
+            "value": "" if self.value is None else format(self.value, "f"),
+            "period": self.period,
+            "unit": self.unit,
+            "location": self.location,
+            "metric": self.metric,
+        }
+
+
+def _ranking_rows(
+    table: Iterable[Iterable[Any]], location: str
+) -> list[DeliveredRanking]:
+    rows = [list(row) for row in table]
+    collected: list[DeliveredRanking] = []
+    for header_index, row in enumerate(rows):
+        index = _index(row)
+        rank = _first(index, ("رتبه",))
+        label = _first(index, ("برچسب", "مقدار/برچسب", "شاخص"))
+        value = _first(index, ("مقدار", "مقدار عددی"))
+        if rank is None or label is None or value is None:
+            continue
+        period = _first(index, ("دوره", "دوره گزارش"))
+        unit = _first(index, ("واحد",))
+        metric = _first(index, ("شاخص", "سنجه"))
+        block: list[DeliveredRanking] = []
+        for data in rows[header_index + 1 :]:
+            rank_value = _decimal(_row_value(data, rank))
+            label_text = str(_row_value(data, label) or "").strip()
+            if rank_value is None or not label_text:
+                break
+            block.append(
+                DeliveredRanking(
+                    rank=int(rank_value),
+                    label=label_text,
+                    value=_decimal(_row_value(data, value)),
+                    period=str(_row_value(data, period) or ""),
+                    unit=str(_row_value(data, unit) or ""),
+                    location=location,
+                    metric=str(_row_value(data, metric) or ""),
+                )
+            )
+        collected.extend(block)
+    return collected
+
+
+def delivered_rankings_from_content(content: Any) -> list[DeliveredRanking]:
+    delivered: list[DeliveredRanking] = []
+    for table in list(getattr(content, "tables", []) or []):
+        rows = [list(getattr(table, "headers", []) or [])]
+        rows.extend([list(row) for row in getattr(table, "rows", []) or []])
+        delivered.extend(
+            _ranking_rows(rows, location=f"content:{getattr(table, 'title', '')}")
+        )
+    return delivered
+
+
+def extract_delivered_rankings(path: str | Path) -> list[DeliveredRanking]:
+    """Ranking rows that are really present in the final artifact."""
+
+    candidate = Path(str(path or ""))
+    if not candidate.is_file():
+        return []
+    suffix = candidate.suffix.lower()
+    if suffix in {".xlsx", ".xlsm"}:
+        from openpyxl import load_workbook
+
+        workbook = load_workbook(candidate, read_only=True, data_only=True)
+        try:
+            delivered: list[DeliveredRanking] = []
+            for worksheet in workbook.worksheets:
+                rows = [list(row) for row in worksheet.iter_rows(values_only=True)]
+                delivered.extend(_ranking_rows(rows, location=worksheet.title))
+            return delivered
+        finally:
+            workbook.close()
+    if suffix == ".docx":
+        from docx import Document
+
+        document = Document(str(candidate))
+        delivered = []
+        for index, table in enumerate(document.tables, start=1):
+            rows = [[cell.text for cell in row.cells] for row in table.rows]
+            delivered.extend(_ranking_rows(rows, location=f"docx-table-{index}"))
+        return delivered
+    return []
+
+
 def covers_expected(
     expected: Iterable[Any], delivered: Iterable[DeliveredComparison]
 ) -> tuple[bool, list[str]]:

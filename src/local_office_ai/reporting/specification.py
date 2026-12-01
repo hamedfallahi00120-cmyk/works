@@ -379,6 +379,44 @@ def _period_table(integration: Any) -> ReportTable | None:
     )
 
 
+def _ranking_table(analysis: Any) -> ReportTable | None:
+    """One row per ranked value, with its rank, unit and source address."""
+
+    ranking = getattr(analysis, "ranking", None)
+    results = [item for item in getattr(ranking, "results", []) or [] if item.ok]
+    if not results:
+        return None
+    rows: list[list[str]] = []
+    for result in results[:5]:
+        for entry in result.entries[:25]:
+            rows.append(
+                [
+                    str(entry.rank),
+                    entry.label,
+                    format_number(entry.value),
+                    entry.period or result.period or "—",
+                    entry.unit or result.unit or "—",
+                    entry.source or "—",
+                    result.dimension_label,
+                    "رتبه برابر با مقدار مساوی" if entry.tied else "—",
+                ]
+            )
+    if not rows:
+        return None
+    return ReportTable(
+        "رتبه‌بندی درخواستی",
+        ["رتبه", "برچسب", "مقدار", "دوره", "واحد", "منبع", "بُعد رتبه‌بندی", "توضیح"],
+        rows,
+        caption="جدول رتبه‌بندی محاسبه‌شده با Python",
+        source_note=(
+            "هر ردیف مقدار یک سلول مشخص است؛ رتبه‌های مساوی حفظ شده و ترتیب ردیف "
+            "مبنای شکستن برابرها نبوده است."
+        ),
+        statistical_note="رتبه‌بندی فقط روی مقادیر هم‌واحد، هم‌دوره و هم‌محدوده انجام شد.",
+        table_id="TBL-RANKING",
+    )
+
+
 def _comparison_table(request_answers: Iterable[Any]) -> ReportTable | None:
     """One row per verified comparison, with both source addresses."""
 
@@ -1343,6 +1381,7 @@ class ReportContent:
         if comparison_table is not None:
             tables.append(comparison_table)
         for optional_table in (
+            _ranking_table(analysis),
             _period_table(integration),
             _trend_table(getattr(analysis, "generic", None)),
             _multi_source_table(getattr(analysis, "multi_source", None)),

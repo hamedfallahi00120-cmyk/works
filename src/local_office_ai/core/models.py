@@ -606,6 +606,10 @@ class AnalysisResult:
     integration: Any = None
     request_intent: Any = None
     request_answers: list[Any] = field(default_factory=list)
+    # Deterministic ranking answers (month, indicator, row label or source) with
+    # the exact cell of every ranked value and an explicit failure status when a
+    # ranking could not be proven.
+    ranking: Any = None
     # Machine-readable provenance behind important figures, and the central
     # quality-gate verdict over every stage.  Both are attached before the
     # report writer runs so the writer can carry the evidence.
@@ -720,6 +724,11 @@ class AnalysisResult:
                 item.to_dict() if hasattr(item, "to_dict") else item
                 for item in self.request_answers
             ],
+            "ranking": (
+                self.ranking.to_dict()
+                if hasattr(self.ranking, "to_dict")
+                else self.ranking
+            ),
             "integration": (
                 self.integration.to_dict()
                 if hasattr(self.integration, "to_dict")
