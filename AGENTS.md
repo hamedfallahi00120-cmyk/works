@@ -1028,9 +1028,13 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
 
 - `excel/normalization.py` owns one percentage contract: a cell with an explicit
   percent marker is a fractional ratio (`۲۵ درصد`, `25%`, `۲۵٪`, `25 percent`,
-  `25 pct`, `25％`, `۲۵﹪` all become `Decimal("0.25")`). `strip_percent_markers`
-  is the single recogniser used by `parse_number`, `parse_value` and
-  `looks_like_number`; `PERCENT_MARKERS` covers `%`, `٪`, `％`, `﹪`.
+  `25 per cent`, `25 pct`, `25％`, `۲۵﹪`, `٢٥٪`, `٢٥ بالمئة`, `٢٥ في المئة` all
+  become `Decimal("0.25")`). `strip_percent_markers` is the single recogniser used
+  by `parse_number`, `parse_value` and `looks_like_number`; `PERCENT_MARKERS`
+  covers `%`, `٪`, `％`, `﹪`.
+- `excel/units.py` recognises the same percentage headers (`درصد`, `%`, `٪`,
+  `percent`, `percentage`, `per cent`, `pct`, `بالمئة`, `في المئة`) so a
+  percentage column never receives an arithmetic total.
 - A bare number is never forced to a ratio: `25` stays `25`, `0.25` stays
   `0.25`. The marker, not the column header, decides. The raw source text is
   preserved on `NormalizedValue.raw`.
@@ -1042,11 +1046,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   `folder_workflow._file_comparison` now use `PERCENT_POINTS_FORMAT`
   (`0.00"%"`), not Excel's `%` format, which would multiply the stored points by
   100 again. Display formatting stays separate from the value.
-- `tests/test_percentage_semantics.py` (17 tests) covers twelve equivalent
-  spellings, raw preservation, bare numbers, prose, a mixed `درصد` column whose
-  mean is `0.25` and total is `None`, a real period-comparison cell stored as
-  `19.35` with a points format, and the folder share cell (`100` points).
-  Audit finding D-11 is closed.
+- `tests/test_percentage_semantics.py` (24 tests) covers eighteen equivalent
+  spellings (Persian, Arabic-Indic, Arabic words, English and symbols), header
+  unit detection in every language, raw preservation, bare numbers, prose, a mixed
+  `درصد` column whose mean is `0.25` and total is `None`, a real period-comparison
+  cell stored as `19.35` with a points format, and the folder share cell (`100`
+  points). Audit finding D-11 is closed.
 
 ### Instructions for the next AI agent
 

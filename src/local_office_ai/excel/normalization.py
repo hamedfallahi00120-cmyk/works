@@ -55,12 +55,20 @@ CURRENCY_TOKENS = (
 )
 
 # Explicit percent markers: ASCII %, Arabic ٪, fullwidth ％ and small ﹪.
-# The Persian/Arabic/English words are matched separately so ``۲۵ درصد`` and
-# ``25 percent`` carry the same meaning as ``25%``.
+# The Persian/Arabic/English words are matched separately so ``۲۵ درصد``,
+# ``٢٥ بالمئة``, ``25 per cent`` and ``25%`` carry the same meaning.
 PERCENT_SCALE = Decimal("100")
 PERCENT_MARKERS = ("%", "٪", "％", "﹪")
 _PERCENT_WORD_RE = re.compile(
-    r"(?<![^\W\d_])(?:درصد(?:ی)?|percent(?:age)?|pct)(?![^\W\d_])",
+    r"(?<![^\W\d_])(?:"
+    r"درصد(?:ی)?"
+    r"|بالم(?:ائة|ئة|ائه|ئه)"
+    r"|ف[يی]\s+الم(?:ائة|ئة|ائه|ئه)"
+    r"|per\s*cent"
+    r"|percentage"
+    r"|percent"
+    r"|pct"
+    r")(?![^\W\d_])",
     re.IGNORECASE,
 )
 

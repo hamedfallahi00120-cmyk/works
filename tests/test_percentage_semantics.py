@@ -26,6 +26,7 @@ from local_office_ai.excel.normalization import (
     parse_value,
 )
 from local_office_ai.excel.structure_intelligence import expected_days
+from local_office_ai.excel.units import detect_unit
 
 RATIO = Decimal("0.25")
 POINTS_FORMAT = '0.00"%"'
@@ -39,10 +40,17 @@ EQUIVALENT_FORMS = [
     "25 percent",
     "25 percentage",
     "25 pct",
+    "25 per cent",
     "25％",
     "۲۵﹪",
     "۲۵درصد",
     "۲۵ %",
+    # Arabic-Indic digits, the Arabic percent sign and Arabic percent words.
+    "٢٥٪",
+    "٢٥%",
+    "٢٥ بالمئة",
+    "٢٥ في المئة",
+    "٢٥ بالمائة",
 ]
 
 
@@ -76,6 +84,26 @@ def test_percent_word_inside_prose_does_not_turn_a_cell_into_a_number():
     embedded = parse_number("۲۵ درصد از کل")
     assert embedded.value == RATIO
     assert embedded.method == "embedded-in-text"
+
+
+def test_percentage_headers_are_recognized_in_every_language():
+    for header in (
+        "درصد",
+        "%",
+        "٪",
+        "percent",
+        "percentage",
+        "per cent",
+        "pct",
+        "بالمئة",
+        "بالمائة",
+        "في المئة",
+        "في المائة",
+    ):
+        unit = detect_unit(header)
+        assert unit.is_percentage is True, header
+        assert unit.unit == "درصد", header
+    assert detect_unit("مبلغ").is_percentage is False
 
 
 def test_percent_column_is_not_treated_as_a_count_column(settings, make_workbook):

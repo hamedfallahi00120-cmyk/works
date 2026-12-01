@@ -33,7 +33,10 @@ _UNIT_ALIASES: dict[str, tuple[str, ...]] = {
     "روز": ("روز", "day", "days"),
     "ماه": ("ماه", "month", "months"),
     "سال": ("سال", "year", "years"),
-    "درصد": ("درصد", "٪", "%", "percent", "percentage"),
+    "درصد": (
+        "درصد", "٪", "%", "percent", "percentage", "per cent", "pct",
+        "بالمئه", "بالمائه", "فی المئه", "فی المائه",
+    ),
     "امتیاز": ("امتیاز", "score", "point", "points"),
     "کیلوگرم": ("کیلوگرم", "kg", "kilogram"),
 }
