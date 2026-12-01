@@ -132,6 +132,7 @@ def test_include_documents_accounts_for_every_supported_file(settings, tmp_path)
         assert by_name[name].role_label == "سند پشتیبان"
 
     assert result.unsupported == []
+    assert result.input_unchanged is True
 
     profiles = {source.name: source for source in result.multi_source.sources}
     for name in ("report.docx", "note.pdf", "brief.pptx"):
