@@ -13,6 +13,7 @@ from pathlib import Path
 from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from local_office_ai.core.error_boundary import FailureCategory, record_failure
 from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.models import SheetMeta, WorkbookMeta
 from local_office_ai.core.settings import Settings
@@ -166,8 +167,18 @@ def inspect_workbook(bundle: WorkbookBundle, settings: Settings) -> WorkbookMeta
         formulas_ws = bundle.formulas[name] if name in bundle.formulas.sheetnames else None
         try:
             sheets.append(inspect_sheet(name, values_ws, formulas_ws, settings))
-        except Exception as exc:  # noqa: BLE001 - one broken sheet must not kill the run
-            LOGGER.warning("sheet inspection failed for %r: %s", name, exc)
+        except Exception as exc:  # noqa: BLE001 - one broken sheet must not kill the run; boundary: data-processing
+            description = record_failure(
+                LOGGER,
+                FailureCategory.DATA_PROCESSING,
+                "excel.inspector",
+                "inspect_sheet",
+                exc,
+                context={"sheet": name},
+            )
+            bundle.warnings.append(
+                f"برگه «{name}» بازرسی نشد و در تحلیل لحاظ نشد: {description}"
+            )
             sheets.append(
                 SheetMeta(
                     title=name,
@@ -176,19 +187,21 @@ def inspect_workbook(bundle: WorkbookBundle, settings: Settings) -> WorkbookMeta
                     used_dimensions="unknown",
                     max_row=0,
                     max_col=0,
-                    suspicious=[f"بازرسی برگه ناموفق بود: {exc}"],
+                    suspicious=[f"بازرسی برگه ناموفق بود: {description}"],
                 )
             )
 
     try:
         defined_names = [str(item) for item in bundle.values.defined_names]
-    except Exception:  # noqa: BLE001
+    except (AttributeError, TypeError) as exc:  # noqa: BLE001; boundary: defensive
+        LOGGER.debug("defined names probe unavailable: %s", type(exc).__name__)
         defined_names = []
 
     external_links = 0
     try:
         external_links = len(getattr(bundle.values, "_external_links", []) or [])
-    except Exception:  # noqa: BLE001
+    except (AttributeError, TypeError) as exc:  # noqa: BLE001; boundary: defensive
+        LOGGER.debug("external link probe unavailable: %s", type(exc).__name__)
         external_links = 0
 
     meta = WorkbookMeta(

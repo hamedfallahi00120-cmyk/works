@@ -8,6 +8,7 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.ui.desktop import icons
 from local_office_ai.ui.desktop.components import (
     BusyBar,
@@ -23,6 +24,8 @@ from local_office_ai.ui.desktop.source import RequestComposer, SourceListCard
 from local_office_ai.ui.desktop.theme import Palette
 from local_office_ai.ui.desktop.workers import StageEvent
 from local_office_ai.ui.desktop.workflow_options import WorkflowOptionsCard
+
+LOGGER = get_logger(__name__)
 
 
 class ProgressCard(Card):
@@ -175,7 +178,8 @@ class FileAnalysisPage(Page):
             shown = Path(output)
         try:
             format_label = f" • {self.state.resolved_output_format().label_fa}"
-        except Exception:  # noqa: BLE001 - a bad config must not break the page
+        except Exception as exc:  # noqa: BLE001 - a bad config must not break the page; boundary: ui-boundary
+            LOGGER.debug("output format label unavailable: %s", type(exc).__name__)
             format_label = ""
         return (
             f"خروجی: {ltr(str(shown).replace(chr(92), '/'))}{format_label} • "

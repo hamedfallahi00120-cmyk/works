@@ -229,7 +229,7 @@ class DocxReportWriter:
         Document = _document_class()
         try:
             document = Document(str(template.path))
-        except Exception as exc:  # noqa: BLE001 - parser errors vary by python-docx version
+        except Exception as exc:  # noqa: BLE001 - parser errors vary by python-docx version; boundary: data-processing
             raise ReportTemplateError(
                 f"قالب Word قابل خواندن نیست: {template.path} ({exc})"
             ) from exc
@@ -1230,6 +1230,6 @@ def _save_atomic(document: Any, output: Path) -> None:
         raise ReportFormatError(
             f"مسیر خروجی Word قابل نوشتن نیست: {output} ({exc})"
         ) from exc
-    except Exception:
+    except Exception:  # noqa: BLE001 - boundary: cleanup
         _cleanup()
         raise

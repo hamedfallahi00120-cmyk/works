@@ -129,7 +129,8 @@ class OllamaClient:
             detail = ""
             try:
                 detail = exc.read().decode("utf-8", errors="replace")[:400]
-            except Exception:  # noqa: BLE001
+            except (OSError, ValueError) as body_error:  # noqa: BLE001; boundary: external-service
+                LOGGER.debug("HTTP error body unavailable: %s", type(body_error).__name__)
                 detail = ""
             if exc.code == 404:
                 raise AIServiceError(

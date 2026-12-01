@@ -7,6 +7,7 @@ the CLI does.
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from dataclasses import dataclass, field
@@ -15,12 +16,34 @@ from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 
+from local_office_ai.core.error_boundary import FailureCategory, record_failure
 from local_office_ai.core.exceptions import AIServiceError, EngineError, ProcessingAborted
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.settings import Settings
+
+LOGGER = get_logger(__name__)
 
 _STAGE_START = re.compile(r"^شروع مرحله:\s*(.+?)\s*$")
 _STAGE_END = re.compile(r"^پایان مرحله:\s*(.+?)\s*\((\d+(?:\.\d+)?)\s*ثانیه\)\s*$")
 _STAGE_FAIL = re.compile(r"^خطا در مرحله:\s*(.+?)\s*—\s*(.*)$")
+
+
+def _log_worker_failure(
+    worker: Any,
+    exc: BaseException,
+    *,
+    category: FailureCategory = FailureCategory.UI_BOUNDARY,
+    level: int = logging.WARNING,
+) -> None:
+    """Record a UI worker failure; the operator still receives ``failed``."""
+    record_failure(
+        LOGGER,
+        category,
+        "desktop.worker",
+        type(worker).__name__,
+        exc,
+        level=level,
+    )
 
 
 @dataclass
@@ -136,7 +159,8 @@ class AnalysisWorker(_StageMixin, QThread):
                 confirm_structure=self._confirm,
             )
             self.completed.emit(result)
-        except Exception as exc:  # noqa: BLE001 - the operator must see the reason
+        except Exception as exc:  # noqa: BLE001 - the operator must see the reason; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))
         finally:
             self._coordinator = None
@@ -224,7 +248,8 @@ class FolderWorker(_StageMixin, QThread):
                     selected=selected,
                 )
             self.completed.emit(result)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))
 
     def cancel(self) -> None:
@@ -256,7 +281,8 @@ class FolderScanWorker(QThread):
                     for path in files
                 ]
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))
 
 
@@ -292,7 +318,8 @@ class OllamaWorker(QThread):
             self.completed.emit(True, payload, "", runtime)
         except AIServiceError as exc:
             self.completed.emit(False, [], str(exc), None)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.completed.emit(False, [], friendly_error(exc), None)
 
 
@@ -330,7 +357,8 @@ class ChatWorker(_StageMixin, QThread):
             else:
                 reply = self._ask_without_data() if self.analysis is None else self._ask_followup()
             self.completed.emit(reply)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))
         finally:
             self._coordinator = None
@@ -545,7 +573,8 @@ class DocumentSetWorker(_StageMixin, QThread):
                 output_format=self.output_format,
             )
             self.completed.emit(result)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))
 
     def cancel(self) -> None:
@@ -578,11 +607,19 @@ class HardwareWorker(QThread):
                 started = __import__("time").monotonic()
                 try:
                     self.snapshot.emit(monitor.sample())
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+                    # A failing sample repeats every interval; keep it at debug.
+                    _log_worker_failure(
+                        self,
+                        exc,
+                        category=FailureCategory.EXTERNAL_SERVICE,
+                        level=logging.DEBUG,
+                    )
                     self.failed.emit(friendly_error(exc))
                 elapsed = __import__("time").monotonic() - started
                 self._stop_event.wait(max(0.2, self.interval - elapsed))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))
 
     def stop(self) -> None:
@@ -624,7 +661,13 @@ class OllamaRuntimeWorker(QThread):
                         timeout=2.0,
                     )
                 )
-            except Exception as exc:  # noqa: BLE001 - monitor must not crash the UI
+            except Exception as exc:  # noqa: BLE001 - monitor must not crash the UI; boundary: ui-boundary
+                _log_worker_failure(
+                    self,
+                    exc,
+                    category=FailureCategory.EXTERNAL_SERVICE,
+                    level=logging.DEBUG,
+                )
                 self.failed.emit(friendly_error(exc))
             elapsed = time.monotonic() - started
             self._stop_event.wait(max(0.5, self.interval - elapsed))
@@ -650,7 +693,8 @@ class PreviewWorker(QThread):
             self.completed.emit(
                 read_workbook_preview(self.path, max_rows=self.max_rows, max_cols=self.max_cols)
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))
 
 
@@ -684,5 +728,6 @@ class ReportsScanWorker(QThread):
                     )
             entries.sort(key=lambda item: item["modified"], reverse=True)
             self.completed.emit(entries)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
+            _log_worker_failure(self, exc)
             self.failed.emit(friendly_error(exc))

@@ -163,7 +163,7 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             workbook.save(temp)
             self._verify(temp)
             os.replace(temp, output)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary: cleanup
             if temp.exists():
                 temp.unlink(missing_ok=True)
             raise
@@ -330,7 +330,7 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             check = load_workbook(path, read_only=True)
             names = list(check.sheetnames)
             check.close()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: data-processing
             raise EngineError(f"خروجی Excel قابل بازخوانی نیست: {exc}") from exc
         if not names:
             raise EngineError("خروجی Excel هیچ برگه‌ای ندارد.")

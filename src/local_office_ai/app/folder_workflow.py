@@ -307,8 +307,8 @@ class FolderWorkflow:
             if not source.is_dir():
                 raise EngineError(f"پوشه پیدا نشد: {source}")
             files = self.scan(source, include_documents=include_documents)
-            unsupported_paths = (
-                self.scan_unsupported(source) if include_documents else []
+            unsupported_paths = self.scan_unsupported(
+                source, include_documents=include_documents
             )
         if selected is not None:
             allowed = {Path(item).expanduser().resolve() for item in selected}
@@ -399,7 +399,7 @@ class FolderWorkflow:
                     if item.severity.value in {"critical", "warning"}
                 )
                 outcome.status = "تحلیل شد"
-            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the folder
+            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the folder; boundary: data-processing
                 outcome.status = "خطا"
                 outcome.error = f"{type(exc).__name__}: {exc}"
                 result.warnings.append(f"{path.name}: {outcome.error}")
@@ -420,7 +420,7 @@ class FolderWorkflow:
                     outcome.rows = document.extracted_rows
                     outcome.columns = max((len(table.headers) for table in document.tables), default=0)
                     outcome.status = "خوانده شد"
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001; boundary: data-processing
                     outcome.status = "خطا"
                     outcome.error = f"{type(exc).__name__}: {exc}"
                     result.warnings.append(f"{path.name}: {outcome.error}")
@@ -793,21 +793,34 @@ class FolderWorkflow:
         return sorted(found, key=lambda item: str(item).casefold())
 
     def scan_unsupported(
-        self, folder: Path, *, recursive: bool = True
+        self,
+        folder: Path,
+        *,
+        recursive: bool = True,
+        include_documents: bool = False,
     ) -> list[tuple[Path, str]]:
-        """List files that a mixed-folder run cannot read, with the reason."""
+        """List files a run cannot read, with the reason.
+
+        A corrupt ``.xlsx`` is always reported: silently dropping it would turn
+        an unreadable workbook into "no files found". Other formats are listed
+        only when the run also accepts documents.
+        """
 
         found: list[tuple[Path, str]] = []
         for path in self._iter_files(folder, recursive=recursive):
             suffix = path.suffix.lower()
+            if suffix in EXCEL_SUFFIXES:
+                if not self._is_workbook(path):
+                    found.append((path, "فایل Excel معتبر یا قابل خواندن نیست."))
+                continue
+            if not include_documents:
+                continue
             if suffix in {".xls", ".doc", ".ppt"}:
                 found.append(
                     (path, "قالب قدیمی است؛ ابتدا به xlsx، docx یا pptx تبدیل شود.")
                 )
             elif suffix not in SUPPORTED_DOCUMENT_SUFFIXES:
                 found.append((path, f"قالب «{suffix or 'بدون پسوند'}» پشتیبانی نمی‌شود."))
-            elif suffix in EXCEL_SUFFIXES and not self._is_workbook(path):
-                found.append((path, "فایل Excel معتبر یا قابل خواندن نیست."))
         return sorted(found, key=lambda item: str(item[0]).casefold())
 
     @staticmethod
@@ -975,7 +988,7 @@ class FolderReportWriter(ExcelReportWriter):
             workbook.save(temp)
             self._verify(temp)
             os.replace(temp, output)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary: cleanup
             if temp.exists():
                 temp.unlink(missing_ok=True)
             raise

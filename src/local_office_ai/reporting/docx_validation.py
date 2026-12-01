@@ -118,7 +118,7 @@ def validate_docx_output(
         for part_name, part_xml in xml_parts.items():
             try:
                 etree.fromstring(part_xml)
-            except Exception as exc:  # noqa: BLE001 - lxml raises XMLSyntaxError
+            except Exception as exc:  # noqa: BLE001 - lxml raises XMLSyntaxError; boundary: data-processing
                 validation.errors.append(f"XML بخش «{part_name}» معتبر نیست: {exc}")
     except ImportError as exc:  # pragma: no cover - lxml ships with python-docx
         validation.errors.append(f"برای بازرسی XML کتابخانه lxml در دسترس نیست: {exc}")
@@ -129,7 +129,7 @@ def validate_docx_output(
         from docx import Document
 
         document = Document(str(target))
-    except Exception as exc:  # noqa: BLE001 - python-docx raises several parser errors
+    except Exception as exc:  # noqa: BLE001 - python-docx raises several parser errors; boundary: data-processing
         validation.errors.append(f"فایل Word با python-docx باز نشد: {exc}")
         return validation
 
@@ -186,7 +186,7 @@ def validate_docx_output(
         for part_name in chart_parts:
             try:
                 root = etree.fromstring(xml_parts[part_name])
-            except Exception as exc:  # noqa: BLE001 - malformed chart part
+            except Exception as exc:  # noqa: BLE001 - malformed chart part; boundary: data-processing
                 validation.errors.append(f"بخش نمودار «{part_name}» قابل خواندن نیست: {exc}")
                 continue
             if root.find("c:chart", chart_ns) is None:

@@ -63,7 +63,7 @@ class MixedReportWriter:
                 raise ValueError("گزارش خروجی فاقد برگه است.")
             check.close()
             os.replace(temp, target)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary: cleanup
             temp.unlink(missing_ok=True)
             raise
         return target

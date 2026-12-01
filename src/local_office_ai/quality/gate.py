@@ -16,6 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.quality.models import (
     STAGE_ORDER,
     AnalysisValidity,
@@ -39,6 +40,8 @@ from local_office_ai.quality.status import (
     AI_STATUS_FA,
     resolve_ai_status,
 )
+
+LOGGER = get_logger(__name__)
 
 
 def _text(value: Any) -> str:
@@ -2196,7 +2199,7 @@ class QualityGate:
                 workbook = load_workbook(path, read_only=True)
                 sheet_names = list(workbook.sheetnames)
                 workbook.close()
-            except Exception as exc:  # noqa: BLE001 - an invalid package is a finding
+            except Exception as exc:  # noqa: BLE001 - an invalid package is a finding; boundary: data-processing
                 return _stage(
                     GateStage.DOCUMENT_INTEGRITY,
                     GateStatus.FAIL,
@@ -2232,8 +2235,8 @@ class QualityGate:
                 validation = validate_docx_output(path)
                 try:
                     generation.validation = validation
-                except Exception:  # noqa: BLE001 - a read-only result is still valid evidence
-                    pass
+                except (AttributeError, TypeError) as exc:  # noqa: BLE001 - a read-only result is still valid evidence; boundary: defensive
+                    LOGGER.debug("cannot attach validation to generation: %s", type(exc).__name__)
             details["validation"] = validation.to_dict() if hasattr(validation, "to_dict") else validation
             if not getattr(validation, "valid", False):
                 status = GateStatus.FAIL
@@ -2361,7 +2364,7 @@ class QualityGate:
                 workbook = load_workbook(path, read_only=True)
                 sheet_names = list(workbook.sheetnames)
                 workbook.close()
-            except Exception as exc:  # noqa: BLE001 - invalid package is a finding
+            except Exception as exc:  # noqa: BLE001 - invalid package is a finding; boundary: data-processing
                 status = GateStatus.FAIL
                 checks.append(
                     _finding(

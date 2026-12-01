@@ -290,7 +290,7 @@ class DocumentSetWorkflow:
                     contexts.append(self._document_context(document, table_profiles))
                     result.warnings.extend(f"{path.name}: {warning}" for warning in document.warnings)
                 self.progress(f"پایان مرحله: دریافت منبع {index} ({0.0:.1f} ثانیه)")
-            except Exception as exc:  # noqa: BLE001 - one unreadable file must not stop the set
+            except Exception as exc:  # noqa: BLE001 - one unreadable file must not stop the set; boundary: data-processing
                 outcome.status = "خطا"
                 outcome.error = f"{type(exc).__name__}: {exc}"
                 result.warnings.append(f"{path.name}: {outcome.error}")

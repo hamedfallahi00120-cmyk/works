@@ -384,7 +384,7 @@ class AcceptanceRunner:
                             f"(بخش {inspection.section_count}، سبک {len(inspection.styles)}، "
                             f"جدول {len(inspection.tables)}) و داده تاریخی آن وارد گزارش نشد."
                         )
-                    except Exception as exc:  # noqa: BLE001 - reference is optional
+                    except Exception as exc:  # noqa: BLE001 - reference is optional; boundary: optional-fallback
                         report.warnings.append(
                             f"بازرسی فایل مرجع Word ناموفق بود: {exc}"
                         )
@@ -408,7 +408,7 @@ class AcceptanceRunner:
                 template=effective_template,
             )
             report.result = result
-        except Exception as exc:  # noqa: BLE001 - acceptance must report, not crash
+        except Exception as exc:  # noqa: BLE001 - acceptance must report, not crash; boundary: data-processing
             report.status = STATUS_FAILED
             report.errors.append(f"{type(exc).__name__}: {exc}")
             report.checks.append(
@@ -739,7 +739,7 @@ class AcceptanceRunner:
                 docx_details["reopen"] = reopened.to_dict()
                 docx_details["reopen_valid"] = reopened.valid
                 docx_details.setdefault("valid", reopened.valid)
-            except Exception as exc:  # noqa: BLE001 - invalid package is a finding
+            except Exception as exc:  # noqa: BLE001 - invalid package is a finding; boundary: data-processing
                 docx_details["reopen"] = {"valid": False, "errors": [str(exc)]}
                 docx_details["reopen_valid"] = False
                 docx_details["valid"] = False

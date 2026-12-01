@@ -373,7 +373,7 @@ class AIAnalyzer:
                     telemetry=list(getattr(exc, "telemetry", []) or []),
                 )
             )
-        except Exception as exc:  # noqa: BLE001 - AI must never break the pipeline
+        except Exception as exc:  # noqa: BLE001 - AI must never break the pipeline; boundary: external-service
             LOGGER.exception("unexpected AI failure")
             return finish(
                 self._offline(

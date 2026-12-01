@@ -391,7 +391,7 @@ def _decimal(value: Any) -> Decimal | None:
         return Decimal(str(value))
     try:
         return Decimal(normalize_digits(str(value)).replace(",", "").strip())
-    except Exception:  # noqa: BLE001 - non-numeric cell
+    except (ArithmeticError, TypeError, ValueError):  # noqa: BLE001 - non-numeric cell; boundary: defensive
         return None
 
 

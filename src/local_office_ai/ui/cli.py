@@ -21,6 +21,7 @@ from local_office_ai.core.exceptions import (
     ReportFormatError,
     ReportTemplateError,
 )
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.models import AnalysisResult, TableKind
 from local_office_ai.core.settings import load_settings
 from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
@@ -35,6 +36,8 @@ from local_office_ai.reporting import (
     inspect_docx_template,
     resolve_output_intent,
 )
+
+LOGGER = get_logger(__name__)
 
 KIND_FA = {
     TableKind.LOAN: "جدول وام",
@@ -272,7 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"خطا: {exc}", file=sys.stderr)
         print(f"لاگ کامل: {coordinator.log_path}", file=sys.stderr)
         return int(ExitCode.FAILED)
-    except Exception as exc:  # noqa: BLE001 - last line of defence for the CLI
+    except Exception as exc:  # noqa: BLE001 - last line of defence for the CLI; boundary: ui-boundary
+        LOGGER.exception("unexpected CLI failure")
         print(f"خطای غیرمنتظره: {type(exc).__name__}: {exc}", file=sys.stderr)
         print(f"لاگ کامل: {coordinator.log_path}", file=sys.stderr)
         return int(ExitCode.FAILED)

@@ -1642,3 +1642,58 @@ test. The optional document dependencies were installed in this sandbox, so the
 earlier 25-skip ledger count shrank; the 24 new tests are the only collection
 delta. Real owner workbooks, Word rendering and real Qwen remain owner-side
 checks.
+
+### P2-03 controlled exception handling (audit finding D-10)
+
+The audit counted 78 `except Exception` handlers in `src/`. Replacing them
+blindly would have removed real protections (one bad file must not stop a
+folder run, a UI worker must not crash the window), so the stage classified
+them instead.
+
+Contract: every broad handler carries `# boundary: <category>` and the shared
+`core/error_boundary.py` helpers log a structured, bounded line. The inventory
+(68 handlers at this commit) is `docs/EXCEPTION_HANDLING_AUDIT.md`:
+
+| category | handlers | obligation |
+|---|---|---|
+| `data-processing` | 24 | re-raise or record a visible warning/status/gate finding |
+| `ui-boundary` | 24 | emit/print the error **and** log it |
+| `external-service` | 11 | documented fallback, recorded |
+| `cleanup` | 6 | always re-raise |
+| `optional-fallback` | 3 | documented default |
+
+Failures that used to be too quiet:
+
+| location | before | after |
+|---|---|---|
+| `excel/workbook_inspector.py` | uninspectable sheet noted only in the audit-only «ساختار فایل» sheet | same note added to `WorkbookBundle.warnings` (every profile) + log |
+| `app/folder_workflow.py` | corrupt `.xlsx` dropped by `scan()`, run said «فایل قابل پردازش پیدا نشد» | file listed in `FolderResult.unsupported` and `warnings` with its reason |
+| `ingestion/reader.py` (PDF page) | failed `extract_tables()` became an empty list with no record | `table_extraction_failed` on the page record + page warning |
+| `ui/desktop/workers.py`, `ui/wizard.py`, `ui/desktop/preview.py`, `ui/cli.py` | operator saw the error, log file did not | user-visible signal kept, structured log added |
+
+Narrowed to explicit tuples (still with a boundary marker): DOCX header/footer
+and footnotes, PPTX title/notes/chart parts, workbook close, external-link
+probes, defined names, `Decimal` cell parsing, ranking main-period fallback,
+Ollama HTTP error-body read, gate validation attach, template RTL defaults.
+
+Deliberately silent: `AIProgress._emit` (a broken progress callback must not
+break analysis), classified `optional-fallback`.
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest tests/test_p2_03_exception_boundaries.py -o addopts="" -q
+# 12 passed
+
+QT_QPA_PLATFORM=offscreen python -m pytest tests/test_phase03_extraction.py \
+  tests/test_quality_gate.py tests/test_duplicate_control.py \
+  tests/test_component_set_policy.py tests/test_workflow_generic.py \
+  tests/test_output_quality.py -o addopts="" -q -m "not requires_sample"
+# 96 passed
+
+QT_QPA_PLATFORM=offscreen python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 795 passed, 1 skipped, 38 deselected (exit 0)
+```
+
+PySide6 and `libegl1`/`libxkbcommon-x11-0` were installed in this sandbox, so
+the UI tests that used to skip now run; the only remaining skip is the real
+Ollama test. The 38 `requires_sample` tests still need the private workbook.
+Real Windows/GPU/OCR behaviour remains owner-side.
