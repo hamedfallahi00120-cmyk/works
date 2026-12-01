@@ -39,6 +39,12 @@ class UiSettings:
     last_request: str = ""
     last_source: str = ""
     last_folder: str = ""
+    # Workflow options chosen in the desktop interface.  Empty output_format
+    # means "use the engine default", so an existing configuration keeps the
+    # previous behaviour.
+    output_format: str = ""
+    docx_template: str = ""
+    require_ai: bool = False
 
     def __post_init__(self) -> None:
         self.normalize()
@@ -54,6 +60,10 @@ class UiSettings:
         self.widget_y = int(self.widget_y) if self.widget_y is not None else -1
         self.widget_visible = bool(self.widget_visible)
         self.widget_autostart = bool(self.widget_autostart)
+        if self.output_format not in {"", "xlsx", "docx"}:
+            self.output_format = ""
+        self.docx_template = str(self.docx_template or "")
+        self.require_ai = bool(self.require_ai)
 
     def to_dict(self) -> dict[str, Any]:
         return {item.name: getattr(self, item.name) for item in fields(self)}

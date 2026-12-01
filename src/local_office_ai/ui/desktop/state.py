@@ -9,6 +9,7 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal
 
 from local_office_ai.core.settings import Settings
+from local_office_ai.reporting.formats import OutputFormat
 from local_office_ai.ui.desktop.ui_settings import (
     UiSettings,
     effective_engine_settings,
@@ -80,6 +81,7 @@ class AppState(QObject):
     analysis_changed = Signal()
     folder_result_changed = Signal()
     settings_changed = Signal()
+    workflow_options_changed = Signal()
     busy_changed = Signal()
 
     def __init__(self, settings: Settings, ui: UiSettings, parent: QObject | None = None) -> None:
@@ -178,6 +180,74 @@ class AppState(QObject):
         return names[0]
 
     # ------------------------------------------------------------------ #
+    @property
+    def output_format(self) -> str:
+        """Explicit desktop format token; empty means the engine default."""
+
+        return self.ui.output_format or ""
+
+    @property
+    def docx_template(self) -> str:
+        return self.ui.docx_template or ""
+
+    @property
+    def require_ai(self) -> bool:
+        return bool(self.ui.require_ai)
+
+    def resolved_output_format(self) -> OutputFormat:
+        """The format a run will actually use, including the engine default."""
+
+        explicit = OutputFormat.from_token(self.output_format)
+        if explicit is not None:
+            return explicit
+        try:
+            return OutputFormat.from_token(self.settings.report_format) or OutputFormat.XLSX
+        except Exception:  # noqa: BLE001 - an invalid config keeps the safe default
+            return OutputFormat.XLSX
+
+    def workflow_template(self) -> str:
+        """Template path only when the effective output format is Word."""
+
+        if self.resolved_output_format() is not OutputFormat.DOCX:
+            return ""
+        return self.docx_template
+
+    def set_output_format(self, token: str) -> None:
+        try:
+            resolved = OutputFormat.from_token(token)
+        except Exception:  # noqa: BLE001 - unknown tokens fall back to the default
+            resolved = None
+        if resolved is OutputFormat.PDF:
+            return
+        value = resolved.value if resolved is not None else ""
+        if value == self.ui.output_format:
+            return
+        self.ui.output_format = value
+        self.save()
+        self.workflow_options_changed.emit()
+
+    def set_docx_template(self, path: str) -> None:
+        text = str(path or "").strip()
+        value = ""
+        if text:
+            candidate = Path(text).expanduser()
+            if not candidate.is_absolute():
+                candidate = (self.project_root / candidate).resolve()
+            value = str(candidate)
+        if value == self.ui.docx_template:
+            return
+        self.ui.docx_template = value
+        self.save()
+        self.workflow_options_changed.emit()
+
+    def set_require_ai(self, required: bool) -> None:
+        value = bool(required)
+        if value == self.ui.require_ai:
+            return
+        self.ui.require_ai = value
+        self.save()
+        self.workflow_options_changed.emit()
+
     @property
     def use_ai(self) -> bool:
         return bool(self.ollama_online and self.model)

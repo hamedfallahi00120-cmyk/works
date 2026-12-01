@@ -91,7 +91,11 @@ class AnalysisWorker(_StageMixin, QThread):
         request: str = "",
         model: str | None = None,
         use_ai: bool = True,
+        require_ai: bool = False,
         task: str = "general_analysis",
+        output_format: str | None = None,
+        template: Path | None = None,
+        keep_template_figures: bool = False,
         parent: Any = None,
     ) -> None:
         super().__init__(parent)
@@ -100,7 +104,11 @@ class AnalysisWorker(_StageMixin, QThread):
         self.request = request
         self.model = model
         self.use_ai = use_ai
+        self.require_ai = bool(require_ai)
         self.task = task
+        self.output_format = output_format
+        self.template = Path(template) if template else None
+        self.keep_template_figures = bool(keep_template_figures)
         self._coordinator: Any = None
         self._cancel_requested = False
         self._confirm_event: threading.Event | None = None
@@ -119,8 +127,12 @@ class AnalysisWorker(_StageMixin, QThread):
                 self.source,
                 model=self.model,
                 use_ai=self.use_ai,
+                require_ai=self.require_ai,
                 task=self.task,
                 request=self.request or None,
+                output_format=self.output_format,
+                template=self.template,
+                keep_template_figures=self.keep_template_figures,
                 confirm_structure=self._confirm,
             )
             self.completed.emit(result)
@@ -162,6 +174,10 @@ class FolderWorker(_StageMixin, QThread):
         request: str = "",
         model: str | None = None,
         use_ai: bool = True,
+        require_ai: bool = False,
+        output_format: str | None = None,
+        template: Path | None = None,
+        keep_template_figures: bool = False,
         selected_files: list[Path] | None = None,
         recursive: bool = True,
         parent: Any = None,
@@ -172,6 +188,10 @@ class FolderWorker(_StageMixin, QThread):
         self.request = request
         self.model = model
         self.use_ai = use_ai
+        self.require_ai = bool(require_ai)
+        self.output_format = output_format
+        self.template = Path(template) if template else None
+        self.keep_template_figures = bool(keep_template_figures)
         self.selected_files = list(selected_files) if selected_files is not None else None
         self.recursive = bool(recursive)
         self._abort_event = threading.Event()
@@ -189,6 +209,7 @@ class FolderWorker(_StageMixin, QThread):
                 result = workflow.run(
                     paths=selected, folder=self.folder, recursive=self.recursive,
                     request=self.request or None, model=self.model, use_ai=self.use_ai,
+                    require_ai=self.require_ai, output_format=self.output_format,
                 )
             else:
                 from local_office_ai.app.folder_workflow import FolderWorkflow
@@ -197,7 +218,10 @@ class FolderWorker(_StageMixin, QThread):
                 )
                 result = workflow.run(
                     self.folder, request=self.request or None, model=self.model,
-                    use_ai=self.use_ai, selected=selected,
+                    use_ai=self.use_ai, require_ai=self.require_ai,
+                    output_format=self.output_format, template=self.template,
+                    keep_template_figures=self.keep_template_figures,
+                    selected=selected,
                 )
             self.completed.emit(result)
         except Exception as exc:  # noqa: BLE001
@@ -496,7 +520,8 @@ class DocumentSetWorker(_StageMixin, QThread):
 
     def __init__(
         self, settings: Settings, *, paths: list[Path] | None = None, folder: Path | None = None,
-        recursive: bool = True, request: str = "", model: str | None = None, use_ai: bool = True, parent: Any = None,
+        recursive: bool = True, request: str = "", model: str | None = None, use_ai: bool = True,
+        require_ai: bool = False, output_format: str | None = None, parent: Any = None,
     ) -> None:
         super().__init__(parent)
         self.settings = settings
@@ -506,6 +531,8 @@ class DocumentSetWorker(_StageMixin, QThread):
         self.request = request
         self.model = model
         self.use_ai = use_ai
+        self.require_ai = bool(require_ai)
+        self.output_format = output_format
         self._abort_event = threading.Event()
 
     def run(self) -> None:
@@ -514,7 +541,8 @@ class DocumentSetWorker(_StageMixin, QThread):
             workflow = DocumentSetWorkflow(self.settings, progress=self._on_message, abort_event=self._abort_event)
             result = workflow.run(
                 paths=self.paths, folder=self.folder, recursive=self.recursive, request=self.request or None,
-                model=self.model, use_ai=self.use_ai,
+                model=self.model, use_ai=self.use_ai, require_ai=self.require_ai,
+                output_format=self.output_format,
             )
             self.completed.emit(result)
         except Exception as exc:  # noqa: BLE001
