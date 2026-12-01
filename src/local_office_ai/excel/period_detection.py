@@ -336,7 +336,12 @@ def years_per_source(detection: PeriodDetection) -> dict[str, list[str]]:
     for evidence in detection.evidence:
         if evidence.source not in SCALAR_SOURCES:
             continue
-        year = evidence.token if evidence.kind == KIND_YEAR else evidence.token.rpartition(" ")[2]
+        if evidence.kind == KIND_YEAR:
+            year = evidence.token
+        elif evidence.kind == KIND_MONTH_YEAR:
+            year = evidence.token.rpartition(" ")[2]
+        else:
+            continue
         bucket = grouped.setdefault(evidence.source, [])
         if year and year not in bucket:
             bucket.append(year)

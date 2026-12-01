@@ -350,7 +350,7 @@ def test_acceptance_marks_conflicting_periods_as_not_successful(settings, tmp_pa
     path = _write(
         tmp_path / "conflict.xlsx",
         {
-            "فروردین": [
+            "فروردین 1403": [
                 ["آمار تخلفات فروردین 1405"],
                 [],
                 ["شاخص", 1404, 1405],

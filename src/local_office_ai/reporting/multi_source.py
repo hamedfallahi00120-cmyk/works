@@ -20,6 +20,7 @@ from typing import Any
 
 from local_office_ai.excel.indicator_periods import STATUS_COMPARED
 from local_office_ai.excel.normalization import format_jalali
+from local_office_ai.excel.period_alignment import TEMPORAL_FA
 from local_office_ai.reporting.specification import (
     ReportContent,
     ReportDataset,
@@ -62,6 +63,23 @@ def _percent(value: Any) -> str:
 
 def _name(item: Any) -> str:
     return str(getattr(item, "name", "") or getattr(item, "path", "") or "—")
+
+
+def _cell(item: Any, side: str) -> str:
+    sheet = str(getattr(item, f"sheet_{side}", "") or "")
+    address = str(getattr(item, f"address_{side}", "") or "")
+    if sheet and address:
+        return f"{sheet}!{address}"
+    return address or "—"
+
+
+CONFLICT_KIND_FA = {
+    "value_conflict": "تعارض مقدار",
+    "unit_conflict": "تعارض واحد",
+    "metadata_conflict": "تعارض فراداده",
+    "period_coverage_difference": "اختلاف پوشش دوره",
+    "non_comparable": "غیرقابل مقایسه",
+}
 
 
 def _ai_status(result: Any) -> str:
@@ -739,7 +757,10 @@ def build_folder_content(
             + "، ".join(_name(item) for item in failed)
             + " تحلیل نشد و داده آن در هیچ جمع یا مقایسه‌ای وارد نشده است."
         )
-    if not comparisons:
+    cross_comparisons = list(
+        getattr(getattr(result, "multi_source", None), "comparisons", None) or []
+    )
+    if not comparisons and not cross_comparisons:
         warnings.append(
             "برای هیچ شاخص ردیفی دو دوره قابل مقایسه پیدا نشد؛ مقایسه دوره‌ها در این گزارش وجود ندارد."
         )
@@ -802,12 +823,16 @@ def build_folder_content(
             tables.append(
                 ReportTable(
                     "تعارض‌های بین منابع",
-                    ["نوع", "منابع", "توضیح"],
+                    ["نوع", "منابع", "توضیح", "آدرس سلول"],
                     [
                         [
-                            _text(getattr(item, "kind", "")),
+                            CONFLICT_KIND_FA.get(
+                                str(getattr(item, "kind", "")),
+                                _text(getattr(item, "kind", "")),
+                            ),
                             "، ".join(getattr(item, "sources", []) or []),
                             _text(getattr(item, "detail", "")),
+                            "، ".join(getattr(item, "addresses", []) or []) or "—",
                         ]
                         for item in list(getattr(multi, "conflicts", []))[:30]
                     ],
@@ -839,7 +864,19 @@ def build_folder_content(
             tables.append(
                 ReportTable(
                     "مقایسه شاخص‌های مشترک بین منابع",
-                    ["شاخص", "دوره", "منبع اول", "مقدار اول", "منبع دوم", "مقدار دوم", "اختلاف", "وضعیت"],
+                    [
+                        "شاخص",
+                        "دوره",
+                        "منبع اول",
+                        "مقدار اول",
+                        "منبع دوم",
+                        "مقدار دوم",
+                        "اختلاف",
+                        "وضعیت",
+                        "سلول اول",
+                        "سلول دوم",
+                        "دلیل",
+                    ],
                     [
                         [
                             _text(getattr(item, "indicator", "")),
@@ -850,11 +887,73 @@ def build_folder_content(
                             _number(getattr(item, "value_b", None)),
                             _number(getattr(item, "difference", None)),
                             _text(getattr(item, "status", "")),
+                            _cell(item, "a"),
+                            _cell(item, "b"),
+                            "؛ ".join(getattr(item, "reasons", []) or [])
+                            or _text(getattr(item, "note", "")),
                         ]
                         for item in shared[:40]
                     ],
                     caption="همین شاخص و همین دوره در دو منبع جداگانه مقایسه شد؛ هیچ جمع بین منبعی ساخته نشد.",
-                    source_note="آدرس سلول هر دو سوی مقایسه در بسته شواهد ثبت است.",
+                    source_note="آدرس سلول هر دو سوی مقایسه در جدول ثبت شده است.",
+                )
+            )
+        temporal = [
+            item
+            for item in list(getattr(multi, "comparisons", []) or [])
+            if getattr(item, "kind", "") in {"consecutive_period", "temporal_comparison"}
+        ]
+        if temporal:
+            tables.append(
+                ReportTable(
+                    "مقایسه زمانی بین منابع",
+                    [
+                        "شاخص",
+                        "دوره الف",
+                        "منبع الف",
+                        "مقدار الف",
+                        "دوره ب",
+                        "منبع ب",
+                        "مقدار ب",
+                        "اختلاف",
+                        "درصد تغییر",
+                        "رابطه دوره",
+                        "وضعیت",
+                        "دلیل مقایسه",
+                        "سلول الف",
+                        "سلول ب",
+                    ],
+                    [
+                        [
+                            _text(getattr(item, "indicator", "")),
+                            _text(getattr(item, "period_a", "")),
+                            _text(getattr(item, "source_a", "")),
+                            _number(getattr(item, "value_a", None)),
+                            _text(getattr(item, "period_b", "")),
+                            _text(getattr(item, "source_b", "")),
+                            _number(getattr(item, "value_b", None)),
+                            _number(getattr(item, "difference", None)),
+                            _percent(getattr(item, "percent", None)),
+                            TEMPORAL_FA.get(
+                                str(getattr(item, "period_relation", "")),
+                                _text(getattr(item, "period_relation", "")),
+                            ),
+                            _text(getattr(item, "status", "")),
+                            "؛ ".join(getattr(item, "reasons", []) or [])
+                            or _text(getattr(item, "note", "")),
+                            _cell(item, "a"),
+                            _cell(item, "b"),
+                        ]
+                        for item in temporal[:40]
+                    ],
+                    caption=(
+                        "دو دوره گزارش‌دهی متفاوت از دو فایل مستقل مقایسه شد؛ "
+                        "هر مقدار از سلول خودش خوانده شده و هیچ جمع بین‌فایلی ساخته نشد."
+                    ),
+                    source_note=(
+                        "مقایسه فقط وقتی انجام شد که تقویم، سطح دوره، واحد و محدوده "
+                        "دو منبع یکسان و دوره‌ها ناهم‌پوشان باشند."
+                    ),
                 )
             )
         if getattr(multi, "duplicates", None):

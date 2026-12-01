@@ -31,7 +31,16 @@ from local_office_ai.excel.normalization import (
     normalize_text,
     parse_value,
 )
-from local_office_ai.excel.period_alignment import NormalizedPeriod, parse_period
+from local_office_ai.excel.period_alignment import (
+    GREGORIAN_MONTHS,
+    JALALI_MONTHS,
+    RELATION_CONTAINS,
+    RELATION_EQUIVALENT,
+    RELATION_WITHIN,
+    NormalizedPeriod,
+    compare_periods,
+    parse_period,
+)
 from local_office_ai.excel.row_classification import (
     ROW_BLANK,
     ROW_CATEGORY,
@@ -411,14 +420,81 @@ def select_label_column(
     return best[1] if best is not None else None
 
 
+def _month_hint(token: str) -> tuple[str, int] | None:
+    text = normalize_text(normalize_digits(str(token or ""))).strip()
+    text = re.sub(r"\s*ماه$", "", text).strip()
+    if text in JALALI_MONTHS:
+        return "jalali", JALALI_MONTHS.index(text) + 1
+    lowered = text.lower()
+    if lowered in GREGORIAN_MONTHS:
+        return "gregorian", GREGORIAN_MONTHS.index(lowered) + 1
+    return None
+
+
+def _period_span(period: NormalizedPeriod) -> int:
+    if period.start is None or period.end is None:
+        return 10**9
+    return (period.end - period.start).days
+
+
 def _single_period_token(entries: Iterable[Any]) -> str:
+    """Resolve period evidence to one canonical token when the evidence agrees.
+
+    A sheet name may say only ``مرداد`` while the table title says
+    ``مرداد 1404``.  Refusing both tokens would drop a reliable month-year;
+    accepting contradictory periods would invent one.  Detected periods must
+    therefore be equivalent or nested, and the most specific (shortest range)
+    wins.  A bare month name is checked against the chosen period's month, so a
+    conflicting sheet name is never silently overridden.
+    """
+
     tokens = set()
     for entry in entries or []:
         token = entry.get("token") if isinstance(entry, dict) else getattr(entry, "token", "")
         token = str(token or "").strip()
         if token:
             tokens.add(token)
-    return tokens.pop() if len(tokens) == 1 else ""
+    if not tokens:
+        return ""
+    if len(tokens) == 1:
+        return next(iter(tokens))
+
+    detected: list[tuple[str, NormalizedPeriod]] = []
+    undetected: list[str] = []
+    for token in tokens:
+        period = parse_period(token)
+        if period is not None and period.detected:
+            detected.append((token, period))
+        else:
+            undetected.append(token)
+    if not detected:
+        return ""
+
+    for index, (_token, period) in enumerate(detected):
+        for _other_token, other in detected[index + 1 :]:
+            relation = compare_periods(period, other).relation
+            if relation not in {RELATION_EQUIVALENT, RELATION_CONTAINS, RELATION_WITHIN}:
+                return ""
+
+    chosen_token, chosen_period = detected[0]
+    for token, period in detected[1:]:
+        if (_period_span(period), -len(token)) < (
+            _period_span(chosen_period),
+            -len(chosen_token),
+        ):
+            chosen_token, chosen_period = token, period
+
+    chosen_month = _month_hint(chosen_token)
+    if chosen_period.month is not None and chosen_month is not None:
+        for token in undetected:
+            hint = _month_hint(token)
+            if (
+                hint is not None
+                and hint[0] == chosen_month[0]
+                and hint[1] != chosen_period.month
+            ):
+                return ""
+    return chosen_token
 
 
 def _layout_score(

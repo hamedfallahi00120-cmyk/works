@@ -245,7 +245,7 @@ def test_cross_source_conflict_uses_the_row_oriented_observation(
         if item.kind == "value_conflict" and "سرعت غیرمجاز" in item.detail
     )
     assert conflict.sources == ["first.xlsx", "second.xlsx"]
-    assert conflict.addresses == ["B4", "B4"]
+    assert conflict.addresses == ["تخلفات!B4", "تخلفات!B4"]
     assert conflict.values["value_a"] == Decimal("800")
     assert conflict.values["value_b"] == Decimal("1600")
 

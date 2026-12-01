@@ -65,6 +65,7 @@ def _decimal(value: Any) -> Decimal | None:
         .replace(",", "")
         .replace("٫", ".")
         .replace("%", "")
+        .replace("٪", "")
         .replace("+", "")
         .replace("−", "-")
     )
@@ -100,16 +101,21 @@ def _classify(headers: Iterable[Any]) -> tuple[str, dict[str, Any]] | None:
     metric = _first(index, ("شاخص", "نماگر", "شاخص/نماگر"))
     if metric is None:
         return None
-    base_value = _first(index, ("مقدار پایه", "مقدار دوره قبل", "مقدار سال پایه"))
+    base_value = _first(
+        index, ("مقدار پایه", "مقدار دوره قبل", "مقدار سال پایه", "مقدار اول", "مقدار الف")
+    )
     compare_value = _first(
-        index, ("مقدار مقایسه", "مقدار دوره جاری", "مقدار سال مقایسه")
+        index,
+        ("مقدار مقایسه", "مقدار دوره جاری", "مقدار سال مقایسه", "مقدار دوم", "مقدار ب"),
     )
     if base_value is not None and compare_value is not None:
         return "period", {
             "metric": metric,
-            "base_period": _first(index, ("دوره پایه", "سال پایه")),
+            "base_period": _first(index, ("دوره پایه", "سال پایه", "دوره اول", "دوره الف")),
             "base_value": base_value,
-            "compare_period": _first(index, ("دوره مقایسه", "سال مقایسه")),
+            "compare_period": _first(
+                index, ("دوره مقایسه", "سال مقایسه", "دوره دوم", "دوره ب")
+            ),
             "compare_value": compare_value,
             "difference": _first(index, ("اختلاف", "تفاضل")),
             "percent": _first(index, ("درصد تغییر", "درصد")),

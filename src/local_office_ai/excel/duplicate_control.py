@@ -1244,10 +1244,12 @@ def _renumber_relations(relations: list[CategoryRelation]) -> list[CategoryRelat
 
 def _periods_compatible(left: BlockProfile, right: BlockProfile) -> bool:
     """Two blocks in different periods cannot double-count the same records."""
-    left_tokens = left.period_tokens[:1] or ([left.title] if left.title else [])
-    right_tokens = right.period_tokens[:1] or ([right.title] if right.title else [])
-    left_periods = parse_periods(left_tokens)
-    right_periods = parse_periods(right_tokens)
+    left_periods = parse_periods(left.period_tokens)
+    right_periods = parse_periods(right.period_tokens)
+    if not left_periods and left.title:
+        left_periods = parse_periods([left.title])
+    if not right_periods and right.title:
+        right_periods = parse_periods([right.title])
     if not left_periods or not right_periods:
         return True
     relation = compare_period_sets(left_periods, right_periods).relation

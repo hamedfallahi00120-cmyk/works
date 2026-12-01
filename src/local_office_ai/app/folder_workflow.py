@@ -43,6 +43,7 @@ from local_office_ai.excel.indicator_periods import (
 )
 from local_office_ai.excel.multi_source_engine import analyze_multi_source
 from local_office_ai.excel.component_set import combine_component_sets
+from local_office_ai.excel.period_alignment import TEMPORAL_FA
 from local_office_ai.excel.period_integration import PeriodIntegration
 from local_office_ai.excel.report_writer import ExcelReportWriter
 from local_office_ai.excel.semantic_matching import match_across_sources
@@ -1083,26 +1084,71 @@ class FolderReportWriter(ExcelReportWriter):
             row += 2
             self._section(ws, row, "تعارض‌های منابع", 8)
             row += 1
-            self._header(ws, row, ["نوع", "منابع", "توضیح", "تأیید انسانی"])
+            self._header(ws, row, ["نوع", "منابع", "توضیح", "آدرس سلول", "تأیید انسانی"])
             row += 1
+            conflict_kinds = {
+                "value_conflict": "تعارض مقدار",
+                "unit_conflict": "تعارض واحد",
+                "metadata_conflict": "تعارض فراداده",
+                "period_coverage_difference": "اختلاف پوشش دوره",
+                "non_comparable": "غیرقابل مقایسه",
+            }
             for conflict in report.conflicts:
-                self._value_cell(ws, row, 1, getattr(conflict, "kind", ""))
+                self._value_cell(
+                    ws,
+                    row,
+                    1,
+                    conflict_kinds.get(
+                        getattr(conflict, "kind", ""), getattr(conflict, "kind", "")
+                    ),
+                )
                 self._value_cell(ws, row, 2, "، ".join(getattr(conflict, "sources", []) or []))
                 self._value_cell(ws, row, 3, getattr(conflict, "detail", ""))
-                self._value_cell(ws, row, 4, "بله" if getattr(conflict, "review_required", True) else "خیر")
+                self._value_cell(
+                    ws,
+                    row,
+                    4,
+                    "، ".join(getattr(conflict, "addresses", []) or []) or "—",
+                )
+                self._value_cell(ws, row, 5, "بله" if getattr(conflict, "review_required", True) else "خیر")
                 row += 1
-            self._body(ws, row - len(report.conflicts), row - 1, 1, 4)
+            self._body(ws, row - len(report.conflicts), row - 1, 1, 5)
 
         if report is not None and getattr(report, "comparisons", None):
             row += 2
-            self._section(ws, row, "مقایسه شاخص‌ها بین دوره‌ها و منابع", 10)
+            self._section(ws, row, "مقایسه شاخص‌ها بین دوره‌ها و منابع", 16)
             row += 1
             self._header(
                 ws,
                 row,
-                ["نوع", "شاخص", "منبع اول", "منبع دوم", "دوره اول", "دوره دوم", "مقدار اول", "مقدار دوم", "اختلاف", "وضعیت"],
+                [
+                    "نوع",
+                    "شاخص",
+                    "منبع اول",
+                    "منبع دوم",
+                    "دوره اول",
+                    "دوره دوم",
+                    "مقدار اول",
+                    "مقدار دوم",
+                    "اختلاف",
+                    "درصد تغییر",
+                    "رابطه دوره",
+                    "قابل مقایسه",
+                    "دلیل مقایسه",
+                    "آدرس اول",
+                    "آدرس دوم",
+                    "وضعیت",
+                ],
             )
             row += 1
+
+            def cell_address(item: Any, side: str) -> str:
+                sheet = str(getattr(item, f"sheet_{side}", "") or "")
+                address = str(getattr(item, f"address_{side}", "") or "")
+                if sheet and address:
+                    return f"{sheet}!{address}"
+                return address or "—"
+
             for item in report.comparisons:
                 self._value_cell(ws, row, 1, getattr(item, "kind", ""))
                 self._value_cell(ws, row, 2, getattr(item, "indicator", ""))
@@ -1113,9 +1159,30 @@ class FolderReportWriter(ExcelReportWriter):
                 self._value_cell(ws, row, 7, getattr(item, "value_a", None))
                 self._value_cell(ws, row, 8, getattr(item, "value_b", None))
                 self._value_cell(ws, row, 9, getattr(item, "difference", None))
-                self._value_cell(ws, row, 10, getattr(item, "status", ""))
+                self._value_cell(ws, row, 10, getattr(item, "percent", None))
+                self._value_cell(
+                    ws,
+                    row,
+                    11,
+                    TEMPORAL_FA.get(
+                        getattr(item, "period_relation", ""),
+                        getattr(item, "period_relation", "") or "—",
+                    ),
+                )
+                self._value_cell(ws, row, 12, "بله" if getattr(item, "comparable", False) else "خیر")
+                self._value_cell(
+                    ws,
+                    row,
+                    13,
+                    "؛ ".join(getattr(item, "reasons", []) or [])
+                    or getattr(item, "note", "")
+                    or "—",
+                )
+                self._value_cell(ws, row, 14, cell_address(item, "a"))
+                self._value_cell(ws, row, 15, cell_address(item, "b"))
+                self._value_cell(ws, row, 16, getattr(item, "status", ""))
                 row += 1
-            self._body(ws, row - len(report.comparisons), row - 1, 1, 10)
+            self._body(ws, row - len(report.comparisons), row - 1, 1, 16)
 
         if report is not None and getattr(report, "matches", None):
             row += 2
