@@ -152,6 +152,75 @@ def test_year_key_does_not_reconstruct_a_calendar_date(tmp_path):
     assert sheet.reconstructed_dates == []
 
 
+def test_valid_dates_are_displayed_in_the_coverage_sheet(tmp_path):
+    path = _build(
+        tmp_path / "jalali.xlsx",
+        [("1403/04/01", 5), ("1403/04/02", 6), ("1403/04/03", 7)],
+    )
+    result = Coordinator(_settings(tmp_path), console=False).run(
+        path, use_ai=False, output=tmp_path / "dated.xlsx"
+    )
+    workbook = openpyxl.load_workbook(result.output_path)
+    try:
+        sheet = workbook["کیفیت و پوشش داده"]
+        header = [cell.value for cell in sheet[3]]
+        values = {
+            header[index]: cell.value
+            for index, cell in enumerate(sheet[4])
+            if index < len(header)
+        }
+        assert values["اولین مقدار زمانی"] == "1403/04/01"
+        assert values["آخرین مقدار زمانی"] == "1403/04/03"
+        assert values["نوع کلید زمانی"] == "تاریخ"
+        assert values["اولین ردیف داده (مکان منبع)"] == 3
+    finally:
+        workbook.close()
+
+
+def test_month_key_does_not_invent_calendar_dates(tmp_path):
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "فروردین 1403"
+    worksheet["A1"] = "گزارش فروردین 1403"
+    worksheet["A2"] = "ماه"
+    worksheet["B2"] = "تعداد"
+    worksheet.merge_cells("B2:C2")
+    worksheet["B3"] = "1403"
+    worksheet["C3"] = "1404"
+    for month in range(1, 13):
+        worksheet.cell(3 + month, 1, month)
+        worksheet.cell(3 + month, 2, 100 + month)
+        worksheet.cell(3 + month, 3, 200 + month)
+    path = tmp_path / "month_key.xlsx"
+    workbook.save(path)
+
+    analysis = ExcelIntelligenceWorkflow(_settings(tmp_path)).analyze_only(path)
+    sheet = analysis.intelligence.sheet("فروردین 1403")
+    assert sheet.coverage.temporal_kind == "month"
+    # Month numbers 1..12 are not days of the month.
+    assert sheet.reconstructed_dates == []
+    assert sheet.coverage.expected_observations is None
+
+
+def test_coverage_contract_is_profile_independent(tmp_path):
+    path = _build(
+        tmp_path / "no_date.xlsx",
+        [("منطقه یک", 10), ("منطقه دو", 20), ("منطقه سه", 30)],
+        header="منطقه",
+    )
+    audit_coverage = _coverage(path, tmp_path)
+    for profile in ("clean", "analytical"):
+        settings = _settings(tmp_path)
+        settings.report_profile = profile
+        analysis = ExcelIntelligenceWorkflow(settings).analyze_only(path)
+        profile_coverage = analysis.intelligence.sheet("فروردین 1403").coverage
+        assert profile_coverage.temporal_status == audit_coverage.temporal_status
+        assert profile_coverage.first_period == audit_coverage.first_period == ""
+        assert profile_coverage.last_period == audit_coverage.last_period == ""
+        assert profile_coverage.first_row == audit_coverage.first_row == 3
+        assert profile_coverage.last_row == audit_coverage.last_row == 5
+
+
 def test_clean_profile_has_no_row_number_day_report(tmp_path):
     path = _build(
         tmp_path / "no_date.xlsx",

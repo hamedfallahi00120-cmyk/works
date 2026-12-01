@@ -1424,6 +1424,10 @@ class StructureIntelligenceAnalyzer:
         )
         if temporal is None:
             return []
+        # A year or month key is a real temporal key but not a day: using its
+        # values as day-of-month would invent calendar dates.
+        if self._header_temporal_kind(temporal.header) in {"year", "month"}:
+            return []
         days = []
         skip_rows = self._non_data_rows(intel, table)
         for row in range(table.first_data_row, table.last_data_row + 1):

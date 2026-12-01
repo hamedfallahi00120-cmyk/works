@@ -1017,10 +1017,12 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   only in the «اولین ردیف داده (مکان منبع)» / «آخرین ردیف داده (مکان منبع)» columns.
 - Day-by-day completeness (`expected_observations`, `missing_labels`) is computed
   only when the key really is a day column; a year or month key never fabricates
-  missing days. `_reconstructed_dates` also refuses a value outside 1..31.
-- `tests/test_p2_01_temporal_coverage.py` covers a no-date workbook, Jalali text
-  dates, Gregorian datetimes, a day-number key, a year key, the audit/clean
-  profiles and serialization. Audit finding D-05 is closed.
+  missing days. `_reconstructed_dates` also refuses a value outside 1..31 and a
+  month/year key header.
+- `tests/test_p2_01_temporal_coverage.py` (12 tests) covers a no-date workbook,
+  Jalali text dates, Gregorian datetimes, the rendered audit sheet, a day-number
+  key, a year key, a month key, clean/analytical profile independence and
+  serialization. Audit finding D-05 is closed.
 
 ### Instructions for the next AI agent
 

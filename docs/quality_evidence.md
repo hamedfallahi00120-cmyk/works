@@ -1539,3 +1539,44 @@ python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 
 Not verified here: Word rendering on Windows, real Qwen narrative and the owner's
 real workbooks.
+
+### P2-01 temporal coverage validity (audit finding D-05)
+
+The audit observed a report showing `first day=3` / `last day=6` for a workbook
+whose data started at worksheet row 3. The coverage model had a row-number
+fallback when no temporal column produced labels:
+
+```python
+if not observed_labels:
+    observed_labels = [str(row) for row in observed_rows]
+```
+
+A synthetic workbook with `منطقه | تعداد` and data in rows 3..6 reproduced it
+exactly (`first_period='3'`, `last_period='6'`). A real `datetime` date column had
+a second variant: `_decimal(datetime)` returns `None`, so the fallback fired too.
+
+Fixed contract:
+
+- `DataCoverage.first_period` / `last_period` come only from a parsed date or a
+  recognised day/month/year key whose values satisfy its range, ordered by value.
+- `temporal_status="unavailable"` and empty values when no valid key exists; the
+  audit «کیفیت و پوشش داده» sheet prints «در دسترس نیست».
+- `first_row` / `last_row` keep physical location as source metadata only.
+- Day completeness runs only for a real day column; year/month keys do not
+  fabricate missing days, and `_reconstructed_dates` rejects values outside 1..31
+  and month/year key headers.
+
+```bash
+python -m pytest tests/test_p2_01_temporal_coverage.py -o addopts="" -q
+# 12 passed
+
+python -m pytest tests/test_p2_01_temporal_coverage.py tests/test_structure_intelligence.py -o addopts="" -q
+# 28 passed
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 718 passed, 25 skipped, 36 deselected (exit 0)
+```
+
+Skips are optional document dependencies (`pdfplumber`, `pptx`) and PySide6
+(`libEGL.so.1`) in this Linux sandbox. Real owner workbooks and Windows rendering
+remain owner-side checks.
