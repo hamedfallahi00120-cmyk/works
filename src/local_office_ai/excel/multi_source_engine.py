@@ -407,6 +407,7 @@ class MultiSourceEngine:
         self._cross_source_comparisons(report, indicator_periods)
         self._temporal_comparisons(report, indicator_periods, duplicate_control)
         self._conflicts(report, data_sources, matching)
+        self._non_comparable(report, indicator_periods)
         self._coverage_gaps(report, indicator_periods, accident_semantics)
         self._geography(report, accident_semantics, data_sources)
         self._duplicate_evidence(report, duplicate_control)
@@ -896,6 +897,199 @@ class MultiSourceEngine:
                         )
                     )
 
+    @staticmethod
+    def _cell_reference(item: Any) -> str:
+        sheet = str(getattr(item, "sheet", "") or "")
+        address = str(getattr(item, "address", "") or "")
+        if sheet and address:
+            return f"{sheet}!{address}"
+        return address or sheet
+
+    @staticmethod
+    def _period_keys(items: list[Any]) -> set[str]:
+        keys: set[str] = set()
+        for item in items:
+            period = parse_period(str(getattr(item, "period", "") or ""))
+            if period is not None and period.detected:
+                keys.add(period.key)
+        return keys
+
+    def _non_comparable(
+        self, report: MultiSourceReport, indicators: Any
+    ) -> None:
+        """Record why a shared indicator was not compared across two sources.
+
+        A pair that is blocked by a unit, scope or period mismatch is not a
+        numeric comparison.  It is kept as a reviewable conflict with both cell
+        addresses, so the report does not silently omit a requested comparison.
+        """
+
+        observations = list(getattr(indicators, "observations", None) or [])
+        if not observations:
+            return
+        grouped: dict[str, dict[str, list[Any]]] = {}
+        for item in observations:
+            if not getattr(item, "is_definite", True):
+                continue
+            if not getattr(item, "comparison_eligible", True):
+                continue
+            value = _decimal(getattr(item, "value", None))
+            source = str(getattr(item, "source", "") or "")
+            key = self._indicator_key(
+                getattr(item, "metric_key", "")
+                or getattr(item, "indicator", "")
+                or getattr(item, "row_label", "")
+            )
+            if value is None or not source or not key:
+                continue
+            grouped.setdefault(key, {}).setdefault(source, []).append(item)
+        existing_unit_pairs = {
+            frozenset(str(name) for name in getattr(conflict, "sources", []) or [])
+            for conflict in report.conflicts
+            if getattr(conflict, "kind", "") == "unit_conflict"
+        }
+        seen: set[tuple[frozenset[str], str]] = set()
+        for key, by_source in grouped.items():
+            sources = sorted(by_source)
+            for index, source_a in enumerate(sources):
+                for source_b in sources[index + 1 :]:
+                    pair = frozenset((source_a, source_b))
+                    if (pair, key) in seen:
+                        continue
+                    seen.add((pair, key))
+                    first_items = by_source[source_a]
+                    second_items = by_source[source_b]
+                    period_keys_a = self._period_keys(first_items)
+                    period_keys_b = self._period_keys(second_items)
+                    period_ambiguous = len(period_keys_a) != 1 or len(period_keys_b) != 1
+                    same_identity = [
+                        (first, second)
+                        for first in first_items
+                        for second in second_items
+                        if str(getattr(first, "unit", "") or "")
+                        == str(getattr(second, "unit", "") or "")
+                        and str(getattr(first, "scope", "") or "")
+                        == str(getattr(second, "scope", "") or "")
+                    ]
+                    same_period_handled = False
+                    comparable_handled = False
+                    incompatible: list[tuple[Any, Any, Any]] = []
+                    for first, second in same_identity:
+                        left = parse_period(str(getattr(first, "period", "") or ""))
+                        right = parse_period(str(getattr(second, "period", "") or ""))
+                        if (
+                            left is None
+                            or right is None
+                            or not left.detected
+                            or not right.detected
+                        ):
+                            continue
+                        decision = compare_temporal_periods(left, right)
+                        if decision.relation == TEMPORAL_SAME_PERIOD:
+                            same_period_handled = True
+                            break
+                        if decision.comparable and not period_ambiguous:
+                            comparable_handled = True
+                            break
+                        if not decision.comparable:
+                            incompatible.append((first, second, decision))
+                    if same_period_handled or comparable_handled:
+                        continue
+
+                    first = first_items[0]
+                    second = second_items[0]
+                    reasons: list[str] = []
+                    if period_ambiguous:
+                        if not period_keys_a:
+                            reasons.append(
+                                f"دوره گزارش‌دهی برای شاخص «{key}» در «{source_a}» مشخص نیست."
+                            )
+                        elif len(period_keys_a) > 1:
+                            reasons.append(
+                                f"برای شاخص «{key}» در «{source_a}» بیش از یک دوره شناسایی شد."
+                            )
+                        if not period_keys_b:
+                            reasons.append(
+                                f"دوره گزارش‌دهی برای شاخص «{key}» در «{source_b}» مشخص نیست."
+                            )
+                        elif len(period_keys_b) > 1:
+                            reasons.append(
+                                f"برای شاخص «{key}» در «{source_b}» بیش از یک دوره شناسایی شد."
+                            )
+                    elif incompatible:
+                        first, second, decision = incompatible[0]
+                        reasons.append(
+                            f"دوره «{getattr(first, 'period', '')}» با "
+                            f"«{getattr(second, 'period', '')}» قابل مقایسه نیست."
+                        )
+                        reasons.extend(decision.reasons)
+                    if not same_identity:
+                        unit_a = str(getattr(first, "unit", "") or "")
+                        unit_b = str(getattr(second, "unit", "") or "")
+                        scope_a = str(getattr(first, "scope", "") or "")
+                        scope_b = str(getattr(second, "scope", "") or "")
+                        if unit_a != unit_b and pair not in existing_unit_pairs:
+                            if unit_a and unit_b:
+                                reasons.append(f"واحد «{unit_a}» با «{unit_b}» یکسان نیست.")
+                            else:
+                                reasons.append(
+                                    "واحد اندازه‌گیری در یکی از منابع ثبت نشده و مقایسه قطعی نیست."
+                                )
+                        if scope_a != scope_b:
+                            if scope_a and scope_b:
+                                reasons.append(
+                                    f"محدوده «{scope_a}» با «{scope_b}» یکسان نیست."
+                                )
+                            else:
+                                reasons.append(
+                                    "محدوده/دامنه در یکی از منابع ثبت نشده و مقایسه قطعی نیست."
+                                )
+                    if not reasons:
+                        continue
+                    reasons.append("به همین دلیل مقایسه عددی بین دو منبع انجام نشد.")
+                    self._add_non_comparable(
+                        report, key, source_a, source_b, first, second, reasons
+                    )
+
+    def _add_non_comparable(
+        self,
+        report: MultiSourceReport,
+        key: str,
+        source_a: str,
+        source_b: str,
+        first: Any,
+        second: Any,
+        reasons: list[str],
+    ) -> None:
+        label = str(
+            getattr(first, "indicator", "")
+            or getattr(first, "row_label", "")
+            or key
+        )
+        addresses = [
+            address
+            for address in (self._cell_reference(first), self._cell_reference(second))
+            if address
+        ]
+        report.conflicts.append(
+            SourceConflict(
+                kind="non_comparable",
+                sources=[source_a, source_b],
+                detail=f"شاخص «{label}»: " + " ".join(reasons),
+                severity=STATUS_WARNING,
+                values={
+                    "indicator": label,
+                    "period_a": str(getattr(first, "period", "") or ""),
+                    "period_b": str(getattr(second, "period", "") or ""),
+                    "unit_a": str(getattr(first, "unit", "") or ""),
+                    "unit_b": str(getattr(second, "unit", "") or ""),
+                    "scope_a": str(getattr(first, "scope", "") or ""),
+                    "scope_b": str(getattr(second, "scope", "") or ""),
+                },
+                addresses=addresses,
+            )
+        )
+
     def _conflicts(
         self, report: MultiSourceReport, data_sources: list[tuple[str, Any]], matching: Any
     ) -> None:
@@ -966,9 +1160,11 @@ class MultiSourceEngine:
                 per_source = by_identity.setdefault(identity, {})
                 if name in per_source:
                     continue
+                address = str(getattr(observation, "address", "") or "")
+                sheet = str(getattr(observation, "sheet", "") or "")
                 per_source[name] = (
                     value,
-                    str(getattr(observation, "address", "") or ""),
+                    f"{sheet}!{address}" if sheet and address else address,
                     str(getattr(observation, "indicator", "") or key),
                     parsed.label if parsed is not None and parsed.detected else period,
                 )

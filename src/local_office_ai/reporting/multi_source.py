@@ -20,6 +20,7 @@ from typing import Any
 
 from local_office_ai.excel.indicator_periods import STATUS_COMPARED
 from local_office_ai.excel.normalization import format_jalali
+from local_office_ai.excel.period_alignment import TEMPORAL_FA
 from local_office_ai.reporting.specification import (
     ReportContent,
     ReportDataset,
@@ -62,6 +63,23 @@ def _percent(value: Any) -> str:
 
 def _name(item: Any) -> str:
     return str(getattr(item, "name", "") or getattr(item, "path", "") or "—")
+
+
+def _cell(item: Any, side: str) -> str:
+    sheet = str(getattr(item, f"sheet_{side}", "") or "")
+    address = str(getattr(item, f"address_{side}", "") or "")
+    if sheet and address:
+        return f"{sheet}!{address}"
+    return address or "—"
+
+
+CONFLICT_KIND_FA = {
+    "value_conflict": "تعارض مقدار",
+    "unit_conflict": "تعارض واحد",
+    "metadata_conflict": "تعارض فراداده",
+    "period_coverage_difference": "اختلاف پوشش دوره",
+    "non_comparable": "غیرقابل مقایسه",
+}
 
 
 def _ai_status(result: Any) -> str:
@@ -805,12 +823,16 @@ def build_folder_content(
             tables.append(
                 ReportTable(
                     "تعارض‌های بین منابع",
-                    ["نوع", "منابع", "توضیح"],
+                    ["نوع", "منابع", "توضیح", "آدرس سلول"],
                     [
                         [
-                            _text(getattr(item, "kind", "")),
+                            CONFLICT_KIND_FA.get(
+                                str(getattr(item, "kind", "")),
+                                _text(getattr(item, "kind", "")),
+                            ),
                             "، ".join(getattr(item, "sources", []) or []),
                             _text(getattr(item, "detail", "")),
+                            "، ".join(getattr(item, "addresses", []) or []) or "—",
                         ]
                         for item in list(getattr(multi, "conflicts", []))[:30]
                     ],
@@ -842,7 +864,19 @@ def build_folder_content(
             tables.append(
                 ReportTable(
                     "مقایسه شاخص‌های مشترک بین منابع",
-                    ["شاخص", "دوره", "منبع اول", "مقدار اول", "منبع دوم", "مقدار دوم", "اختلاف", "وضعیت"],
+                    [
+                        "شاخص",
+                        "دوره",
+                        "منبع اول",
+                        "مقدار اول",
+                        "منبع دوم",
+                        "مقدار دوم",
+                        "اختلاف",
+                        "وضعیت",
+                        "سلول اول",
+                        "سلول دوم",
+                        "دلیل",
+                    ],
                     [
                         [
                             _text(getattr(item, "indicator", "")),
@@ -853,11 +887,15 @@ def build_folder_content(
                             _number(getattr(item, "value_b", None)),
                             _number(getattr(item, "difference", None)),
                             _text(getattr(item, "status", "")),
+                            _cell(item, "a"),
+                            _cell(item, "b"),
+                            "؛ ".join(getattr(item, "reasons", []) or [])
+                            or _text(getattr(item, "note", "")),
                         ]
                         for item in shared[:40]
                     ],
                     caption="همین شاخص و همین دوره در دو منبع جداگانه مقایسه شد؛ هیچ جمع بین منبعی ساخته نشد.",
-                    source_note="آدرس سلول هر دو سوی مقایسه در بسته شواهد ثبت است.",
+                    source_note="آدرس سلول هر دو سوی مقایسه در جدول ثبت شده است.",
                 )
             )
         temporal = [
@@ -866,11 +904,6 @@ def build_folder_content(
             if getattr(item, "kind", "") in {"consecutive_period", "temporal_comparison"}
         ]
         if temporal:
-            relation_labels = {
-                "consecutive": "دوره‌های متوالی",
-                "ordered": "دوره‌های متفاوت",
-                "same_period": "همان دوره",
-            }
             tables.append(
                 ReportTable(
                     "مقایسه زمانی بین منابع",
@@ -886,6 +919,7 @@ def build_folder_content(
                         "درصد تغییر",
                         "رابطه دوره",
                         "وضعیت",
+                        "دلیل مقایسه",
                         "سلول الف",
                         "سلول ب",
                     ],
@@ -900,13 +934,15 @@ def build_folder_content(
                             _number(getattr(item, "value_b", None)),
                             _number(getattr(item, "difference", None)),
                             _percent(getattr(item, "percent", None)),
-                            relation_labels.get(
-                                _text(getattr(item, "period_relation", "")),
+                            TEMPORAL_FA.get(
+                                str(getattr(item, "period_relation", "")),
                                 _text(getattr(item, "period_relation", "")),
                             ),
                             _text(getattr(item, "status", "")),
-                            _text(getattr(item, "address_a", "")) or "—",
-                            _text(getattr(item, "address_b", "")) or "—",
+                            "؛ ".join(getattr(item, "reasons", []) or [])
+                            or _text(getattr(item, "note", "")),
+                            _cell(item, "a"),
+                            _cell(item, "b"),
                         ]
                         for item in temporal[:40]
                     ],

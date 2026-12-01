@@ -468,6 +468,15 @@ def _trend_table(generic: Any) -> ReportTable | None:
 def _multi_source_table(multi: Any) -> ReportTable | None:
     if multi is None:
         return None
+    from local_office_ai.excel.period_alignment import TEMPORAL_FA
+
+    def cell(item: Any, side: str) -> str:
+        sheet = str(getattr(item, f"sheet_{side}", "") or "")
+        address = str(getattr(item, f"address_{side}", "") or "")
+        if sheet and address:
+            return f"{sheet}!{address}"
+        return address or "—"
+
     rows: list[list[str]] = []
     kind_labels = {
         "period_change": "مقایسه دوره‌ای",
@@ -489,8 +498,15 @@ def _multi_source_table(multi: Any) -> ReportTable | None:
                 _decimal_text(getattr(item, "difference", None)),
                 _decimal_text(getattr(item, "percent", None)),
                 _status_fa(getattr(item, "status", "")),
-                str(getattr(item, "address_a", "") or "—"),
-                str(getattr(item, "address_b", "") or "—"),
+                TEMPORAL_FA.get(
+                    str(getattr(item, "period_relation", "")),
+                    str(getattr(item, "period_relation", "") or "—"),
+                ),
+                "بله" if getattr(item, "comparable", False) else "خیر",
+                "؛ ".join(getattr(item, "reasons", []) or [])
+                or str(getattr(item, "note", "") or "—"),
+                cell(item, "a"),
+                cell(item, "b"),
             ]
         )
     if not rows:
@@ -509,6 +525,9 @@ def _multi_source_table(multi: Any) -> ReportTable | None:
             "اختلاف",
             "درصد",
             "وضعیت",
+            "رابطه دوره",
+            "قابل مقایسه",
+            "دلیل مقایسه",
             "نشانی الف",
             "نشانی ب",
         ],

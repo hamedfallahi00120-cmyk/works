@@ -151,7 +151,7 @@ def test_same_period_with_different_values_is_a_conflict_not_a_time_change(
         if item.kind == "value_conflict" and "تعداد پرونده" in item.detail
     )
     assert conflict.sources == ["first.xlsx", "second.xlsx"]
-    assert conflict.addresses == ["B4", "B4"]
+    assert conflict.addresses == ["مرداد!B4", "مرداد!B4"]
     assert "مرداد 1404" in conflict.detail
 
 
@@ -189,6 +189,10 @@ def test_different_units_do_not_generate_a_numeric_comparison(
     }
     assert units["تعداد پرونده"] in {"نفر", "مورد"}
     assert not report.comparisons
+    blocked = [item for item in report.conflicts if item.kind == "non_comparable"]
+    assert blocked
+    assert any("واحد" in item.detail for item in blocked)
+    assert all(item.addresses for item in blocked)
 
 
 def test_different_scopes_do_not_generate_a_numeric_comparison(
@@ -226,6 +230,10 @@ def test_different_scopes_do_not_generate_a_numeric_comparison(
     assert any("منطقه 1" in scope for scope in scopes)
     assert any("منطقه 2" in scope for scope in scopes)
     assert not report.comparisons
+    blocked = [item for item in report.conflicts if item.kind == "non_comparable"]
+    assert blocked
+    assert any("محدوده" in item.detail for item in blocked)
+    assert all(item.addresses for item in blocked)
 
 
 def test_period_is_not_inferred_from_file_modification_time(
@@ -350,6 +358,86 @@ def test_temporal_comparison_serializes_its_provenance(
     assert item["reasons"]
 
 
+def test_ambiguous_period_is_recorded_as_non_comparable(
+    settings, tmp_path: Path
+) -> None:
+    mordad = _write(
+        tmp_path / "mordad.xlsx",
+        "مرداد",
+        [
+            ["گزارش عملکرد مرداد 1404"],
+            [],
+            ["شاخص", "تعداد"],
+            ["تعداد پرونده", 120],
+            ["تعداد پرونده مختومه", 80],
+        ],
+    )
+    combined = _write(
+        tmp_path / "combined.xlsx",
+        "دوره",
+        [
+            ["گزارش عملکرد مرداد و شهریور 1404"],
+            [],
+            ["شاخص", "تعداد"],
+            ["تعداد پرونده", 150],
+            ["تعداد پرونده مختومه", 95],
+        ],
+    )
+    analyses, report = _report(settings, [mordad, combined])
+
+    periods = {
+        observation.period
+        for analysis in analyses
+        for observation in analysis.indicator_periods.observations
+    }
+    assert "مرداد 1404" in periods
+    assert "" in periods
+    assert not report.comparisons
+    blocked = [item for item in report.conflicts if item.kind == "non_comparable"]
+    assert blocked
+    assert any("مشخص نیست" in item.detail for item in blocked)
+
+
+def test_month_and_year_periods_are_not_compared(
+    settings, tmp_path: Path
+) -> None:
+    mordad = _write(
+        tmp_path / "mordad.xlsx",
+        "مرداد",
+        [
+            ["گزارش عملکرد مرداد 1404"],
+            [],
+            ["شاخص", "تعداد"],
+            ["تعداد پرونده", 120],
+            ["تعداد پرونده مختومه", 80],
+        ],
+    )
+    yearly = _write(
+        tmp_path / "yearly.xlsx",
+        "دوره",
+        [
+            ["گزارش عملکرد 1403/01/01-1403/03/31"],
+            [],
+            ["شاخص", "تعداد"],
+            ["تعداد پرونده", 150],
+            ["تعداد پرونده مختومه", 95],
+        ],
+    )
+    analyses, report = _report(settings, [mordad, yearly])
+
+    periods = {
+        observation.period
+        for analysis in analyses
+        for observation in analysis.indicator_periods.observations
+    }
+    assert "مرداد 1404" in periods
+    assert "1403" in periods
+    assert not report.comparisons
+    blocked = [item for item in report.conflicts if item.kind == "non_comparable"]
+    assert blocked
+    assert any("سطح دوره" in item.detail for item in blocked)
+
+
 def test_folder_report_delivers_the_cross_file_comparison(
     settings, tmp_path: Path
 ) -> None:
@@ -381,6 +469,11 @@ def test_folder_report_delivers_the_cross_file_comparison(
         assert "مقایسه شاخص‌ها بین دوره‌ها و منابع" in values
         assert KIND_CONSECUTIVE_PERIOD in values
         assert "مرداد 1404" in values and "شهریور 1404" in values
+        assert "رابطه دوره" in values
+        assert "قابل مقایسه" in values and "دلیل مقایسه" in values
+        assert "دوره‌های متوالی" in values
+        assert "مرداد!B4" in values and "شهریور!B4" in values
+        assert any("هم‌پوشانی ندارند" in str(value) for value in values)
     finally:
         workbook.close()
 
@@ -490,6 +583,64 @@ def test_identical_values_in_different_periods_are_a_temporal_comparison(
     assert all(not item.safe_to_aggregate for item in report.duplicates)
 
 
+def test_folder_report_delivers_non_comparable_conflict(
+    settings, tmp_path: Path
+) -> None:
+    mordad = _write(
+        tmp_path / "mordad.xlsx",
+        "مرداد",
+        [
+            ["گزارش عملکرد مرداد 1404"],
+            [],
+            ["شاخص", "تعداد (نفر)"],
+            ["تعداد پرونده", 120],
+            ["تعداد پرونده مختومه", 80],
+        ],
+    )
+    shahrivar = _write(
+        tmp_path / "shahrivar.xlsx",
+        "شهریور",
+        [
+            ["گزارش عملکرد شهریور 1404"],
+            [],
+            ["شاخص", "تعداد (مورد)"],
+            ["تعداد پرونده", 150],
+            ["تعداد پرونده مختومه", 95],
+        ],
+    )
+    output = tmp_path / "out" / "folder.xlsx"
+    result = FolderWorkflow(settings).run(
+        tmp_path,
+        sources=[mordad, shahrivar],
+        request="مقایسه مرداد و شهریور را نشان بده",
+        use_ai=False,
+        output=output,
+    )
+    assert result.multi_source is not None
+    assert not result.multi_source.comparisons
+    blocked = [
+        item for item in result.multi_source.conflicts if item.kind == "non_comparable"
+    ]
+    assert blocked
+    assert all("واحد" in item.detail for item in blocked)
+
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(output, read_only=True)
+    try:
+        sheet = workbook["هوشمندی چندمنبعی"]
+        values = [cell for row in sheet.iter_rows(values_only=True) for cell in row]
+        assert "تعارض‌های منابع" in values
+        assert "غیرقابل مقایسه" in values
+        assert "آدرس سلول" in values
+        assert "مقایسه شاخص‌ها بین دوره‌ها و منابع" not in values
+        assert any("نفر" in str(value) and "مورد" in str(value) for value in values)
+        assert any("مرداد!B4" in str(value) for value in values)
+        assert any("شهریور!B4" in str(value) for value in values)
+    finally:
+        workbook.close()
+
+
 def test_folder_docx_delivers_the_temporal_comparison(
     settings, tmp_path: Path
 ) -> None:
@@ -516,3 +667,23 @@ def test_folder_docx_delivers_the_temporal_comparison(
     assert item.compare_value == Decimal("150")
     assert item.difference == Decimal("30")
     assert item.percent == Decimal("25.00")
+
+    from docx import Document
+
+    document = Document(output)
+    table = next(
+        table
+        for table in document.tables
+        if "دلیل مقایسه" in [cell.text for cell in table.rows[0].cells]
+        and "سلول الف" in [cell.text for cell in table.rows[0].cells]
+    )
+    headers = [cell.text for cell in table.rows[0].cells]
+    assert headers[9] == "رابطه دوره"
+    assert headers[11] == "دلیل مقایسه"
+    row = next(
+        row for row in table.rows[1:] if "تعداد پرونده" in row.cells[0].text
+    )
+    assert row.cells[9].text == "دوره‌های متوالی"
+    assert "هم‌پوشانی ندارند" in row.cells[11].text
+    assert row.cells[12].text == "مرداد!B4"
+    assert row.cells[13].text == "شهریور!B4"
