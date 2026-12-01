@@ -448,6 +448,7 @@ class ResultsView(Card):
     def _populate_tables(self, analysis: Any) -> None:
         layout = self._clear_tab(self.tables_tab)
         options: list[tuple[str, list[str], list[list[str]]]] = []
+        ai = getattr(analysis, "ai", {}) or {}
         self._add_ai_execution(layout, analysis, ai)
 
         answers = list(getattr(analysis, "request_answers", []) or [])

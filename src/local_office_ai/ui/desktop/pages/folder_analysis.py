@@ -32,6 +32,7 @@ from local_office_ai.ui.desktop.pages.file_analysis import ErrorCard
 from local_office_ai.ui.desktop.source import SUPPORTED_FORMATS, RequestComposer
 from local_office_ai.ui.desktop.theme import Palette
 from local_office_ai.ui.desktop.workers import FolderScanWorker, StageEvent
+from local_office_ai.ui.desktop.workflow_options import WorkflowOptionsCard
 
 
 class FolderCard(Card):
@@ -275,6 +276,9 @@ class FolderAnalysisPage(Page):
         self.composer.stop_requested.connect(self.stop_requested.emit)
         self.add(self.composer)
 
+        self.options_card = WorkflowOptionsCard(state, palette)
+        self.add(self.options_card)
+
         self.progress_card = FolderProgressCard(palette)
         self.add(self.progress_card)
         self.error_card = ErrorCard(palette)
@@ -286,6 +290,7 @@ class FolderAnalysisPage(Page):
 
         state.folder_changed.connect(self._refresh_folder)
         state.source_changed.connect(self._refresh_folder)
+        state.workflow_options_changed.connect(self._apply_output_note)
         self._refresh_folder()
 
     def _output_note(self) -> str:
@@ -298,7 +303,14 @@ class FolderAnalysisPage(Page):
             shown = Path(output).relative_to(root) if root is not None else Path(output)
         except ValueError:
             shown = Path(output)
-        return f"خروجی: {ltr(str(shown).replace(chr(92), '/'))} • فایل‌های ورودی تغییر نمی‌کنند."
+        try:
+            format_label = f" • {self.state.resolved_output_format().label_fa}"
+        except Exception:  # noqa: BLE001 - a bad config must not break the page
+            format_label = ""
+        return (
+            f"خروجی: {ltr(str(shown).replace(chr(92), '/'))}{format_label} • "
+            "فایل‌های ورودی تغییر نمی‌کنند."
+        )
 
     def _apply_output_note(self) -> None:
         text = self._output_note()
@@ -425,13 +437,14 @@ class FolderAnalysisPage(Page):
             self.composer.set_hint("تحلیل پوشه با هشدار کامل شد؛ جزئیات را بررسی کنید.", "warning")
 
     def finish_error(self, message: str) -> None:
-        self.composer.set_running(False)
+        self.set_running(False)
         self.progress_card.finish()
         self.error_card.show_error(message)
         self.composer.set_hint("تحلیل پوشه انجام نشد.", "danger")
 
     def set_running(self, running: bool) -> None:
         self.composer.set_running(running)
+        self.options_card.setEnabled(not running)
 
     def shutdown(self) -> None:
         worker = self._scan_worker
@@ -442,5 +455,6 @@ class FolderAnalysisPage(Page):
         self._palette = palette
         self.folder_card.apply_palette(palette)
         self.composer.apply_palette(palette)
+        self.options_card.apply_palette(palette)
         self.error_card.apply_palette(palette)
         self.results.apply_palette(palette)

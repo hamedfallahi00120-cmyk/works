@@ -22,6 +22,7 @@ from local_office_ai.ui.desktop.results import ResultsView
 from local_office_ai.ui.desktop.source import RequestComposer, SourceListCard
 from local_office_ai.ui.desktop.theme import Palette
 from local_office_ai.ui.desktop.workers import StageEvent
+from local_office_ai.ui.desktop.workflow_options import WorkflowOptionsCard
 
 
 class ProgressCard(Card):
@@ -144,6 +145,9 @@ class FileAnalysisPage(Page):
         self.composer.stop_requested.connect(self.stop_requested.emit)
         self.add(self.composer)
 
+        self.options_card = WorkflowOptionsCard(state, palette)
+        self.add(self.options_card)
+
         self.progress_card = ProgressCard(palette)
         self.add(self.progress_card)
 
@@ -156,6 +160,7 @@ class FileAnalysisPage(Page):
         self.add(self.results)
 
         state.source_changed.connect(self._refresh)
+        state.workflow_options_changed.connect(self._apply_output_note)
         self._refresh()
 
     def _output_note(self) -> str:
@@ -168,7 +173,14 @@ class FileAnalysisPage(Page):
             shown = Path(output).relative_to(root) if root is not None else Path(output)
         except ValueError:
             shown = Path(output)
-        return f"خروجی: {ltr(str(shown).replace(chr(92), '/'))} • فایل‌های ورودی تغییر نمی‌کنند."
+        try:
+            format_label = f" • {self.state.resolved_output_format().label_fa}"
+        except Exception:  # noqa: BLE001 - a bad config must not break the page
+            format_label = ""
+        return (
+            f"خروجی: {ltr(str(shown).replace(chr(92), '/'))}{format_label} • "
+            "فایل‌های ورودی تغییر نمی‌کنند."
+        )
 
     def _apply_output_note(self) -> None:
         text = self._output_note()
@@ -253,17 +265,19 @@ class FileAnalysisPage(Page):
             self.composer.set_hint("تحلیل با هشدار کامل شد؛ هشدارها را بررسی کنید.", "warning")
 
     def finish_error(self, message: str) -> None:
-        self.composer.set_running(False)
+        self.set_running(False)
         self.progress_card.finish()
         self.error_card.show_error(message)
         self.composer.set_hint("پردازش انجام نشد.", "danger")
 
     def set_running(self, running: bool) -> None:
         self.composer.set_running(running)
+        self.options_card.setEnabled(not running)
 
     def apply_palette(self, palette: Palette) -> None:
         self._palette = palette
         self.source_card.apply_palette(palette)
         self.composer.apply_palette(palette)
+        self.options_card.apply_palette(palette)
         self.error_card.apply_palette(palette)
         self.results.apply_palette(palette)

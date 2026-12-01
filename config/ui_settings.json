@@ -16,5 +16,8 @@
   "widget_autostart": false,
   "last_request": "این اطلاعات را بررسی کن و گزارش مدیریتی تهیه کن.",
   "last_source": "",
-  "last_folder": ""
+  "last_folder": "",
+  "output_format": "",
+  "docx_template": "",
+  "require_ai": false
 }

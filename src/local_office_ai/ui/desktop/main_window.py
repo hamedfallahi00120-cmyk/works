@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
 )
 
 from local_office_ai.core.settings import Settings
+from local_office_ai.quality import GateStage, GateStatus
+from local_office_ai.reporting.formats import OutputFormat
 from local_office_ai.ui.desktop import fonts as font_utils
 from local_office_ai.ui.desktop import icons
 from local_office_ai.ui.desktop.chrome import Banner, HardwarePanel, HeaderBar, Sidebar
@@ -524,6 +526,61 @@ class MainWindow(QMainWindow):
         )
 
     # ------------------------------------------------------------------ #
+    def _workflow_options(self) -> dict[str, Any]:
+        template = self.state.workflow_template()
+        return {
+            "output_format": self.state.output_format or None,
+            "template": Path(template) if template else None,
+            "require_ai": bool(self.state.require_ai),
+        }
+
+    def _workflow_options_error(self) -> str:
+        template = self.state.workflow_template()
+        if not template:
+            return ""
+        candidate = Path(template)
+        if candidate.suffix.lower() != ".docx":
+            return "قالب گزارش باید فایل Word با پسوند docx باشد."
+        if not candidate.is_file():
+            return f"فایل قالب Word پیدا نشد: {candidate}"
+        return ""
+
+    def _word_output_error(self, sources: list[Path], *, folder_mode: bool) -> str:
+        if self.state.resolved_output_format() is not OutputFormat.DOCX:
+            return ""
+        from local_office_ai.ingestion.reader import EXCEL_SUFFIXES
+
+        if folder_mode:
+            unsupported = any(Path(item).suffix.lower() not in EXCEL_SUFFIXES for item in sources)
+            if not unsupported:
+                return ""
+            return (
+                "خروجی Word فقط برای پوشه‌ای از فایل‌های Excel پشتیبانی می‌شود؛ "
+                "برای مجموعه اسناد ترکیبی، خروجی Excel را انتخاب کنید."
+            )
+        single_excel = len(sources) == 1 and sources[0].suffix.lower() in EXCEL_SUFFIXES
+        if single_excel:
+            return ""
+        return (
+            "خروجی Word برای مجموعه اسناد یا فایل غیراکسل پشتیبانی نمی‌شود؛ "
+            "برای گزارش Word از «تحلیل پوشه» با فایل‌های Excel استفاده کنید یا خروجی Excel را انتخاب کنید."
+        )
+
+    @staticmethod
+    def _ai_required_failure(result: Any) -> bool:
+        gate = getattr(result, "quality_gate", None)
+        for stage in getattr(gate, "stages", ()) or ():
+            if getattr(stage, "stage", None) is not GateStage.AI_PARTICIPATION:
+                continue
+            evidence = getattr(stage, "evidence", {}) or {}
+            return bool(evidence.get("required")) and getattr(stage, "status", None) is GateStatus.FAIL
+        return False
+
+    def _ai_failure_reason(self) -> str:
+        if self.state.use_ai:
+            return "پاسخ معتبر مدل دریافت نشد"
+        return "Ollama در دسترس نیست"
+
     def _home_start(self, request: str) -> None:
         if getattr(self.state, "sources", None):
             self._start_file(request)
@@ -557,7 +614,18 @@ class MainWindow(QMainWindow):
             self.file_page.finish_error(message)
             self.banner.show_message(message, "danger", timeout_ms=10000)
             return
+        option_error = self._workflow_options_error()
+        if option_error:
+            self.file_page.finish_error(option_error)
+            self.banner.show_message(option_error, "danger", timeout_ms=10000)
+            return
+        word_error = self._word_output_error(sources, folder_mode=False)
+        if word_error:
+            self.file_page.finish_error(word_error)
+            self.banner.show_message(word_error, "danger", timeout_ms=10000)
+            return
         self.state.set_last_request(request)
+        workflow_options = self._workflow_options()
         # Keep the highly specialized Excel workflow for one workbook.
         if len(sources) == 1 and sources[0].suffix.lower() in EXCEL_SUFFIXES:
             source = sources[0]
@@ -568,7 +636,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: self.file_page.reveal(self.file_page.progress_card))
             worker = AnalysisWorker(
                 self.state.settings, source, request=request, model=self.state.analysis_model,
-                use_ai=self.state.use_ai,
+                use_ai=self.state.use_ai, **workflow_options,
             )
             worker.stage.connect(self.file_page.on_stage)
             worker.progress.connect(self.file_page.on_progress)
@@ -586,7 +654,8 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, lambda: self.folder_page.reveal(self.folder_page.progress_card))
         worker = DocumentSetWorker(
             self.state.settings, paths=sources, request=request, model=self.state.analysis_model,
-            use_ai=self.state.use_ai,
+            use_ai=self.state.use_ai, require_ai=workflow_options["require_ai"],
+            output_format=workflow_options["output_format"],
         )
         worker.progress.connect(self.folder_page.on_progress)
         worker.completed.connect(self._folder_done)
@@ -607,7 +676,18 @@ class MainWindow(QMainWindow):
             self.folder_page.composer.set_hint("حداقل یک فایل را برای تحلیل تیک بزنید.", "warning")
             self.banner.show_message("هیچ فایلی برای تحلیل انتخاب نشده است.", "warning")
             return
+        option_error = self._workflow_options_error()
+        if option_error:
+            self.folder_page.finish_error(option_error)
+            self.banner.show_message(option_error, "danger", timeout_ms=10000)
+            return
+        word_error = self._word_output_error(selected, folder_mode=True)
+        if word_error:
+            self.folder_page.finish_error(word_error)
+            self.banner.show_message(word_error, "danger", timeout_ms=10000)
+            return
         self.state.set_last_request(request)
+        workflow_options = self._workflow_options()
         self.show_page("folder")
         self.folder_page.begin_run()
         self._set_busy(True)
@@ -620,6 +700,7 @@ class MainWindow(QMainWindow):
             use_ai=self.state.use_ai,
             selected_files=selected or None,
             recursive=self.folder_page.folder_card.recursive_check.isChecked(),
+            **workflow_options,
         )
         worker.progress.connect(self.folder_page.on_progress)
         worker.completed.connect(self._folder_done)
@@ -743,7 +824,7 @@ class MainWindow(QMainWindow):
             self.chat_page.attach_dataset(analysis, Path(str(analysis.meta.path)))
         status = getattr(result, "status", "completed")
         if status == "completed":
-            self.banner.show_message("تحلیل کامل شد و گزارش Excel ساخته شد.", "success")
+            self.banner.show_message("تحلیل کامل شد و گزارش ساخته شد.", "success")
         elif status in {"failed", "blocked"}:
             self.banner.show_message(
                 "تحلیل ناموفق بود؛ دروازه کیفیت گزارش نهایی را معتبر نمی‌داند. "
@@ -751,6 +832,15 @@ class MainWindow(QMainWindow):
                 "danger",
                 timeout_ms=12000,
             )
+        elif status == "partially_completed":
+            if self._ai_required_failure(result):
+                message = (
+                    f"تحلیل هوش مصنوعی الزامی بود اما {self._ai_failure_reason()}؛ "
+                    "گزارش «جزئی» است و تحلیل هوشمند کامل محسوب نمی‌شود."
+                )
+            else:
+                message = "تحلیل جزئی است؛ گزارش معتبر کامل نیست و باید بازبینی شود."
+            self.banner.show_message(message, "danger", timeout_ms=12000)
         else:
             self.banner.show_message("تحلیل با هشدار کامل شد؛ بخش هشدار‌ها را ببینید.", "warning")
         self.reports_page.refresh()
@@ -767,14 +857,24 @@ class MainWindow(QMainWindow):
             self.chat_page.attach_document_set(result, reset=True)
         self.folder_page.finish_success(result)
         QTimer.singleShot(0, lambda: self.folder_page.reveal(self.folder_page.results))
-        if str(getattr(result, "status", "")) == "completed":
+        status = str(getattr(result, "status", ""))
+        if status == "completed":
             self.banner.show_message("تحلیل منابع کامل شد.", "success")
-        elif str(getattr(result, "status", "")) == "failed":
+        elif status == "failed":
             self.banner.show_message(
                 "تحلیل منابع ناموفق بود؛ دروازه کیفیت گزارش پوشه را معتبر نمی‌داند.",
                 "danger",
                 timeout_ms=12000,
             )
+        elif status == "partially_completed":
+            if self._ai_required_failure(result):
+                message = (
+                    f"تحلیل هوش مصنوعی الزامی بود اما {self._ai_failure_reason()}؛ "
+                    "گزارش پوشه «جزئی» است و تحلیل هوشمند کامل محسوب نمی‌شود."
+                )
+            else:
+                message = "تحلیل پوشه جزئی است؛ گزارش معتبر کامل نیست و باید بازبینی شود."
+            self.banner.show_message(message, "danger", timeout_ms=12000)
         else:
             self.banner.show_message("تحلیل منابع با هشدار کامل شد؛ جزئیات هر فایل را ببینید.", "warning")
         self.reports_page.refresh()
