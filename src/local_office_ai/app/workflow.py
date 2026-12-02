@@ -29,6 +29,7 @@ from local_office_ai.core.models import (
     TableKind,
     ValueKind,
 )
+from local_office_ai.core.path_safety import conflicting_source, normalize_path
 from local_office_ai.core.settings import Settings
 from local_office_ai.excel.anomaly_detection import AnomalyDetector
 from local_office_ai.excel.calculations import FinancialCalculator
@@ -136,11 +137,9 @@ class ExcelIntelligenceWorkflow:
 
     # ------------------------------------------------------------------ #
     def run(self, options: WorkflowOptions) -> RunResult:
-        source = Path(options.source).expanduser().resolve()
+        source = normalize_path(options.source)
         started_at = datetime.now()
         run_started = time.perf_counter()
-        if self.monitor is not None:
-            self.monitor.start()
         errors: list[str] = []
         budget = float(self.settings.max_processing_seconds or 0)
         self._deadline = (run_started + budget) if budget > 0 else None
@@ -148,6 +147,49 @@ class ExcelIntelligenceWorkflow:
         request_text = options.request or options.goal or options.question or ""
         ai_required = bool(options.require_ai or request_requires_ai(request_text))
 
+        # Preflight: resolve the output target and reject an input overwrite
+        # before the workbook is read.  A bad target must not cost a full
+        # analysis run.
+        intent = resolve_output_intent(
+            explicit_format=options.output_format,
+            output_path=options.output_path,
+            request_text=request_text,
+            default=self._default_output_format(),
+        )
+        output_path = options.output_path or self.settings.output_path_for(
+            source, extension=intent.output_format.extension
+        )
+        requested_output_path = normalize_path(output_path)
+        if conflicting_source(requested_output_path, [source]) is not None:
+            raise ProcessingAborted(
+                "مسیر خروجی با فایل ورودی یکسان است؛ خروجی در مسیر دیگری ذخیره شود."
+            )
+        if options.template:
+            template_path = self._resolve_template_path(options.template)
+        elif intent.output_format is OutputFormat.DOCX:
+            template_path = self._resolve_template_path(None)
+        else:
+            template_path = None
+        staging_output_path = publication_staging_path(requested_output_path)
+        specification = ReportSpecification(
+            output_format=intent.output_format,
+            output_path=staging_output_path,
+            profile=profile,
+            template_path=template_path,
+            preserve_template_figures=options.keep_template_figures,
+            request=request_text,
+            evidence=intent.evidence,
+            generated_at=options.report_date,
+        )
+        specification.validate()
+        if conflicting_source(specification.output_path, [source]) is not None:
+            raise ProcessingAborted(
+                "مسیر خروجی با فایل ورودی یکسان است؛ خروجی در مسیر دیگری ذخیره شود."
+            )
+        output_path = specification.output_path.resolve()
+
+        if self.monitor is not None:
+            self.monitor.start()
         bundle = None
         try:
             with self._stage("خواندن فایل") as stage:
@@ -276,46 +318,6 @@ class ExcelIntelligenceWorkflow:
             )
             if analysis.reasoning.causal_request:
                 analysis.warnings.append(analysis.reasoning.causal_answer)
-
-            output_path = options.output_path or self.settings.output_path_for(source)
-            output_path = Path(output_path).resolve()
-            if output_path == source:
-                raise ProcessingAborted("مسیر خروجی با فایل ورودی یکسان است؛ خروجی در مسیر دیگری ذخیره شود.")
-
-            request_text = options.request or options.goal or options.question or ""
-            intent = resolve_output_intent(
-                explicit_format=options.output_format,
-                output_path=options.output_path,
-                request_text=request_text,
-                default=self._default_output_format(),
-            )
-            if options.output_path is None:
-                output_path = self.settings.output_path_for(
-                    source,
-                    extension=intent.output_format.extension,
-                )
-            if options.template:
-                template_path = self._resolve_template_path(options.template)
-            elif intent.output_format is OutputFormat.DOCX:
-                template_path = self._resolve_template_path(None)
-            else:
-                template_path = None
-            requested_output_path = output_path
-            staging_output_path = publication_staging_path(requested_output_path)
-            specification = ReportSpecification(
-                output_format=intent.output_format,
-                output_path=staging_output_path,
-                profile=profile,
-                template_path=template_path,
-                preserve_template_figures=options.keep_template_figures,
-                request=request_text,
-                evidence=intent.evidence,
-                generated_at=options.report_date,
-            )
-            specification.validate()
-            output_path = specification.output_path.resolve()
-            if requested_output_path == source or output_path == source:
-                raise ProcessingAborted("مسیر خروجی با فایل ورودی یکسان است؛ خروجی در مسیر دیگری ذخیره شود.")
 
             finished_at = datetime.now()
             total_seconds = time.perf_counter() - run_started

@@ -27,6 +27,7 @@ from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
 from local_office_ai.core.exceptions import EngineError
 from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.models import to_excel_number
+from local_office_ai.core.path_safety import conflicting_source, normalize_path
 from local_office_ai.core.settings import Settings
 from local_office_ai.excel.accident_semantics import (
     build_accident_semantics,
@@ -43,7 +44,7 @@ from local_office_ai.excel.indicator_periods import (
 )
 from local_office_ai.excel.multi_source_engine import analyze_multi_source
 from local_office_ai.excel.component_set import combine_component_sets
-from local_office_ai.excel.period_alignment import TEMPORAL_FA
+from local_office_ai.excel.period_alignment import TEMPORAL_FA, parse_period
 from local_office_ai.excel.period_integration import PeriodIntegration
 from local_office_ai.excel.ranking_answers import build_rankings
 from local_office_ai.excel.report_writer import ExcelReportWriter
@@ -97,6 +98,128 @@ def _unchanged(path: Path, digest: str) -> bool:
         return _sha256_file(path) == digest
     except OSError:
         return False
+
+
+def _indicator_key(value: Any) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def _series_has_total(series: Any) -> bool:
+    return any(
+        getattr(cell, "total", None) is not None
+        for cell in getattr(series, "cells", None) or []
+    )
+
+
+def _numeric_indicator_names(result: FolderResult) -> list[str]:
+    """Distinct numeric indicator labels across every analyzed source.
+
+    Monthly series names and row-oriented indicator labels are the primary
+    evidence.  An ordinary numeric measure column is added too, but a column
+    whose header is a reporting period (``1403``) is a period, not an
+    indicator.
+    """
+
+    names: list[str] = []
+    seen: set[str] = set()
+
+    def add(value: Any) -> None:
+        label = str(value or "").strip()
+        key = _indicator_key(label)
+        if label and key not in seen:
+            seen.add(key)
+            names.append(label)
+
+    for item in result.files:
+        analysis = getattr(item, "analysis", None)
+        if analysis is None:
+            continue
+        integration = getattr(analysis, "integration", None)
+        for series in getattr(integration, "series", None) or []:
+            metric = str(getattr(series, "metric", "") or "")
+            # A period-specific column (``تعداد 1403``) belongs to the period
+            # series, not to the indicator list.  A text column that reached
+            # the matrix has no computed total and is not numeric either.
+            if not metric or parse_period(metric) is not None:
+                continue
+            if _series_has_total(series):
+                add(metric)
+        indicators = getattr(analysis, "indicator_periods", None)
+        for name in getattr(indicators, "metric_names", None) or []:
+            add(name)
+        generic = getattr(analysis, "generic", None)
+        for column in getattr(generic, "columns", None) or []:
+            if not getattr(column, "is_numeric", False):
+                continue
+            if getattr(column, "is_identifier", False):
+                continue
+            if getattr(column, "is_temporal_key", False):
+                continue
+            header = str(getattr(column, "header", "") or "")
+            if not header or parse_period(header) is not None:
+                continue
+            add(header)
+    return names
+
+
+def _descriptive_statistic_columns(result: FolderResult) -> int:
+    """Numeric measure columns for which Python computed descriptive statistics."""
+
+    fields = (
+        "total",
+        "mean",
+        "median",
+        "minimum",
+        "maximum",
+        "std_sample",
+        "q1",
+        "q3",
+    )
+    count = 0
+    for item in result.files:
+        generic = getattr(getattr(item, "analysis", None), "generic", None)
+        for column in getattr(generic, "columns", None) or []:
+            if not getattr(column, "is_numeric", False):
+                continue
+            if getattr(column, "is_identifier", False) or getattr(
+                column, "is_temporal_key", False
+            ):
+                continue
+            if any(getattr(column, field, None) is not None for field in fields):
+                count += 1
+    return count
+
+
+def _indicator_comparison_count(result: FolderResult) -> int:
+    multi = getattr(result, "multi_source", None)
+    multi_count = (
+        len(getattr(multi, "comparisons", None) or []) if multi is not None else 0
+    )
+    row_count = len(
+        getattr(getattr(result, "indicator_periods", None), "comparisons", None) or []
+    )
+    return max(multi_count, row_count)
+
+
+def _source_conflict_count(result: FolderResult) -> int:
+    multi = getattr(result, "multi_source", None)
+    return len(getattr(multi, "conflicts", None) or []) if multi is not None else 0
+
+
+def _period_series_count(result: FolderResult, merged: PeriodIntegration | None) -> int:
+    if merged is not None:
+        return sum(
+            1
+            for series in getattr(merged, "series", None) or []
+            if _series_has_total(series)
+        )
+    return sum(
+        1
+        for item in result.files
+        if item.integration is not None
+        for series in getattr(item.integration, "series", None) or []
+        if _series_has_total(series)
+    )
 
 
 FONT_NAME = "Tahoma"
@@ -338,6 +461,31 @@ class FolderWorkflow:
             raise ReportFormatError(
                 "قالب Word فقط با خروجی Word (docx) پذیرفته می‌شود؛ "
                 "قالب با قالب خروجی انتخاب‌شده هم‌خوان نیست."
+            )
+        # Preflight before any workbook is analyzed: resolve one target and
+        # refuse a target that would overwrite a selected source or template.
+        if intent.output_format is OutputFormat.DOCX:
+            requested_output_path = normalize_path(self._docx_output(source, output))
+            template_path = self._resolve_template(template)
+        else:
+            requested_output_path = normalize_path(
+                ensure_xlsx_delivery(
+                    output_path=output,
+                    default_output_path=self._default_output(source),
+                    explicit_format=output_format,
+                    request_text=request,
+                    context="گزارش پوشه",
+                )
+            )
+            template_path = None
+        protected = [*files, *documents_paths]
+        if template_path is not None:
+            protected.append(template_path)
+        conflict = conflicting_source(requested_output_path, protected)
+        if conflict is not None:
+            raise EngineError(
+                "مسیر خروجی با یکی از فایل‌های ورودی یکسان است؛ "
+                f"خروجی در مسیر دیگری ذخیره شود: {conflict}"
             )
         result = FolderResult(folder=str(source), request=(request or "").strip())
         for path, reason in unsupported_paths:
@@ -598,9 +746,7 @@ class FolderWorkflow:
         specification = None
         generation = None
         if intent.output_format is OutputFormat.DOCX:
-            requested_output_path = self._docx_output(source, output)
             staging_output_path = publication_staging_path(requested_output_path)
-            template_path = self._resolve_template(template)
             specification = ReportSpecification(
                 output_format=OutputFormat.DOCX,
                 output_path=staging_output_path,
@@ -624,13 +770,6 @@ class FolderWorkflow:
             result.report = generation
             result.output_path = str(generation.output_path)
         else:
-            requested_output_path = ensure_xlsx_delivery(
-                output_path=output,
-                default_output_path=self._default_output(source),
-                explicit_format=output_format,
-                request_text=request,
-                context="گزارش پوشه",
-            )
             staging_output_path = publication_staging_path(requested_output_path)
             if profile == "analytical":
                 specification = ReportSpecification(
@@ -1022,7 +1161,7 @@ class FolderReportWriter(ExcelReportWriter):
             ("اسناد پشتیبان/الگو خوانده‌شده (بدون جمع عددی)", documents),
             ("فایل‌های ناموفق", failed),
             ("فایل‌های پشتیبانی‌نشده", unsupported),
-            ("تعداد شاخص مشترک", len(result.metrics)),
+            ("شاخص‌های عددی شناسایی‌شده", len(_numeric_indicator_names(result))),
             ("تطبیق معنایی بین منابع", self._matching_summary(result)),
             ("دوره تحلیل", result.period or "—"),
             ("وضعیت", "کامل" if failed == 0 and unsupported == 0 else "با هشدار"),
@@ -1031,6 +1170,11 @@ class FolderReportWriter(ExcelReportWriter):
             ("پاسخ درخواست", self._folder_answer(result, merged) or "—"),
             ("وضعیت تحلیل هوش مصنوعی", self._ai_status(result)),
             ("حالت اجرای مدل", self._ai_mode(result)),
+            ("سری‌های دوره‌ای (ماهانه)", _period_series_count(result, merged)),
+            ("مقایسه‌های شاخص", _indicator_comparison_count(result)),
+            ("تعارض منابع", _source_conflict_count(result)),
+            ("ستون‌های دارای آمار توصیفی", _descriptive_statistic_columns(result)),
+            ("شاخص‌های مشترک سری ماهانه", len(result.metrics)),
         ]
         for label, value in info:
             self._value_cell(ws, row, 1, label)
