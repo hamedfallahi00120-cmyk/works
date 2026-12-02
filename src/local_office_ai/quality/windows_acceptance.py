@@ -1258,6 +1258,7 @@ class WindowsAcceptanceRunner:
         if not isinstance(environment, dict):
             environment = {}
         host = str(environment.get("platform") or "")
+        scenario.environment["evidence_host"] = host or None
         scenario.add(
             "evidence_host",
             CHECK_PASS if host.lower().startswith("win") else CHECK_WARNING,
@@ -1271,9 +1272,9 @@ class WindowsAcceptanceRunner:
                 scenario.limitations.append(str(limitation))
         scenario.add(
             "evidence_date",
-            CHECK_PASS,
+            CHECK_PASS if payload.get("generated_at") else CHECK_WARNING,
             f"شاهد در {_value_text(payload.get('generated_at'))} تولید شده است؛ تازگی آن با تاریخ اجرای ویندوز سنجیده شود.",
-            payload.get("generated_at"),
+            payload.get("generated_at") or None,
         )
         scenario.status = _status_from_checks(scenario.checks, owner_data=True)
 
@@ -1357,6 +1358,7 @@ class WindowsAcceptanceRunner:
                 stddev_value,
             )
         host = str(payload.get("platform") or "")
+        scenario.environment["evidence_host"] = host or None
         scenario.add(
             "windows_host",
             CHECK_PASS if host.lower().startswith("win") else CHECK_WARNING,
@@ -1467,6 +1469,7 @@ class WindowsAcceptanceRunner:
         if not isinstance(environment, dict):
             environment = {}
         host = str(environment.get("platform") or payload.get("platform") or "")
+        scenario.environment["evidence_host"] = host or None
         scenario.add(
             "windows_host",
             CHECK_PASS if host.lower().startswith("win") else CHECK_WARNING,

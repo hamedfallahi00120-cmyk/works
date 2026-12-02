@@ -1,6 +1,6 @@
 {
   "schema_version": "p3-03/1",
-  "generated_at": "2026-12-02T19:44:35",
+  "generated_at": "2026-12-02T20:00:15",
   "status": "unverified",
   "status_label": "تأییدنشده — شواهد کافی نیست",
   "counts": {
@@ -28,7 +28,7 @@
   },
   "release": {
     "status": "unverified",
-    "git_head": "2e92372cc9e09517b60a919014a8e0a9fa7d7975",
+    "git_head": "a9df0992493c219759fb158eed203d9f3812a928",
     "application_version": "0.7.0",
     "release_stage": "Phase 07",
     "manifest": null,
@@ -98,7 +98,7 @@
           "name": "sources_unchanged",
           "status": "pass",
           "detail": "هیچ فایل ورودی تغییر نکرد.",
-          "value": null
+          "value": true
         }
       ],
       "evidence": [],
@@ -106,8 +106,8 @@
         {
           "name": "accidents_synthetic.xlsx",
           "kind": "file",
-          "bytes": 5087,
-          "sha256": "00784b7163737e2e7b5cebb62a77a77bf8d85c7ac003a290cc5579d25d15194a"
+          "bytes": 5086,
+          "sha256": "2756bec4950a0ca31459e41e4f665ace1fa422f492ccc7efd215eb50b2b4349f"
         }
       ],
       "limitations": [
@@ -170,7 +170,7 @@
           "name": "sources_unchanged",
           "status": "pass",
           "detail": "هیچ فایل ورودی تغییر نکرد.",
-          "value": null
+          "value": true
         }
       ],
       "evidence": [],
@@ -178,8 +178,8 @@
         {
           "name": "violations_synthetic.xlsx",
           "kind": "file",
-          "bytes": 5073,
-          "sha256": "a92f515b392b7d04d6d2ce2237792828f48dd8ff556c706db57365d71dd9bab6"
+          "bytes": 5072,
+          "sha256": "1bd44098d46e43d1b662724dbb035f9c821c433c45d633bf4e7ec75ead55221e"
         }
       ],
       "limitations": [
@@ -236,15 +236,15 @@
           "name": "sources_unchanged",
           "status": "pass",
           "detail": "هیچ فایل ورودی تغییر نکرد.",
-          "value": null
+          "value": true
         }
       ],
       "evidence": [
         {
           "name": "report.docx",
           "kind": "file",
-          "bytes": 51606,
-          "sha256": "828b8c2852eb70a964a20ab1d204141a28b10cd1204b24e14bbd589db530976d"
+          "bytes": 51607,
+          "sha256": "cce741fd7664359adeb10b5415be8a70caabdcb5fde3cbf68555f9760e3a2766"
         }
       ],
       "inputs": [
@@ -252,13 +252,13 @@
           "name": "template_synthetic.docx",
           "kind": "file",
           "bytes": 36671,
-          "sha256": "a64361faee6f12686e42de30bb0f31d0b93968f67c5c8364774f44e3504032a0"
+          "sha256": "d855aad1abcc69c9502dfc38e4dea0f6c6970c9dcd7a5411d6827c724106a880"
         },
         {
           "name": "accidents_synthetic.xlsx",
           "kind": "file",
-          "bytes": 5087,
-          "sha256": "00784b7163737e2e7b5cebb62a77a77bf8d85c7ac003a290cc5579d25d15194a"
+          "bytes": 5086,
+          "sha256": "2756bec4950a0ca31459e41e4f665ace1fa422f492ccc7efd215eb50b2b4349f"
         }
       ],
       "limitations": [
@@ -303,7 +303,7 @@
           "name": "sources_unchanged",
           "status": "pass",
           "detail": "هیچ فایل ورودی تغییر نکرد.",
-          "value": null
+          "value": true
         }
       ],
       "evidence": [],
@@ -312,7 +312,7 @@
           "name": "text_synthetic.pdf",
           "kind": "file",
           "bytes": 1381,
-          "sha256": "81623e96e13b1dcac7be049007117d816fa08c647d416f711dc34d0ad3129f36"
+          "sha256": "45dba90d58be8518e910c6db99f26da61bb60ebef586a4fa2006ae8de00c5eaa"
         }
       ],
       "limitations": [
@@ -357,7 +357,7 @@
           "name": "sources_unchanged",
           "status": "pass",
           "detail": "هیچ فایل ورودی تغییر نکرد.",
-          "value": null
+          "value": true
         }
       ],
       "evidence": [],
@@ -366,7 +366,7 @@
           "name": "scan_synthetic.pdf",
           "kind": "file",
           "bytes": 4056,
-          "sha256": "d6eff931513f641b0219d96060efc30160ff625320124ac33af113fefc939118"
+          "sha256": "4f1ebd84dbae17d5b087ba441c9ae503e7bfea5d5fca08f2e24f50b0c0469b74"
         }
       ],
       "limitations": [
@@ -422,7 +422,7 @@
           "name": "sources_unchanged",
           "status": "pass",
           "detail": "هیچ فایل ورودی تغییر نکرد.",
-          "value": null
+          "value": true
         }
       ],
       "evidence": [
@@ -430,7 +430,7 @@
           "name": "report.xlsx",
           "kind": "file",
           "bytes": 19782,
-          "sha256": "c659adfba3853d1a1741b296b750fc01f76f2cf6d47c37cb787076dd97819a22"
+          "sha256": "75ea0183224600c03de7bb3fdfa4c7d8cd522b2acc46458ef5c7b8135abe2896"
         }
       ],
       "inputs": [
@@ -439,7 +439,7 @@
           "kind": "directory",
           "file_count": 3,
           "bytes": null,
-          "sha256": "941d4dd1e66ddf64c9c92ac944559a51980892af29122323bc1423e07a7d0fbd"
+          "sha256": "142965b3b17d152a9d4de99d5887160b2abffe3258e116a416da847e0009b85a"
         }
       ],
       "limitations": [
@@ -493,7 +493,7 @@
           "name": "sources_unchanged",
           "status": "pass",
           "detail": "هیچ فایل ورودی تغییر نکرد.",
-          "value": null
+          "value": true
         }
       ],
       "evidence": [],
@@ -501,8 +501,8 @@
         {
           "name": "accidents_synthetic.xlsx",
           "kind": "file",
-          "bytes": 5087,
-          "sha256": "00784b7163737e2e7b5cebb62a77a77bf8d85c7ac003a290cc5579d25d15194a"
+          "bytes": 5086,
+          "sha256": "2756bec4950a0ca31459e41e4f665ace1fa422f492ccc7efd215eb50b2b4349f"
         }
       ],
       "limitations": [
@@ -526,7 +526,8 @@
         "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
         "python": "3.13.15",
         "is_windows": false,
-        "application_version": "0.7.0"
+        "application_version": "0.7.0",
+        "evidence_host": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41"
       },
       "warning_count": 0,
       "error_count": 3,
@@ -650,7 +651,8 @@
         "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
         "python": "3.13.15",
         "is_windows": false,
-        "application_version": "0.7.0"
+        "application_version": "0.7.0",
+        "evidence_host": null
       },
       "warning_count": 4,
       "error_count": 0,

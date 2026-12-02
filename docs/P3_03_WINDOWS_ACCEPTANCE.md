@@ -46,9 +46,10 @@ scenario is at most `PARTIALLY VERIFIED`: the pipeline is proven, the owner's
 file is not.
 
 Each scenario record carries its purpose, required input, host environment,
-recorded warning/error counts, evidence reference and limitations. Analysis
-warnings are counted but their text is not copied, because warning text can
-contain sheet labels and cell values.
+recorded warning/error counts, evidence reference and limitations. For
+evidence-based scenarios the environment also records the evidence host.
+Analysis warnings are counted but their text is not copied, because warning
+text can contain sheet labels and cell values.
 
 ## Exact owner commands (Windows PowerShell)
 
