@@ -12,6 +12,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from local_office_ai.ai.trust_boundary import build_trust_facts
 from local_office_ai.core.models import AnalysisResult
 from local_office_ai.core.settings import Settings
 from local_office_ai.excel.normalization import canonical_number, normalize_digits
@@ -477,6 +478,56 @@ def _unit_facts(analysis: AnalysisResult) -> list[dict[str, Any]]:
     return units[:80]
 
 
+def _untrusted_texts(analysis: AnalysisResult, *, limit: int = 400) -> list[tuple[str, str]]:
+    """Collect document-derived strings that the model must treat as data only."""
+    pairs: list[tuple[str, str]] = []
+
+    def add(location: str, value: Any) -> None:
+        text = str(value or "").strip()
+        if text and len(pairs) < limit:
+            pairs.append((location, text[:200]))
+
+    for sheet in getattr(analysis.meta, "sheets", []) or []:
+        add(f"sheet:{getattr(sheet, 'title', '')}", getattr(sheet, "title", ""))
+        for note in getattr(sheet, "suspicious", []) or []:
+            add("sheet-note", note)
+    for warning in getattr(analysis, "warnings", []) or []:
+        add("warning", warning)
+    for anomaly in getattr(analysis, "anomalies", []) or []:
+        add("anomaly", getattr(anomaly, "message", ""))
+    generic = getattr(analysis, "generic", None)
+    for column in getattr(generic, "columns", []) or []:
+        add("header", getattr(column, "header", ""))
+        for value, _ in (getattr(column, "top_values", None) or [])[:3]:
+            add("cell-sample", value)
+    for loan in getattr(analysis, "loans", []) or []:
+        add("loan-institution", getattr(loan, "institution_raw", ""))
+    for answer in getattr(analysis, "request_answers", []) or []:
+        add("request-answer", getattr(answer, "text", ""))
+    multi = getattr(analysis, "multi_source", None)
+    if multi is not None:
+        for source in getattr(multi, "sources", []) or []:
+            add("source", getattr(source, "name", ""))
+        for warning in getattr(multi, "warnings", []) or []:
+            add("multi-source-warning", warning)
+    accident = getattr(analysis, "accident_semantics", None)
+    if accident is not None:
+        for metric in getattr(accident, "metrics", []) or []:
+            add("accident-label", getattr(metric, "label", ""))
+        for value in getattr(accident, "zones", []) or []:
+            add("accident-zone", value)
+        for value in getattr(accident, "passages", []) or []:
+            add("accident-passage", value)
+    domain = getattr(analysis, "domain", None)
+    if domain is not None:
+        add("domain", getattr(domain, "label", ""))
+    return pairs
+
+
+def _trust_facts(analysis: AnalysisResult) -> dict[str, Any]:
+    return build_trust_facts(untrusted_texts=_untrusted_texts(analysis))
+
+
 def build_facts(
     analysis: AnalysisResult,
     settings: Settings,
@@ -547,6 +598,7 @@ def build_facts(
             "error_cells": analysis.meta.total_error_cells,
         },
         "verified_calculations_from_python": calculations,
+        "trust_boundary": _trust_facts(analysis),
         "domain": _domain_facts(analysis),
         "dataset_profile": _generic_facts(analysis),
         "workbook_intelligence": _intelligence_facts(analysis),

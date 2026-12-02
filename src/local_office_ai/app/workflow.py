@@ -222,6 +222,22 @@ class ExcelIntelligenceWorkflow:
                     analysis.warnings.append(
                         "تحلیل هوش مصنوعی جزئی بود؛ بخشی از درخواست‌های مدل ناموفق یا ناقص ثبت شد."
                     )
+                # AI findings belong in the delivered «موارد نیازمند بررسی» too;
+                # otherwise an ungrounded model answer would only be visible in
+                # the audit-only sheet.
+                for warning in [
+                    *(ai.response.warnings or []),
+                    *(ai.response.contradictions or []),
+                ]:
+                    if warning not in analysis.warnings:
+                        analysis.warnings.append(warning)
+                if ai.mode == "model" and not ai.response.is_grounded:
+                    note = (
+                        "متن مدل به دلیل داشتن اعداد بدون منبع در گزارش پذیرفته نشد؛ "
+                        "فقط ارقام تأییدشده Python معتبرند."
+                    )
+                    if note not in analysis.warnings:
+                        analysis.warnings.append(note)
             self._check_abort()
 
             # Every claim gets an evidence ID before the report writer runs.

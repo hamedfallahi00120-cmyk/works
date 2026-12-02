@@ -1703,3 +1703,53 @@ PySide6 and `libegl1`/`libxkbcommon-x11-0` were installed in this sandbox, so
 the UI tests that used to skip now run; the only remaining skip is the real
 Ollama test. The 38 `requires_sample` tests still need the private workbook.
 Real Windows/GPU/OCR behaviour remains owner-side.
+
+## P2-04 prompt-injection defense (audit finding D-15)
+
+Branch `fix/p2-04-prompt-injection-defense`, based on `main` at
+`735ad881ec79fccc22238d2dd873d0cae0562fe7`. The audited baseline
+`35021540b3fedba268ef3f049f500f13f208141d` is an ancestor of this HEAD, so the
+audit line numbers were re-checked against the current code before editing.
+
+Implemented:
+
+- `ai/trust_boundary.py` — deterministic sanitisation (controls, bidi, invisible
+  formatting; ZWNJ kept), nonce fence escaping (a nonce shorter than 8 characters
+  is never used for replacement), balanced block fitting, Persian/English
+  injection evidence and the post-checks (`missing_data_concealed`,
+  `source_instruction_followed`, `unapproved_numbers_under_injection`).
+- `ai/prompt_manager.py` — `PromptPackage`; application instructions only in the
+  system message; data in `<<<DATA_PACKAGE nonce=…>>>` and
+  `<<<UNTRUSTED_DOCUMENT nonce=…>>>`; `SYSTEM_PROMPT_COMPACT` and
+  `SYSTEM_PROMPT_MINIMAL` keep the trust rules.
+- `ai/analyzer.py` — per-prompt nonce, strict grounding on injection evidence,
+  trust metadata per chunk and a hard-truncation path that still closes the fence.
+- `ai/response_validator.py` / `ai/service.py` — `strict` mode removes the
+  "small count ≤ 100 is benign" exemption; only calendar years stay exempt.
+- `ai/context_builder.py` — compact `trust_boundary` facts (policy text stays in
+  the system prompt so the context budget is not spent twice).
+- `app/document_set_workflow.py` — `SourceEvidence` splits verified statistics
+  from untrusted text; sheet names, headers, table titles and cells are fenced;
+  `ai_trust`, `trust_violations`, `ai_grounded` on the result.
+- `app/workflow.py` — model warnings and contradictions reach
+  `analysis.warnings` (visible in the clean profile).
+- `excel/report_writer.py` / `excel/mixed_report_writer.py` — an ungrounded model
+  narrative is not printed as the executive summary; the report states the
+  rejection and that only Python figures are authoritative.
+- `ui/desktop/workers.py` — the document-set follow-up chat fences extracted
+  snippets and enables strict grounding.
+
+Sandbox evidence (synthetic workbooks/DOCX, fake Ollama HTTP server):
+
+```bash
+python -m pytest tests/test_p2_04_prompt_injection.py -o addopts="" -q
+# 51 passed, 1 skipped (PySide6: libEGL.so.1 unavailable in this container)
+
+python -m pytest tests -o addopts="" -q -m "not requires_sample"
+# 825 passed, 7 skipped, 36 deselected
+```
+
+Not verified here: real Qwen behaviour on the owner's Windows target, and the
+Qt follow-up test (skipped for the missing runtime library). Residual risks are
+listed in `docs/P2_04_PROMPT_INJECTION_DEFENSE.md`; this stage does not claim
+complete security.

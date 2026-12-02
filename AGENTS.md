@@ -1089,6 +1089,51 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   broad handler without a marker, and never let a data-processing catch return
   a valid-looking result.
 
+### P2-04 prompt-injection defense (audit finding D-15)
+
+- `ai/trust_boundary.py` is the deterministic trust layer. Application
+  instructions exist only in the system message; every imported workbook or
+  document string is rendered inside `<<<UNTRUSTED_DOCUMENT nonce=…>>>` or
+  `<<<DATA_PACKAGE nonce=…>>>` with a per-prompt `secrets.token_hex(8)` nonce.
+  `sanitize_untrusted_text` drops C0/C1 controls and bidi/invisible formatting
+  (ZWNJ is preserved), `escape_fences` neutralises marker tokens and the live
+  nonce, and `fit_untrusted_blocks` keeps fences balanced under a budget. A
+  nonce shorter than 8 characters is never used for substring replacement.
+- `scan_injection` records evidence for instruction override, role hijack,
+  prompt exfiltration, fabrication, concealment, zero substitution, numeric
+  tampering, output control and delimiter forgery in Persian and English. It
+  normalises NFKC, zero-width/combining characters, tatweel, digits and spaces,
+  so spaced/obfuscated text is still detected. It is advisory evidence, never
+  the defense.
+- `check_response_trust` is the real guard: `missing_data_concealed`,
+  `source_instruction_followed` and `unapproved_numbers_under_injection` set
+  `is_grounded=False`. `response_validator` `strict=True` removes the
+  "small count ≤ 100 is benign" exemption when the source carried injection
+  evidence; only calendar years stay exempt.
+- `ai/prompt_manager.py` owns `PromptPackage` and the only prompt builders.
+  `SYSTEM_PROMPT`, `SYSTEM_PROMPT_COMPACT` and `SYSTEM_PROMPT_MINIMAL` all carry
+  the trust rules; the minimal prompt is the last-resort fallback and a
+  hard-truncated prompt still closes its fence.
+- `ai/context_builder.py` adds the compact `trust_boundary` fact section from
+  document-derived strings; it deliberately omits the policy wording (that
+  lives in the system prompt) so a tight context budget is not spent twice.
+- `app/document_set_workflow.py` splits each source into `SourceEvidence`
+  (verified statistics vs untrusted text). Sheet names, headers, table titles
+  and cells stay inside the untrusted block; verified labels are sanitised.
+  `DocumentSetResult` carries `ai_trust`, `trust_violations` and `ai_grounded`.
+- `app/workflow.py` copies model warnings and contradictions into
+  `analysis.warnings`, and `excel/report_writer.py` /
+  `excel/mixed_report_writer.py` never print an ungrounded model narrative as
+  the executive summary; the report says the model text was rejected.
+- `tests/test_p2_04_prompt_injection.py` (52 tests; the Qt follow-up test skips without
+  the Qt runtime libraries) covers sanitisation, fence
+  balancing, English/Persian/obfuscated payloads, clean labels, system/data
+  separation, strict grounding, concealment/obedience contradictions, single-
+  file and document-set end-to-end delivery, indirect table-cell injection and
+  hard truncation. Residual risks (novel phrasing, label bias, non-Persian
+  payloads, real Qwen behaviour) are documented in
+  `docs/P2_04_PROMPT_INJECTION_DEFENSE.md`; never claim complete security.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted

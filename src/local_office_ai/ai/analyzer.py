@@ -32,8 +32,21 @@ from local_office_ai.ai.policies import (
     operation_for_task,
     resolve_operation_policy,
 )
-from local_office_ai.ai.prompt_manager import build_messages, offline_summary
+from local_office_ai.ai.prompt_manager import (
+    SYSTEM_PROMPT_MINIMAL,
+    build_prompt,
+    offline_summary,
+)
 from local_office_ai.ai.response_validator import ValidatedResponse
+from local_office_ai.ai.trust_boundary import (
+    check_response_trust,
+    closing_marker,
+    merge_trust_metadata,
+    new_nonce,
+    python_missing_notes,
+    trust_report_from_metadata,
+    trust_warning_fa,
+)
 from local_office_ai.ai.service import AIChatService, ChatOutcome
 from local_office_ai.ai.telemetry import (
     AI_ANALYSIS_COMPLETED,
@@ -304,6 +317,20 @@ class AIAnalyzer:
 
             with reporter.stage(AIProgressPhase.REPORTING, "ترکیب پاسخ بخش‌ها"):
                 merged = self._merge_responses([response for _, response in responses])
+            trust_meta = merge_trust_metadata(
+                [stage.get("trust") or {} for stage in stages]
+            )
+            trust_report = trust_report_from_metadata(trust_meta)
+            trust_violations = check_response_trust(
+                merged,
+                trust_report=trust_report,
+                python_missing=python_missing_notes(facts),
+                strict_numbers=bool(trust_meta.get("has_signals")),
+            )
+            if trust_meta.get("has_signals"):
+                warning = trust_warning_fa(trust_report)
+                if warning not in merged.warnings:
+                    merged.warnings.append(warning)
             if not aggregate["saw_output_tokens"]:
                 aggregate["output_tokens"] = None
             if not aggregate["saw_prompt_tokens"]:
@@ -342,6 +369,8 @@ class AIAnalyzer:
                 "chunks": stages,
                 "max_ai_context_chars": self.settings.max_ai_context_chars,
                 "max_ai_prompt_chars": self.settings.max_ai_prompt_chars,
+                "trust": trust_meta,
+                "trust_violations": trust_violations,
                 "provenance": {
                     "python_analysis": "executed",
                     "model_analysis": "executed" if responses else "failed",
@@ -401,8 +430,10 @@ class AIAnalyzer:
         conversation_id: str,
     ) -> tuple[ChatOutcome, dict[str, Any]]:
         facts, context_meta = trim_facts(payload, budget.max_context_chars)
+        strict = bool((facts.get("trust_boundary") or {}).get("has_signals"))
+        nonce = new_nonce()
         messages, prompt_chars, estimated_tokens, context_meta = self._fit_prompt(
-            facts, context_meta, task, question, label, budget
+            facts, context_meta, task, question, label, budget, nonce=nonce
         )
         last_error: Exception | None = None
         prior_telemetry: list[dict[str, Any]] = []
@@ -424,6 +455,7 @@ class AIAnalyzer:
                     context=context_meta,
                     prompt_chars=prompt_chars,
                     estimated_prompt_tokens=estimated_tokens,
+                    strict_grounding=strict,
                 )
                 if prior_telemetry:
                     outcome.telemetry = prior_telemetry + list(outcome.telemetry)
@@ -450,6 +482,9 @@ class AIAnalyzer:
                     "client_elapsed_seconds": (
                         outcome.result.client_elapsed_seconds if outcome.result else 0.0
                     ),
+                    "trust": dict(context_meta.get("trust") or {}),
+                    "prompt_nonce": context_meta.get("prompt_nonce"),
+                    "strict_grounding": strict,
                 }
             except AIResponseError as exc:
                 last_error = exc
@@ -471,7 +506,7 @@ class AIAnalyzer:
                     context_meta["trim_reasons"] = reasons
                     preserved = list(reasons)
                     messages, prompt_chars, estimated_tokens, context_meta = self._fit_prompt(
-                        facts, context_meta, task, question, label, budget
+                        facts, context_meta, task, question, label, budget, nonce=nonce
                     )
                     merged = list(context_meta.get("trim_reasons") or [])
                     for reason in preserved:
@@ -490,9 +525,15 @@ class AIAnalyzer:
         question: str | None,
         label: str,
         budget: TokenBudget,
+        *,
+        nonce: str | None = None,
     ) -> tuple[list[dict[str, str]], int, int, dict[str, Any]]:
         budget_chars = budget.max_context_chars
-        messages = build_messages(facts, task=task, question=question, chunk_label=label)
+        fence_nonce = nonce or new_nonce()
+        package = build_prompt(
+            facts, task=task, question=question, chunk_label=label, nonce=fence_nonce
+        )
+        messages = package.messages
         prompt_chars = sum(len(message["content"]) for message in messages)
         prompt_tokens = estimate_tokens_from_chars(prompt_chars)
         reasons = list(context_meta.get("prompt_trim_reasons") or [])
@@ -503,37 +544,53 @@ class AIAnalyzer:
             budget_chars = max(800, int(budget_chars * 0.6))
             facts, context_meta = trim_facts(facts, budget_chars)
             context_meta["degraded"] = True
-            messages = build_messages(facts, task=task, question=question, chunk_label=label)
+            package = build_prompt(
+                facts, task=task, question=question, chunk_label=label, nonce=fence_nonce
+            )
+            messages = package.messages
             prompt_chars = sum(len(message["content"]) for message in messages)
             prompt_tokens = estimate_tokens_from_chars(prompt_chars)
             reasons.append("prompt_over_budget")
             guard += 1
         if prompt_chars > budget.max_prompt_chars:
             facts = self._minimal_facts(facts)
-            messages = build_messages(
+            package = build_prompt(
                 facts,
                 task=task,
                 question=question,
                 chunk_label=label,
                 compact=True,
+                nonce=fence_nonce,
             )
+            messages = package.messages
             prompt_chars = sum(len(message["content"]) for message in messages)
             prompt_tokens = estimate_tokens_from_chars(prompt_chars)
             reasons.append("compact_prompt_last_resort")
             context_meta["degraded"] = True
         if prompt_chars > budget.max_prompt_chars:
             suffix = "\n... [متن به سقف Context بریده شد؛ جزئیات در گزارش Excel است]"
+            # The instruction block must survive truncation; use the minimal
+            # system prompt so the data part still fits.
+            messages[0]["content"] = SYSTEM_PROMPT_MINIMAL
+            closing = "\n" + closing_marker("DATA_PACKAGE", fence_nonce)
             keep = max(
                 40,
-                budget.max_prompt_chars - len(messages[0]["content"]) - len(suffix),
+                budget.max_prompt_chars
+                - len(messages[0]["content"])
+                - len(suffix)
+                - len(closing),
             )
-            messages[1]["content"] = messages[1]["content"][:keep] + suffix
+            # A truncated prompt must still close the fence so the model cannot
+            # read the remaining text as an instruction.
+            messages[1]["content"] = messages[1]["content"][:keep] + suffix + closing
             prompt_chars = sum(len(message["content"]) for message in messages)
             prompt_tokens = estimate_tokens_from_chars(prompt_chars)
             reasons.append("prompt_hard_truncated")
             context_meta["degraded"] = True
         context_meta["prompt_tokens_estimated"] = prompt_tokens
         context_meta["prompt_trim_reasons"] = list(dict.fromkeys(reasons))
+        context_meta["trust"] = package.trust.to_dict()
+        context_meta["prompt_nonce"] = fence_nonce
         return messages, prompt_chars, prompt_tokens, context_meta
 
     @staticmethod
@@ -604,6 +661,7 @@ class AIAnalyzer:
             "multi_source": compact_multi,
             "request_answers": (facts.get("request_answers") or [])[:3],
             "request_text": facts.get("request_text"),
+            "trust_boundary": facts.get("trust_boundary") or {},
             "note": "بسته داده برای رعایت سقف Context به حداقل تأییدشده خلاصه شد.",
         }
 

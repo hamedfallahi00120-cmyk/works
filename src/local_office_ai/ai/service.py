@@ -46,6 +46,8 @@ class ChatOutcome:
     policy: OperationPolicy | None = None
     result: ChatResult | None = None
     empty_recovered: bool = False
+    trust: dict[str, Any] = field(default_factory=dict)
+    trust_violations: list[str] = field(default_factory=list)
 
     @property
     def is_grounded(self) -> bool:
@@ -63,6 +65,8 @@ class ChatOutcome:
             "telemetry": list(self.telemetry),
             "empty_recovered": self.empty_recovered,
             "grounded": self.is_grounded,
+            "trust": dict(self.trust),
+            "trust_violations": list(self.trust_violations),
         }
 
 
@@ -91,6 +95,7 @@ class AIChatService:
         context: dict[str, Any] | None = None,
         prompt_chars: int | None = None,
         estimated_prompt_tokens: int | None = None,
+        strict_grounding: bool = False,
     ) -> ChatOutcome:
         policy = resolve_operation_policy(
             self.settings,
@@ -167,6 +172,7 @@ class AIChatService:
                     allowed_numbers=allowed_numbers,
                     extra_allowed=extra_allowed,
                     mismatch_exists=mismatch_exists,
+                    strict=strict_grounding,
                 )
                 if validated is not None and not validated.is_grounded:
                     completion = AI_ANALYSIS_PARTIAL
@@ -256,6 +262,7 @@ class AIChatService:
         allowed_numbers: Iterable[str],
         extra_allowed: Iterable[str],
         mismatch_exists: bool,
+        strict: bool = False,
     ) -> ValidatedResponse | None:
         if json_format:
             return validate_response(
@@ -263,6 +270,7 @@ class AIChatService:
                 allowed_numbers=allowed_numbers,
                 extra_allowed=extra_allowed,
                 mismatch_exists=mismatch_exists,
+                strict=strict,
             )
         if allowed_numbers or extra_allowed:
             return validate_text_response(
@@ -270,6 +278,7 @@ class AIChatService:
                 allowed_numbers=allowed_numbers,
                 extra_allowed=extra_allowed,
                 mismatch_exists=mismatch_exists,
+                strict=strict,
             )
         return ValidatedResponse(summary=content, parsed_as_json=False, is_grounded=True)
 

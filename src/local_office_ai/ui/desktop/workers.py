@@ -397,40 +397,72 @@ class ChatWorker(_StageMixin, QThread):
         if not self.use_ai or not self.model:
             raise AIServiceError("برای پرسش تکمیلی روی چند منبع، اتصال مدل محلی باید فعال باشد.")
         files = list(getattr(result, "files", []) or [])
-        lines = [
+        from local_office_ai.ai.budget import resolve_budget
+        from local_office_ai.ai.policies import AIOperation, resolve_operation_policy
+        from local_office_ai.ai.service import AIChatService
+        from local_office_ai.ai.telemetry import AI_ANALYSIS_PARTIAL
+        from local_office_ai.ai.trust_boundary import (
+            TRUST_NOTICE_FA,
+            TRUST_POLICY_FA,
+            TRUST_RULES_FA,
+            build_trust_report,
+            build_untrusted_block,
+            fit_untrusted_blocks,
+            new_nonce,
+            sanitize_untrusted_text,
+        )
+        from local_office_ai.excel.normalization import canonical_number
+
+        policy = resolve_operation_policy(self.settings, AIOperation.MULTI_SOURCE_ANALYSIS)
+        budget = resolve_budget(self.settings, policy)
+        nonce = new_nonce()
+        verified_lines = ["شاخص‌های محاسبه‌شده توسط Python:"]
+        for item in list(getattr(result, "statistics", []) or [])[:60]:
+            label = sanitize_untrusted_text(
+                f"{item.get('source', '')} / {item.get('table', '')} / {item.get('column', '')}",
+                max_chars=120,
+            )[0]
+            verified_lines.append(
+                f"- {label}: n={item.get('n')}, mean={item.get('mean')}, median={item.get('median')}, "
+                f"min={item.get('min')}, max={item.get('max')}, sum={item.get('sum')}"
+            )
+        verified_text = "\n".join(verified_lines)
+        untrusted_lines = [
             f"درخواست اولیه: {getattr(result, 'request', '') or 'تحلیل عمومی منابع'}",
             f"خلاصه قبلی: {getattr(result, 'ai_summary', '') or getattr(result, 'fallback_summary', '')}",
             "منابع:",
         ]
         for item in files[:40]:
-            lines.append(
+            untrusted_lines.append(
                 f"- {getattr(item, 'name', '')}: {getattr(item, 'status', '')}; "
                 f"{getattr(item, 'summary', '')}; خطا/هشدار: {getattr(item, 'error', '')}"
             )
-        lines.append("شاخص‌های محاسبه‌شده توسط Python:")
-        for item in list(getattr(result, "statistics", []) or [])[:60]:
-            lines.append(
-                f"- {item.get('source', '')} / {item.get('table', '')} / {item.get('column', '')}: "
-                f"n={item.get('n')}, mean={item.get('mean')}, median={item.get('median')}, "
-                f"min={item.get('min')}, max={item.get('max')}, sum={item.get('sum')}"
-            )
         warnings = list(getattr(result, "warnings", []) or [])
         if warnings:
-            lines.append("محدودیت‌ها و هشدارها:")
-            lines.extend(f"- {item}" for item in warnings[:12])
+            untrusted_lines.append("محدودیت‌ها و هشدارها:")
+            untrusted_lines.extend(f"- {item}" for item in warnings[:12])
         for source, location, text in list(getattr(result, "extracted_text", []) or [])[:20]:
             snippet = str(text)[:700]
             if snippet:
-                lines.append(f"گزیده {source} / {location}: {snippet}")
-        from local_office_ai.ai.budget import resolve_budget
-        from local_office_ai.ai.policies import AIOperation, resolve_operation_policy
-        from local_office_ai.ai.service import AIChatService
-        from local_office_ai.ai.telemetry import AI_ANALYSIS_PARTIAL
-        from local_office_ai.excel.normalization import canonical_number
-
-        policy = resolve_operation_policy(self.settings, AIOperation.MULTI_SOURCE_ANALYSIS)
-        budget = resolve_budget(self.settings, policy)
-        context = "\n".join(lines)[: budget.max_context_chars]
+                untrusted_lines.append(f"گزیده {source} / {location}: {snippet}")
+        block = build_untrusted_block(
+            "\n".join(untrusted_lines),
+            kind="document",
+            label="منابع تحلیل چندمنبعی",
+            block_id="followup-context",
+            nonce=nonce,
+        )
+        blocks, _ = fit_untrusted_blocks(
+            [block], max(500, budget.max_context_chars - len(verified_text) - 300), nonce=nonce
+        )
+        context = (
+            verified_text
+            + "\n\n"
+            + TRUST_NOTICE_FA.format(nonce=nonce)
+            + "\n"
+            + "\n".join(item.render(nonce) for item in blocks)
+        )
+        trust_report = build_trust_report(blocks)
         allowed: set[str] = set()
         for item in list(getattr(result, "statistics", []) or []):
             for key in ("n", "mean", "median", "min", "max", "sum"):
@@ -450,7 +482,10 @@ class ChatWorker(_StageMixin, QThread):
                     "content": (
                         "تو دستیار اداری و آماری فارسی هستی. فقط بر اساس متن و ارقام موجود در زمینه پاسخ بده. "
                         "اعداد محاسبه‌شده توسط Python را تغییر نده و عدد تازه نساز. واقعیت، محاسبه و برداشت احتمالی را جدا کن. "
-                        "اگر اطلاعات برای پاسخ کافی نیست، صریح بگو. پاسخ کوتاه، روشن و مستند باشد."
+                        "اگر اطلاعات برای پاسخ کافی نیست، صریح بگو. پاسخ کوتاه، روشن و مستند باشد.\n"
+                        + TRUST_POLICY_FA
+                        + "\n"
+                        + "\n".join(f"- {rule}" for rule in TRUST_RULES_FA)
                     ),
                 },
                 {
@@ -466,8 +501,14 @@ class ChatWorker(_StageMixin, QThread):
             timeout=policy.timeout_seconds,
             num_predict=policy.num_predict,
             cancel_event=self._abort_event,
-            context={"chars": len(context)},
+            strict_grounding=trust_report.has_signals,
+            context={
+                "chars": len(context),
+                "trust": trust_report.to_dict(),
+                "prompt_nonce": nonce,
+            },
         )
+        outcome.trust = trust_report.to_dict()
         self._emit_stage("پرسش از نتایج چندمنبعی", "done")
         warnings = list(outcome.response.warnings) if outcome.response else []
         return ChatReply(

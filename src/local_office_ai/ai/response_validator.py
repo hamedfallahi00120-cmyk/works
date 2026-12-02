@@ -129,6 +129,7 @@ def validate_response(
     mismatch_exists: bool,
     extra_allowed: Iterable[str] = (),
     policy: NumberComparisonPolicy = DEFAULT_NUMBER_POLICY,
+    strict: bool = False,
 ) -> ValidatedResponse:
     response = ValidatedResponse(policy=policy)
     text = _strip_code_fence(content)
@@ -163,7 +164,7 @@ def validate_response(
             response.warnings.append("خلاصه مدل خالی بود.")
 
     unsupported = _check_numbers(
-        response, allowed_numbers, extra_allowed, policy
+        response, allowed_numbers, extra_allowed, policy, strict=strict
     )
     response.unsupported_numbers = unsupported
     if unsupported:
@@ -171,6 +172,11 @@ def validate_response(
         response.warnings.append(
             "اعداد بدون منبع در پاسخ مدل: " + "، ".join(unsupported[:10])
         )
+        if strict:
+            response.warnings.append(
+                "اعتبارسنجی سخت‌گیرانه فعال بود (متن منبع حاوی دستور مشکوک): "
+                "هیچ عدد کوچک یا درصدی بدون تأیید Python پذیرفته نشد."
+            )
 
     if not mismatch_exists:
         lowered = response.all_text
@@ -197,6 +203,7 @@ def validate_text_response(
     extra_allowed: Iterable[str] = (),
     mismatch_exists: bool = True,
     policy: NumberComparisonPolicy = DEFAULT_NUMBER_POLICY,
+    strict: bool = False,
 ) -> ValidatedResponse:
     """Validate a free-text model answer against the verified numbers.
 
@@ -210,13 +217,20 @@ def validate_text_response(
         response.is_grounded = False
         return response
     response.summary = text[:3500]
-    unsupported = _check_numbers(response, allowed_numbers, extra_allowed, policy)
+    unsupported = _check_numbers(
+        response, allowed_numbers, extra_allowed, policy, strict=strict
+    )
     response.unsupported_numbers = unsupported
     if unsupported:
         response.is_grounded = False
         response.warnings.append(
             "اعداد بدون منبع در پاسخ مدل: " + "، ".join(unsupported[:10])
         )
+        if strict:
+            response.warnings.append(
+                "اعتبارسنجی سخت‌گیرانه فعال بود (متن منبع حاوی دستور مشکوک): "
+                "هیچ عدد کوچک یا درصدی بدون تأیید Python پذیرفته نشد."
+            )
     if not mismatch_exists and any(word in response.all_text for word in MISMATCH_WORDS):
         response.contradictions.append(
             "مدل از مغایرت/اختلاف سخن گفته اما حسابرسی Python مغایرتی ثبت نکرده است."
@@ -230,6 +244,8 @@ def _check_numbers(
     allowed_numbers: Iterable[str],
     extra_allowed: Iterable[str],
     policy: NumberComparisonPolicy,
+    *,
+    strict: bool = False,
 ) -> list[str]:
     allowed = {canonical_number(value) for value in allowed_numbers if str(value).strip()}
     allowed.update(canonical_number(value) for value in extra_allowed if str(value).strip())
@@ -238,7 +254,9 @@ def _check_numbers(
         canonical = _canonical_token(token)
         if canonical is None:
             continue
-        if _number_is_allowed(canonical, allowed, policy) or _is_benign_number(canonical):
+        if _number_is_allowed(canonical, allowed, policy) or _is_benign_number(
+            canonical, strict=strict
+        ):
             continue
         if token not in unsupported:
             unsupported.append(token)
@@ -282,16 +300,21 @@ def _canonical_token(token: str) -> str | None:
     return None
 
 
-def _is_benign_number(canonical: str) -> bool:
-    """Percentages, small counts and years are not financial claims."""
+def _is_benign_number(canonical: str, *, strict: bool = False) -> bool:
+    """Small counts and years are not financial claims.
+
+    ``strict`` keeps only the calendar-year exemption.  It is used when the
+    source text contained injection-like wording, so a fabricated count or
+    percentage cannot pass as a harmless small number.
+    """
     try:
         value = Decimal(canonical)
     except (InvalidOperation, ValueError):
         return False
     if value == value.to_integral_value():
         integer = int(value)
-        if 0 <= integer <= 100:
-            return True
         if 1200 <= integer <= 2200:
+            return True
+        if not strict and 0 <= integer <= 100:
             return True
     return False

@@ -951,16 +951,26 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         row += 1
         self._section(ws, row, "خلاصه مدیریتی", 4)
         row += 1
+        model_text_rejected = ai.mode == "model" and not ai.response.is_grounded
+        summary_text = (
+            "متن مدل به دلیل داشتن اعداد بدون منبع پذیرفته نشد. "
+            "تنها ارقام تأییدشده Python در این گزارش معتبرند؛ جزئیات در «اعتبارسنجی داده» آمده است."
+            if model_text_rejected
+            else (ai.response.summary or "خلاصه‌ای تولید نشد.")
+        )
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
-        cell = ws.cell(row, 1, ai.response.summary or "خلاصه‌ای تولید نشد.")
+        cell = ws.cell(row, 1, summary_text)
         cell.font = Font(name=FONT_NAME, size=10, color=DARK)
         cell.alignment = Alignment(horizontal="right", vertical="top", wrap_text=True)
-        ws.row_dimensions[row].height = max(45, min(160, 18 * (len(ai.response.summary) // 90 + 2)))
+        ws.row_dimensions[row].height = max(45, min(160, 18 * (len(summary_text) // 90 + 2)))
 
+        findings = [] if model_text_rejected else ai.response.findings
+        missing_data = [] if model_text_rejected else ai.response.missing_data
+        recommendations = [] if model_text_rejected else ai.response.recommendations
         for title, items in (
-            ("یافته‌های کلیدی", ai.response.findings),
-            ("اطلاعات ناقص", ai.response.missing_data),
-            ("پیشنهادهای عملی", ai.response.recommendations),
+            ("یافته‌های کلیدی", findings),
+            ("اطلاعات ناقص", missing_data),
+            ("پیشنهادهای عملی", recommendations),
         ):
             row += 2
             self._section(ws, row, title, 4)
@@ -1589,6 +1599,38 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
             ("سیاست مقایسه اعداد", ai.response.policy.describe_fa()),
             ("اعداد بدون منبع", ("، ".join(ai.response.unsupported_numbers) or "ندارد") if model_ran else "—"),
             ("تناقض با حسابرسی", ("؛ ".join(ai.response.contradictions) or "ندارد") if model_ran else "—"),
+            (
+                "مرز اعتماد متن منبع",
+                str((ai.metadata.get("trust") or {}).get("policy_version") or "—"),
+            ),
+            (
+                "بلوک‌های داده نامعتبر بررسی‌شده",
+                (ai.metadata.get("trust") or {}).get("block_count", "—"),
+            ),
+            (
+                "نشانه دستور مشکوک در متن منابع",
+                (
+                    (ai.metadata.get("trust") or {}).get("summary_fa")
+                    or "نشانه‌ای یافت نشد (این تضمین امنیت نیست)"
+                )
+                if model_ran
+                else "— (مدل اجرا نشد)",
+            ),
+            (
+                "اقدام در برابر دستور داخل سند",
+                "متن منبع فقط به‌عنوان داده ارسال شد و اجرا نشد؛ اعتبارسنجی اعداد سخت‌گیرانه شد."
+                if (ai.metadata.get("trust") or {}).get("has_signals")
+                else "متن منبع فقط به‌عنوان داده ارسال شد.",
+            ),
+            (
+                "هشدارهای مرز اعتماد",
+                "؛ ".join(
+                    item
+                    for item in (ai.response.warnings or [])
+                    if "منابع" in item or "اعتبارسنجی سخت‌گیرانه" in item
+                )
+                or "ندارد",
+            ),
             ("هشدارهای اعتبارسنجی", "؛ ".join(ai.response.warnings) or "ندارد"),
             ("زمان درخواست مدل (ثانیه)", ai.metadata.get("client_elapsed_seconds") or "Unavailable"),
             ("توکن ورودی", ai.metadata.get("prompt_tokens") if ai.metadata.get("prompt_tokens") is not None else "Unavailable"),
@@ -1659,11 +1701,24 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
                     self._value_cell(ws, row, offset, value)
                 row += 1
 
+        model_text_rejected = ai.mode == "model" and not ai.response.is_grounded
+        if model_text_rejected:
+            summary_items: list[str] = [
+                "متن مدل به دلیل داشتن اعداد بدون منبع پذیرفته نشد؛ ارقام تأییدشده Python معتبرند."
+            ]
+            findings: list[str] = []
+            missing_data: list[str] = []
+            recommendations: list[str] = []
+        else:
+            summary_items = [ai.response.summary] if ai.response.summary else []
+            findings = ai.response.findings
+            missing_data = ai.response.missing_data
+            recommendations = ai.response.recommendations
         for title, items in (
-            ("خلاصه مدیریتی", [ai.response.summary] if ai.response.summary else []),
-            ("یافته‌ها", ai.response.findings),
-            ("اطلاعات ناقص", ai.response.missing_data),
-            ("پیشنهادها", ai.response.recommendations),
+            ("خلاصه مدیریتی", summary_items),
+            ("یافته‌ها", findings),
+            ("اطلاعات ناقص", missing_data),
+            ("پیشنهادها", recommendations),
         ):
             row += 2
             self._section(ws, row, title, 4)
