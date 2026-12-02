@@ -350,6 +350,20 @@ def test_real_qwen_linux_evidence_is_partial_not_windows_verified(settings, tmp_
     assert scenario.status == SCENARIO_PARTIAL
 
 
+def test_real_qwen_missing_date_is_partial_and_unavailable_error_is_not_counted(settings, tmp_path):
+    evidence = _qwen_evidence(tmp_path / "qwen.json")
+    payload = json.loads(evidence.read_text(encoding="utf-8"))
+    payload.pop("generated_at", None)
+    for item in payload["scenarios"]:
+        item["error"] = "Unavailable"
+    evidence.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    register = _run(settings, tmp_path, evidence={"real_qwen": evidence})
+    scenario = register.scenario("real_qwen")
+    assert scenario.check("evidence_date").status == "warning"
+    assert scenario.error_count == 0
+    assert scenario.status == SCENARIO_PARTIAL
+
+
 def test_real_qwen_invalid_evidence_is_failed(settings, tmp_path):
     evidence = _qwen_evidence(tmp_path / "qwen.json", status="partial")
     register = _run(settings, tmp_path, evidence={"real_qwen": evidence})

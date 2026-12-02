@@ -622,6 +622,13 @@ def verify_release_identity(
     return record
 
 
+def _is_recorded_error(value: Any) -> bool:
+    if value is None:
+        return False
+    text = str(value).strip().lower()
+    return bool(text) and text not in {"unavailable", "none", "null", "n/a"}
+
+
 def _status_from_checks(checks: Sequence[ScenarioCheck], *, owner_data: bool) -> str:
     if any(item.status == CHECK_FAIL for item in checks):
         return SCENARIO_FAILED
@@ -1265,7 +1272,7 @@ class WindowsAcceptanceRunner:
             f"میزبان شاهد: {_value_text(host)}؛ پذیرش ویندوز فقط با شاهد ویندوز تأیید می‌شود.",
             host or None,
         )
-        scenario.error_count += sum(1 for item in scenarios if item.get("error"))
+        scenario.error_count += sum(1 for item in scenarios if _is_recorded_error(item.get("error")))
         limitations = payload.get("limitations")
         if isinstance(limitations, list):
             for limitation in limitations[:10]:

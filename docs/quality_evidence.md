@@ -1879,10 +1879,10 @@ percent forms, and
   widget count, screenshot digest and pixel variance.
 - `real_qwen` checks measured output tokens, model identity and a Windows
   evidence host; Linux evidence is `PARTIALLY VERIFIED`.
-- `tests/test_p3_03_windows_acceptance.py`: **28 passed** with real openpyxl
+- `tests/test_p3_03_windows_acceptance.py`: **29 passed** with real openpyxl
   workbooks, real DOCX templates and real text/image PDFs
   (`python -m pytest tests/test_p3_03_windows_acceptance.py -o addopts="" -q`).
-  The full public gate is **903 passed, 8 skipped, 36 deselected**.
+  The full public gate is **904 passed, 8 skipped, 36 deselected**.
 
 ### Still owner-side [WIN-TARGET]
 

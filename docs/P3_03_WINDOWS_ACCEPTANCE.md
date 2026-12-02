@@ -19,7 +19,7 @@ OCR engine or model is reported as `UNVERIFIED`, never as zero.
 | :--- | :--- |
 | `src/local_office_ai/quality/windows_acceptance.py` | Ten-scenario catalogue, evidence evaluators, readiness decision, sanitized register |
 | `scripts/p3_03_ui_probe.py` | Opens the real desktop window, records RTL/font/widgets/screenshot digest |
-| `tests/test_p3_03_windows_acceptance.py` | 28 tests with real openpyxl workbooks, real DOCX and real PDFs |
+| `tests/test_p3_03_windows_acceptance.py` | 29 tests with real openpyxl workbooks, real DOCX and real PDFs |
 | `ui/cli.py` | `--windows-acceptance`, `--windows-input`, `--windows-evidence`, `--windows-owner-data`, `--windows-live-ai`, `--windows-ai-input`, `--release-manifest` |
 
 No calculation, report or AI path was changed. The register reuses the existing
@@ -152,7 +152,7 @@ builds and verifies a package from this commit.
 
 ## Readiness in this sandbox — honest statement
 
-The harness and its 28 tests run on Linux. The sandbox has no owner Windows
+The harness and its 29 tests run on Linux. The sandbox has no owner Windows
 installation, no owner workbooks, no real scanned PDF, no Tesseract engine, no
 running Ollama/Qwen, no usable Qt runtime and no GPU. Therefore the committed
 sandbox register is `unverified`: the historical P3-02 Qwen evidence was

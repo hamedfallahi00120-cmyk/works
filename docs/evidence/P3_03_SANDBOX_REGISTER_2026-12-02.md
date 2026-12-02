@@ -2,7 +2,7 @@
 
 - **Readiness:** تأییدنشده — شواهد کافی نیست
 - **Status code:** `unverified`
-- **Generated:** 2026-12-02T20:00:15
+- **Generated:** 2026-12-02T20:08:38
 - **Scenarios:** verified 0, partially verified 7, unverified 3, failed 0
 
 ## Environment
@@ -19,7 +19,7 @@
 ## Release identity
 
 - `status`: unverified
-- `git_head`: a9df0992493c219759fb158eed203d9f3812a928
+- `git_head`: b4481b1ab2ccfcebbc5185747cedd78ec5777133
 - `application_version`: 0.7.0
 - `release_stage`: Phase 07
 - `manifest`: در دسترس نیست
@@ -90,7 +90,7 @@
 - `placeholders` [pass]: 0 جایگاه حل‌نشده.
 - `stale_figures` [pass]: 1 رقم ثابت منسوخ حذف شد.
 - `sources_unchanged` [pass]: هیچ فایل ورودی تغییر نکرد.
-- evidence: `report.docx` sha256=`cce741fd7664359adeb10b5415be8a70caabdcb5fde3cbf68555f9760e3a2766`
+- evidence: `report.docx` sha256=`9256685b2ac141e56ba63c064d8a87d235fcffc803ac331c57987e7709e1b36a`
 - limitation: این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.
 - limitation: ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی.
 
@@ -133,7 +133,7 @@
 - `source_unchanged` [pass]: گردش‌کار تأیید کرد که منبع تغییر نکرد.
 - `quality_gate` [pass]: دروازه پوشه باز است (وضعیت: PASS).
 - `sources_unchanged` [pass]: هیچ فایل ورودی تغییر نکرد.
-- evidence: `report.xlsx` sha256=`75ea0183224600c03de7bb3fdfa4c7d8cd522b2acc46458ef5c7b8135abe2896`
+- evidence: `report.xlsx` sha256=`503bcb85bae09d311063b398d5a72532aa35d10f1787ee1948ac19c336114e0c`
 - limitation: این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.
 - limitation: ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی.
 
@@ -158,7 +158,7 @@
 - Purpose: سه سناریوی مدل واقعی با ارقام مجاز و عدم تغییر محاسبات Python
 - Required input: شاهد JSON از P3-02 یا اجرای زنده
 - Environment: system=Linux, platform=Linux-6.8.0-1055-gke-x86_64-with-glibc2.41, python=3.13.15, is_windows=False, application_version=0.7.0, evidence_host=Linux-6.8.0-1055-gke-x86_64-with-glibc2.41
-- Warnings recorded: 0; errors recorded: 3
+- Warnings recorded: 0; errors recorded: 0
 - `model_run` [pass]: وضعیت P3-02: «verified».
 - `scenario_count` [pass]: 3 سناریوی مدل ثبت شد.
 - `grounded_responses` [pass]: 3 از 3 پاسخ کامل و منطبق بود.

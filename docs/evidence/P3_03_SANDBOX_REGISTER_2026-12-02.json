@@ -1,6 +1,6 @@
 {
   "schema_version": "p3-03/1",
-  "generated_at": "2026-12-02T20:00:15",
+  "generated_at": "2026-12-02T20:08:38",
   "status": "unverified",
   "status_label": "تأییدنشده — شواهد کافی نیست",
   "counts": {
@@ -28,7 +28,7 @@
   },
   "release": {
     "status": "unverified",
-    "git_head": "a9df0992493c219759fb158eed203d9f3812a928",
+    "git_head": "b4481b1ab2ccfcebbc5185747cedd78ec5777133",
     "application_version": "0.7.0",
     "release_stage": "Phase 07",
     "manifest": null,
@@ -106,8 +106,8 @@
         {
           "name": "accidents_synthetic.xlsx",
           "kind": "file",
-          "bytes": 5086,
-          "sha256": "2756bec4950a0ca31459e41e4f665ace1fa422f492ccc7efd215eb50b2b4349f"
+          "bytes": 5089,
+          "sha256": "368b499555ec2d017ee52c5be7113e4c230a287fead85e7353ffe1b64cd2ecbe"
         }
       ],
       "limitations": [
@@ -179,7 +179,7 @@
           "name": "violations_synthetic.xlsx",
           "kind": "file",
           "bytes": 5072,
-          "sha256": "1bd44098d46e43d1b662724dbb035f9c821c433c45d633bf4e7ec75ead55221e"
+          "sha256": "624eddebac4349c733e7c2fa58db57ce742b8f0bb4adfe7b91f752ccba45a593"
         }
       ],
       "limitations": [
@@ -243,8 +243,8 @@
         {
           "name": "report.docx",
           "kind": "file",
-          "bytes": 51607,
-          "sha256": "cce741fd7664359adeb10b5415be8a70caabdcb5fde3cbf68555f9760e3a2766"
+          "bytes": 51606,
+          "sha256": "9256685b2ac141e56ba63c064d8a87d235fcffc803ac331c57987e7709e1b36a"
         }
       ],
       "inputs": [
@@ -252,13 +252,13 @@
           "name": "template_synthetic.docx",
           "kind": "file",
           "bytes": 36671,
-          "sha256": "d855aad1abcc69c9502dfc38e4dea0f6c6970c9dcd7a5411d6827c724106a880"
+          "sha256": "9e7800cf3023e46705d54659fe8654f60ac0ba58ffd521591e93dfc52c524093"
         },
         {
           "name": "accidents_synthetic.xlsx",
           "kind": "file",
-          "bytes": 5086,
-          "sha256": "2756bec4950a0ca31459e41e4f665ace1fa422f492ccc7efd215eb50b2b4349f"
+          "bytes": 5089,
+          "sha256": "368b499555ec2d017ee52c5be7113e4c230a287fead85e7353ffe1b64cd2ecbe"
         }
       ],
       "limitations": [
@@ -312,7 +312,7 @@
           "name": "text_synthetic.pdf",
           "kind": "file",
           "bytes": 1381,
-          "sha256": "45dba90d58be8518e910c6db99f26da61bb60ebef586a4fa2006ae8de00c5eaa"
+          "sha256": "8edcdfbfb3c0f7274ce0ac8be3615c16873306c21c75b652d147ecdf9ed3d32f"
         }
       ],
       "limitations": [
@@ -365,8 +365,8 @@
         {
           "name": "scan_synthetic.pdf",
           "kind": "file",
-          "bytes": 4056,
-          "sha256": "4f1ebd84dbae17d5b087ba441c9ae503e7bfea5d5fca08f2e24f50b0c0469b74"
+          "bytes": 4053,
+          "sha256": "ef0fd60b5b45fff4f314f4956301ddd824e900cc44fb25edd8a29ae64f9f2b82"
         }
       ],
       "limitations": [
@@ -429,8 +429,8 @@
         {
           "name": "report.xlsx",
           "kind": "file",
-          "bytes": 19782,
-          "sha256": "75ea0183224600c03de7bb3fdfa4c7d8cd522b2acc46458ef5c7b8135abe2896"
+          "bytes": 19786,
+          "sha256": "503bcb85bae09d311063b398d5a72532aa35d10f1787ee1948ac19c336114e0c"
         }
       ],
       "inputs": [
@@ -439,7 +439,7 @@
           "kind": "directory",
           "file_count": 3,
           "bytes": null,
-          "sha256": "142965b3b17d152a9d4de99d5887160b2abffe3258e116a416da847e0009b85a"
+          "sha256": "a785f61b739090527261f312da48d0a488f17239c9f27a4ba7d668d5486299f7"
         }
       ],
       "limitations": [
@@ -501,8 +501,8 @@
         {
           "name": "accidents_synthetic.xlsx",
           "kind": "file",
-          "bytes": 5086,
-          "sha256": "2756bec4950a0ca31459e41e4f665ace1fa422f492ccc7efd215eb50b2b4349f"
+          "bytes": 5089,
+          "sha256": "368b499555ec2d017ee52c5be7113e4c230a287fead85e7353ffe1b64cd2ecbe"
         }
       ],
       "limitations": [
@@ -530,7 +530,7 @@
         "evidence_host": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41"
       },
       "warning_count": 0,
-      "error_count": 3,
+      "error_count": 0,
       "checks": [
         {
           "name": "model_run",
