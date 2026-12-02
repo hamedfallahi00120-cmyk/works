@@ -1199,22 +1199,32 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   1–7 require an explicit `owner_data` flag. A missing GPU, OCR engine, model or
   Qt runtime is `UNVERIFIED`/`UNAVAILABLE`, never zero.
 - Readiness is `ready_for_administrative_use` only when all ten scenarios are
-  `VERIFIED` and `RELEASE_MANIFEST.json` matches the checked-out commit and
-  `core.version`; `conditionally_ready` when only partial/unreleased evidence
-  exists; `not_ready` on any failure; `unverified` when evidence is missing.
-  Exit codes 0/3/4/5.
-- `verify_release_identity` compares `source_commit` with `git rev-parse HEAD`
-  and `application_version` with `__version__`. A missing manifest is
-  `unverified`, not a pass.
-- Evidence is sanitized: file name, size and SHA-256 only. Cell values, document
-  text and absolute owner paths are never written.
+  `VERIFIED` and the release identity matches; `conditionally_ready` when only
+  partial/unreleased evidence exists; `not_ready` on any failure; `unverified`
+  when evidence is missing. Exit codes 0/3/4/5.
+- `verify_release_identity` compares `source_commit` with `git rev-parse HEAD`,
+  `application_version` with `__version__`, and verifies every file listed by
+  `RELEASE_FILES.sha256` against its recorded digest and the manifest's
+  `sha256.value`. A missing manifest or listing is `unverified`; a mismatch or
+  tampered file is `fail`.
+- Each scenario records its purpose, required input, host environment, warning
+  and error counts, evidence reference and limitations. Analysis warnings are
+  counted, not copied, because their text can contain sheet labels and values.
+- Evidence is sanitized: file name, kind, size/folder file count and SHA-256
+  only. Cell values, document text, folder file names and absolute owner paths
+  are never written.
 - `scripts/p3_03_ui_probe.py` opens the real `MainWindow`, records layout
   direction, font, widget count, window size, screenshot digest and pixel
   variance, then exits.
 - `ui/cli.py` adds `--windows-acceptance`, `--windows-input SCENARIO=PATH`,
   `--windows-evidence SCENARIO=PATH`, `--windows-owner-data`,
-  `--windows-live-ai` and `--release-manifest`.
-- `tests/test_p3_03_windows_acceptance.py` (22 tests) uses real openpyxl
+  `--windows-live-ai`, `--windows-ai-input PATH` and `--release-manifest`.
+- The `real_qwen` scenario checks measured output tokens, model identity and a
+  Windows evidence host; Linux evidence is `PARTIALLY VERIFIED`, never
+  Windows-verified.
+- The `hardware_gpu` scenario requires positive VRAM for `VERIFIED`; a bare
+  `offload_status=verified` without VRAM is `PARTIALLY VERIFIED`.
+- `tests/test_p3_03_windows_acceptance.py` (28 tests) uses real openpyxl
   workbooks, real DOCX templates and real text/image PDFs.
 - Honest status: the harness is verified on Linux; the owner Windows execution
   of the ten scenarios is **UNVERIFIED / BLOCKED** in this sandbox. See

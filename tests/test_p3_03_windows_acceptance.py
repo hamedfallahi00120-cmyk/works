@@ -123,13 +123,16 @@ def _hardware_evidence(path: Path, *, reachable: bool = False, size_vram=None, o
     return path
 
 
-def _qwen_evidence(path: Path, status: str = "verified") -> Path:
+def _qwen_evidence(path: Path, status: str = "verified", *, platform: str = "Windows-11") -> Path:
     scenarios = [
         {
             "key": f"scenario_{index}",
             "status": "AI_ANALYSIS_COMPLETED",
             "grounded": True,
             "python_authority": {"intact": True},
+            "model": "qwen3.5:9b",
+            "measured_output_tokens": True,
+            "error": None,
         }
         for index in range(3)
     ]
@@ -137,7 +140,14 @@ def _qwen_evidence(path: Path, status: str = "verified") -> Path:
         "schema_version": "p3-02/1",
         "generated_at": "2026-12-02T00:00:00",
         "status": status,
+        "environment": {"platform": platform},
+        "ollama": {
+            "selected_model": "qwen3.5:9b",
+            "identity_verified": True,
+            "model_identity": {"family": "qwen35", "quantization_level": "Q4_K_M"},
+        },
         "scenarios": scenarios,
+        "limitations": [],
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     return path
@@ -156,6 +166,32 @@ def _ui_evidence(path: Path, *, platform: str, direction: str = "RightToLeft") -
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+def _release_fixture(root: Path, head: str, *, include_listing: bool = True) -> Path:
+    import hashlib
+
+    from local_office_ai.core.version import __version__
+
+    (root / "a.txt").write_text("alpha", encoding="utf-8")
+    digest = hashlib.sha256(b"alpha").hexdigest()
+    listing = f"{digest}  a.txt\n"
+    content_digest = ""
+    if include_listing:
+        (root / "RELEASE_FILES.sha256").write_text(listing, encoding="utf-8")
+        content_digest = hashlib.sha256(listing.encode("utf-8")).hexdigest()
+    manifest = root / "RELEASE_MANIFEST.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "application_version": __version__,
+                "source_commit": head,
+                "sha256": {"algorithm": "sha256", "value": content_digest},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return manifest
 
 
 def _run(settings, tmp_path: Path, **kwargs) -> AcceptanceRegister:
@@ -276,6 +312,9 @@ def test_mixed_format_folder_reads_documents_and_keeps_sources(settings, tmp_pat
     assert scenario.check("documents_read").status == "pass"
     assert scenario.check("source_unchanged").status == "pass"
     assert scenario.check("sources_unchanged").status == "pass"
+    assert scenario.inputs[0]["kind"] == "directory"
+    assert scenario.inputs[0]["file_count"] == 3
+    assert scenario.inputs[0]["sha256"]
     assert {path.name: path.read_bytes() for path in (source, template, pdf)} == before
 
 
@@ -297,7 +336,18 @@ def test_real_qwen_verified_evidence_is_accepted(settings, tmp_path):
     assert scenario.check("model_run").status == "pass"
     assert scenario.check("grounded_responses").status == "pass"
     assert scenario.check("python_authority").status == "pass"
+    assert scenario.check("measured_tokens").status == "pass"
+    assert scenario.check("model_identity").status == "pass"
+    assert scenario.check("evidence_host").status == "pass"
     assert scenario.status == SCENARIO_VERIFIED
+
+
+def test_real_qwen_linux_evidence_is_partial_not_windows_verified(settings, tmp_path):
+    evidence = _qwen_evidence(tmp_path / "qwen_linux.json", platform="Linux-6.8")
+    register = _run(settings, tmp_path, evidence={"real_qwen": evidence})
+    scenario = register.scenario("real_qwen")
+    assert scenario.check("evidence_host").status == "warning"
+    assert scenario.status == SCENARIO_PARTIAL
 
 
 def test_real_qwen_invalid_evidence_is_failed(settings, tmp_path):
@@ -360,16 +410,12 @@ def test_hardware_cpu_only_is_partial_and_unavailable_is_not_zero(settings, tmp_
 
 
 def test_release_identity_requires_a_matching_manifest(tmp_path):
-    manifest = tmp_path / "RELEASE_MANIFEST.json"
     head = "a" * 40
-    from local_office_ai.core.version import __version__
-
-    manifest.write_text(
-        json.dumps({"application_version": __version__, "source_commit": head}),
-        encoding="utf-8",
-    )
+    manifest = _release_fixture(tmp_path, head)
     record = verify_release_identity(tmp_path, manifest_path=manifest, head=head)
     assert record["status"] == "pass"
+    assert record["files"]["status"] == "pass"
+    assert record["files"]["checked"] == 1
 
     record = verify_release_identity(tmp_path, manifest_path=manifest, head="b" * 40)
     assert record["status"] == "fail"
@@ -380,6 +426,24 @@ def test_release_identity_requires_a_matching_manifest(tmp_path):
 
     no_git = verify_release_identity(tmp_path, manifest_path=manifest, head="")
     assert no_git["status"] == "unverified"
+
+
+def test_release_identity_rejects_a_tampered_installed_file(tmp_path):
+    head = "a" * 40
+    manifest = _release_fixture(tmp_path, head)
+    (tmp_path / "a.txt").write_text("tampered", encoding="utf-8")
+    record = verify_release_identity(tmp_path, manifest_path=manifest, head=head)
+    assert record["status"] == "fail"
+    assert record["files"]["status"] == "fail"
+    assert record["files"]["mismatched"] == ["a.txt"]
+
+
+def test_release_identity_without_a_listing_is_unverified(tmp_path):
+    head = "a" * 40
+    manifest = _release_fixture(tmp_path, head, include_listing=False)
+    record = verify_release_identity(tmp_path, manifest_path=manifest, head=head)
+    assert record["status"] == "unverified"
+    assert record["files"]["status"] == "unverified"
 
 
 def test_readiness_requires_every_scenario_and_a_verified_release():
@@ -421,6 +485,35 @@ def test_register_evidence_is_sanitized(settings, tmp_path):
     assert source.name in payload
     assert "sha256" in payload
     assert "P3-03" in markdown_path.read_text(encoding="utf-8")
+    scenario = json.loads(payload)["scenarios"][0]
+    assert scenario["purpose_fa"]
+    assert scenario["required_input_fa"]
+    assert scenario["environment"]["system"]
+    assert isinstance(scenario["warning_count"], int)
+    assert isinstance(scenario["error_count"], int)
+
+
+def test_scenario_records_purpose_environment_and_warning_count(settings, tmp_path):
+    register = _run(settings, tmp_path)
+    scenario = register.scenario("accident_workbooks")
+    assert scenario.purpose_fa
+    assert scenario.required_input_fa
+    assert scenario.environment["system"]
+    assert scenario.warning_count == 0
+    assert scenario.error_count == 0
+    payload = scenario.to_dict()
+    assert payload["purpose_fa"] == scenario.purpose_fa
+    assert payload["environment"] == scenario.environment
+    assert payload["warning_count"] == 0
+
+
+def test_accident_scenario_records_warning_count(settings, tmp_path):
+    source = _accident_workbook(tmp_path / "accidents.xlsx")
+    register = _run(settings, tmp_path, inputs={"accident_workbooks": [source]})
+    scenario = register.scenario("accident_workbooks")
+    assert scenario.check("warnings_recorded").status == "pass"
+    assert isinstance(scenario.check("warnings_recorded").value, int)
+    assert scenario.warning_count == scenario.check("warnings_recorded").value
 
 
 def test_cli_writes_register_and_returns_blocked_without_evidence(settings, project_root, tmp_path):
@@ -455,6 +548,22 @@ def test_cli_rejects_an_unknown_scenario(project_root, tmp_path):
             str(project_root),
             "--windows-input",
             f"unknown_scenario={tmp_path}",
+        ]
+    )
+    assert code == 2
+
+
+def test_cli_rejects_a_missing_live_ai_input(project_root, tmp_path):
+    from local_office_ai.ui import cli
+
+    code = cli.main(
+        [
+            "--windows-acceptance",
+            "--root",
+            str(project_root),
+            "--windows-ai-input",
+            str(tmp_path / "missing.xlsx"),
+            "--quiet",
         ]
     )
     assert code == 2

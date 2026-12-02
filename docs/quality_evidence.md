@@ -1863,25 +1863,36 @@ percent forms, and
   `FAILED`. Inputs 1–7 require the explicit `owner_data` flag; a synthetic file
   is at most `PARTIALLY VERIFIED`.
 - Missing OCR, Ollama/Qwen, Qt or VRAM is `UNAVAILABLE`/`UNVERIFIED`, never
-  zero. GPU offload is verified only with `size_vram > 0`.
+  zero. GPU offload is verified only with `size_vram > 0`; a bare `verified`
+  status without VRAM is `PARTIALLY VERIFIED`.
 - Readiness is `ready_for_administrative_use` only with all ten scenarios
-  `VERIFIED` and a `RELEASE_MANIFEST.json` that matches `HEAD` and
-  `core.version`; otherwise `conditionally_ready`, `not_ready` or `unverified`.
-- Evidence is sanitized to file name, size and SHA-256; cell values, document
-  text and absolute owner paths are not written.
+  `VERIFIED` and a release identity that matches `HEAD`, `core.version` and
+  every file in `RELEASE_FILES.sha256`; otherwise `conditionally_ready`,
+  `not_ready` or `unverified`.
+- Each scenario records purpose, required input, host environment, warning and
+  error counts, evidence reference and limitations. Analysis warnings are
+  counted, not copied.
+- Evidence is sanitized to file name, kind, size/folder file count and SHA-256;
+  cell values, document text, folder file names and absolute owner paths are
+  not written.
 - `scripts/p3_03_ui_probe.py` records the real window's RTL direction, font,
   widget count, screenshot digest and pixel variance.
-- `tests/test_p3_03_windows_acceptance.py`: **22 passed** with real openpyxl
+- `real_qwen` checks measured output tokens, model identity and a Windows
+  evidence host; Linux evidence is `PARTIALLY VERIFIED`.
+- `tests/test_p3_03_windows_acceptance.py`: **28 passed** with real openpyxl
   workbooks, real DOCX templates and real text/image PDFs
   (`python -m pytest tests/test_p3_03_windows_acceptance.py -o addopts="" -q`).
+  The full public gate is **903 passed, 8 skipped, 36 deselected**.
 
 ### Still owner-side [WIN-TARGET]
 
 - The ten real scenarios were **not** executed on the owner's Windows
   installation. There is no owner workbook, Word template, real scanned PDF,
   Tesseract engine, running Qwen, usable Qt runtime or GPU in this sandbox.
-- The sandbox register is `unverified`; P3-03 acceptance is
-  **UNVERIFIED / BLOCKED** until the owner runs the commands in
+- The sandbox register is `unverified` with counts `0 verified / 7 partially
+  verified / 3 unverified / 0 failed`; the historical P3-02 Qwen evidence was
+  produced on Linux, so `real_qwen` is partial, not Windows-verified. P3-03
+  acceptance is **UNVERIFIED / BLOCKED** until the owner runs the commands in
   `docs/P3_03_WINDOWS_ACCEPTANCE.md`.
 - A synthetic workbook proves wiring and arithmetic only; it is not acceptance
   of the owner's files.

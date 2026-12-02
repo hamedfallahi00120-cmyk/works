@@ -183,9 +183,14 @@ class ScenarioCheck:
 class ScenarioResult:
     key: str
     title_fa: str
+    purpose_fa: str = ""
+    required_input_fa: str = ""
     status: str = SCENARIO_UNVERIFIED
     owner_data: bool = False
     executed: bool = False
+    environment: dict[str, Any] = field(default_factory=dict)
+    warning_count: int = 0
+    error_count: int = 0
     checks: list[ScenarioCheck] = field(default_factory=list)
     evidence: list[dict[str, Any]] = field(default_factory=list)
     inputs: list[dict[str, Any]] = field(default_factory=list)
@@ -213,11 +218,16 @@ class ScenarioResult:
         return {
             "key": self.key,
             "title_fa": self.title_fa,
+            "purpose_fa": self.purpose_fa,
+            "required_input_fa": self.required_input_fa,
             "status": self.status,
             "status_label": self.status_label,
             "status_en": SCENARIO_STATUS_EN[self.status],
             "owner_data": self.owner_data,
             "executed": self.executed,
+            "environment": dict(self.environment),
+            "warning_count": self.warning_count,
+            "error_count": self.error_count,
             "checks": [item.to_dict() for item in self.checks],
             "evidence": list(self.evidence),
             "inputs": list(self.inputs),
@@ -310,14 +320,29 @@ class AcceptanceRegister:
         for item in self.scenarios:
             lines.extend(["", f"### {item.title_fa}", ""])
             lines.append(f"- Status: **{SCENARIO_STATUS_EN[item.status]}**")
+            if item.purpose_fa:
+                lines.append(f"- Purpose: {item.purpose_fa}")
+            if item.required_input_fa:
+                lines.append(f"- Required input: {item.required_input_fa}")
+            if item.environment:
+                host = ", ".join(
+                    f"{key}={value}" for key, value in item.environment.items() if value not in (None, "")
+                )
+                lines.append(f"- Environment: {host or 'در دسترس نیست'}")
+            lines.append(
+                f"- Warnings recorded: {item.warning_count}; errors recorded: {item.error_count}"
+            )
             for check in item.checks:
                 detail = check.detail.replace("|", "/")
                 lines.append(f"- `{check.name}` [{check.status}]: {detail}")
-            for evidence in item.evidence:
-                lines.append(
-                    f"- evidence: `{evidence.get('name', '')}` "
-                    f"sha256=`{evidence.get('sha256', '')}`"
-                )
+            if item.evidence:
+                for evidence in item.evidence:
+                    lines.append(
+                        f"- evidence: `{evidence.get('name', '')}` "
+                        f"sha256=`{evidence.get('sha256', '')}`"
+                    )
+            else:
+                lines.append("- evidence: در دسترس نیست")
             for limitation in item.limitations:
                 lines.append(f"- limitation: {limitation}")
             for error in item.errors:
@@ -354,11 +379,50 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _directory_digest(path: Path, *, max_files: int = 20000) -> tuple[str | None, int]:
+    """Hash relative names and bytes of a folder without recording either."""
+
+    digest = hashlib.sha256()
+    count = 0
+    try:
+        files = sorted(item for item in path.rglob("*") if item.is_file())
+    except OSError:
+        return None, 0
+    if len(files) > max_files:
+        return None, len(files)
+    try:
+        for item in files:
+            relative = item.relative_to(path).as_posix()
+            digest.update(relative.encode("utf-8"))
+            digest.update(b"\0")
+            with item.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            count += 1
+    except OSError:
+        return None, count
+    return digest.hexdigest(), count
+
+
+def _content_digest(path: Path | str) -> str | None:
+    target = Path(path)
+    if target.is_dir():
+        return _directory_digest(target)[0]
+    if target.is_file():
+        return _sha256(target)
+    return None
+
+
 def _sanitized_file(path: Path | str) -> dict[str, Any]:
-    """Name, size and digest only; never a full path or any content."""
+    """Name, kind, size and digest only; never a full path or any content."""
 
     target = Path(path)
     record: dict[str, Any] = {"name": target.name}
+    if target.is_dir():
+        digest, count = _directory_digest(target)
+        record.update({"kind": "directory", "file_count": count, "bytes": None, "sha256": digest})
+        return record
+    record["kind"] = "file"
     try:
         record["bytes"] = target.stat().st_size
         record["sha256"] = _sha256(target)
@@ -412,13 +476,96 @@ def _git_head(repo_root: Path) -> str | None:
     return value if len(value) == 40 else None
 
 
+def _verify_release_listing(release_root: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """Verify every file listed by ``RELEASE_FILES.sha256`` against the manifest."""
+
+    listing_path = release_root / "RELEASE_FILES.sha256"
+    record: dict[str, Any] = {
+        "status": CHECK_UNVERIFIED,
+        "listing": "RELEASE_FILES.sha256",
+        "checked": 0,
+        "missing_count": 0,
+        "mismatched_count": 0,
+        "missing": [],
+        "mismatched": [],
+        "declared_digest_match": None,
+        "reason": "",
+    }
+    if not listing_path.is_file():
+        record["reason"] = "فایل RELEASE_FILES.sha256 در بسته نصب‌شده نیست؛ فهرست فایل‌ها تأییدنشده است."
+        return record
+    try:
+        text = listing_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        record["status"] = CHECK_FAIL
+        record["reason"] = f"خواندن فهرست فایل‌ها ممکن نشد: {type(exc).__name__}"
+        return record
+    entries: list[tuple[str, str]] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        parts = line.split("  ", 1)
+        if len(parts) != 2 or len(parts[0]) != 64:
+            record["status"] = CHECK_FAIL
+            record["reason"] = f"خط {number} در RELEASE_FILES.sha256 قالب '<digest>  <path>' ندارد."
+            return record
+        entries.append((parts[0], parts[1]))
+    if not entries:
+        record["status"] = CHECK_FAIL
+        record["reason"] = "RELEASE_FILES.sha256 هیچ فایلی ندارد."
+        return record
+    declared_block = manifest.get("sha256")
+    declared = (
+        str(declared_block.get("value") or "")
+        if isinstance(declared_block, dict)
+        else ""
+    )
+    actual = _sha256(listing_path)
+    record["declared_digest_match"] = bool(declared) and declared == actual
+    if declared and declared != actual:
+        record["status"] = CHECK_FAIL
+        record["reason"] = "درهم‌سازی RELEASE_FILES.sha256 با مقدار مانیفست یکسان نیست."
+        return record
+    missing: list[str] = []
+    mismatched: list[str] = []
+    for digest, name in entries:
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            mismatched.append(name)
+            continue
+        target = release_root / relative
+        if not target.is_file():
+            missing.append(name)
+            continue
+        if _sha256(target) != digest:
+            mismatched.append(name)
+    record["checked"] = len(entries)
+    record["missing_count"] = len(missing)
+    record["mismatched_count"] = len(mismatched)
+    record["missing"] = missing[:10]
+    record["mismatched"] = mismatched[:10]
+    if missing or mismatched:
+        record["status"] = CHECK_FAIL
+        record["reason"] = (
+            f"{len(missing)} فایل غایب و {len(mismatched)} فایل با درهم‌سازی متفاوت."
+        )
+        return record
+    if not declared:
+        record["status"] = CHECK_UNVERIFIED
+        record["reason"] = "درهم‌سازی فهرست در مانیفست ثبت نشده است؛ تطابق فایل‌ها تأییدنشده است."
+        return record
+    record["status"] = CHECK_PASS
+    record["reason"] = f"{len(entries)} فایل با مانیفست انتشار یکسان است."
+    return record
+
+
 def verify_release_identity(
     repo_root: Path | str | None = None,
     *,
     manifest_path: Path | str | None = None,
     head: str | None = None,
 ) -> dict[str, Any]:
-    """Compare the installed code with the release manifest and its commit."""
+    """Compare the installed code with the release manifest and its file listing."""
 
     root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[3]
     manifest_file = Path(manifest_path) if manifest_path else root / "RELEASE_MANIFEST.json"
@@ -431,6 +578,7 @@ def verify_release_identity(
         "manifest": None,
         "manifest_version": None,
         "manifest_commit": None,
+        "files": None,
         "reason": "",
     }
     if not manifest_file.is_file():
@@ -441,11 +589,15 @@ def verify_release_identity(
     except (OSError, json.JSONDecodeError) as exc:
         record["reason"] = f"خواندن مانیفست انتشار ممکن نشد: {type(exc).__name__}"
         return record
+    if not isinstance(manifest, dict):
+        record["reason"] = "مانیفست انتشار یک شیء JSON نیست."
+        return record
     manifest_version = str(manifest.get("application_version") or "")
     manifest_commit = str(manifest.get("source_commit") or "")
     record["manifest"] = _sanitized_file(manifest_file)
     record["manifest_version"] = manifest_version or None
     record["manifest_commit"] = manifest_commit or None
+    record["files"] = _verify_release_listing(manifest_file.parent, manifest)
     problems: list[str] = []
     if len(manifest_commit) != 40:
         problems.append("source_commit در مانیفست یک SHA کامل ۴۰ نویسه‌ای نیست")
@@ -453,15 +605,20 @@ def verify_release_identity(
         problems.append("کامیت فعلی با source_commit مانیفست یکسان نیست")
     if manifest_version and manifest_version != __version__:
         problems.append("نسخه برنامه با application_version مانیفست یکسان نیست")
+    if record["files"]["status"] == CHECK_FAIL:
+        problems.append(str(record["files"]["reason"]))
     if problems:
         record["status"] = CHECK_FAIL
         record["reason"] = "؛ ".join(problems)
     elif not current_head:
         record["status"] = CHECK_UNVERIFIED
         record["reason"] = "کامیت فعلی Git خوانده نشد؛ تطابق فایل‌های نصب‌شده با کامیت انتشار تأییدنشده است."
+    elif record["files"]["status"] != CHECK_PASS:
+        record["status"] = CHECK_UNVERIFIED
+        record["reason"] = str(record["files"]["reason"])
     else:
         record["status"] = CHECK_PASS
-        record["reason"] = "نسخه نصب‌شده با کامیت و مانیفست انتشار یکسان است."
+        record["reason"] = "نسخه نصب‌شده، فهرست فایل‌ها و کامیت با مانیفست انتشار یکسان است."
     return record
 
 
@@ -506,16 +663,19 @@ class WindowsAcceptanceRunner:
         evidence: Mapping[str, Path | str] | None = None,
         owner_data: Iterable[str] = (),
         live_ai: bool = False,
+        ai_input: Path | str | None = None,
         repo_root: Path | str | None = None,
         release_manifest: Path | str | None = None,
     ) -> AcceptanceRegister:
         inputs = {key: [Path(item) for item in value] for key, value in (inputs or {}).items()}
         evidence = {key: Path(value) for key, value in (evidence or {}).items()}
+        live_input = Path(ai_input) if ai_input is not None else None
         owner = set(owner_data)
         unknown = (set(inputs) | set(evidence) | owner) - set(SCENARIO_KEYS)
+        environment = environment_snapshot()
         register = AcceptanceRegister(
             generated_at=datetime.now().isoformat(timespec="seconds"),
-            environment=environment_snapshot(),
+            environment=environment,
             release=verify_release_identity(
                 repo_root, manifest_path=release_manifest
             ),
@@ -524,12 +684,22 @@ class WindowsAcceptanceRunner:
             register.errors.append(
                 "سناریوی ناشناخته نادیده گرفته شد: " + "، ".join(sorted(unknown))
             )
+        scenario_environment = {
+            key: environment.get(key)
+            for key in ("system", "platform", "python", "is_windows", "application_version")
+        }
         for definition in SCENARIOS:
             self.progress(f"P3-03: {definition.title_fa}")
             scenario = ScenarioResult(
                 key=definition.key,
                 title_fa=definition.title_fa,
+                purpose_fa=definition.purpose_fa,
+                required_input_fa=definition.inputs_fa,
                 owner_data=definition.key in owner,
+                environment=dict(scenario_environment),
+            )
+            scenario.limitations.append(
+                "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است."
             )
             try:
                 self._evaluate(
@@ -538,9 +708,11 @@ class WindowsAcceptanceRunner:
                     inputs.get(definition.key, []),
                     evidence.get(definition.key),
                     live_ai=live_ai,
+                    ai_input=live_input,
                 )
             except Exception as exc:  # noqa: BLE001 - one scenario must not abort the register; boundary: data-processing
-                scenario.errors.append(f"{type(exc).__name__}: {exc}")
+                scenario.error_count += 1
+                scenario.errors.append(type(exc).__name__)
                 scenario.add("scenario_execution", CHECK_FAIL, "اجرای سناریو با خطا متوقف شد.")
                 scenario.status = SCENARIO_FAILED
             register.scenarios.append(scenario)
@@ -568,7 +740,7 @@ class WindowsAcceptanceRunner:
             [
                 "شاهد خارجی (JSON) توسط مالک تولید و ارائه می‌شود؛ این رجیستر آن را بازبینی ساختاری می‌کند، نه امضای رمزنگاری‌شده.",
                 "اجرای ویندوز، رندر Word، OCR، GPU و رابط دسکتاپ فقط با شاهد همان میزبان تأیید می‌شوند.",
-                "فایل‌های خصوصی مالک هرگز در رجیستر کپی نمی‌شوند؛ فقط نام، اندازه و SHA-256 ثبت می‌شود.",
+                "فایل‌های خصوصی مالک هرگز در رجیستر کپی نمی‌شوند؛ فقط نام، اندازه/تعداد و SHA-256 ثبت می‌شود.",
                 "مقدار در دسترس نبودن هیچ‌گاه صفر ثبت نمی‌شود.",
             ]
         )
@@ -582,12 +754,15 @@ class WindowsAcceptanceRunner:
         evidence_path: Path | None,
         *,
         live_ai: bool,
+        ai_input: Path | None = None,
     ) -> None:
         if definition.key == "hardware_gpu":
             self._hardware(scenario, evidence_path)
             return
         if definition.key == "real_qwen":
-            self._real_qwen(scenario, evidence_path, live_ai=live_ai)
+            self._real_qwen(
+                scenario, evidence_path, live_ai=live_ai, ai_input=ai_input
+            )
             return
         if definition.key == "desktop_ui_rtl":
             self._desktop_ui(scenario, evidence_path)
@@ -605,7 +780,7 @@ class WindowsAcceptanceRunner:
             return
         scenario.inputs = [_sanitized_file(path) for path in paths]
         scenario.executed = True
-        before = [item["sha256"] for item in scenario.inputs]
+        before = [_content_digest(path) for path in paths]
         dispatch = {
             "accident_workbooks": self._excel_domain,
             "violation_workbooks": self._excel_domain,
@@ -621,12 +796,20 @@ class WindowsAcceptanceRunner:
             scenario.status = SCENARIO_UNVERIFIED
             return
         handler(definition.key, scenario, paths)
-        after = [_sha256(item) if item.is_file() else None for item in paths]
-        unchanged = before == after
+        after = [_content_digest(path) for path in paths]
+        hashed = all(item is not None for item in [*before, *after])
+        unchanged = hashed and before == after
         scenario.add(
             "sources_unchanged",
-            CHECK_PASS if unchanged else CHECK_FAIL,
-            "هیچ فایل ورودی تغییر نکرد." if unchanged else "یک فایل ورودی تغییر کرده است.",
+            CHECK_PASS if unchanged else (CHECK_FAIL if hashed else CHECK_WARNING),
+            "هیچ فایل ورودی تغییر نکرد."
+            if unchanged
+            else (
+                "یک فایل ورودی تغییر کرده است."
+                if hashed
+                else "درهم‌سازی کامل ورودی ممکن نشد؛ تغییر نکردن منبع تأییدنشده است."
+            ),
+            unchanged if hashed else None,
         )
         scenario.status = _status_from_checks(scenario.checks, owner_data=scenario.owner_data)
         if not scenario.owner_data and scenario.status == SCENARIO_PARTIAL:
@@ -656,7 +839,7 @@ class WindowsAcceptanceRunner:
             try:
                 analysis = self._analyze(path, request=request)
             except Exception as exc:  # noqa: BLE001 - reported per file; boundary: data-processing
-                description = record_failure(
+                record_failure(
                     LOGGER,
                     FailureCategory.DATA_PROCESSING,
                     "windows_acceptance",
@@ -664,9 +847,18 @@ class WindowsAcceptanceRunner:
                     exc,
                     context={"file": path.name},
                 )
-                scenario.add("analysis", CHECK_FAIL, f"{path.name}: {description}")
+                scenario.error_count += 1
+                scenario.add("analysis", CHECK_FAIL, f"{path.name}: {type(exc).__name__}")
                 continue
             analyses.append((path, analysis))
+            warnings = list(getattr(analysis, "warnings", []) or [])
+            scenario.warning_count += len(warnings)
+            scenario.add(
+                "warnings_recorded",
+                CHECK_PASS,
+                f"{path.name}: {len(warnings)} هشدار تحلیل ثبت شد (متن هشدارها برای حفظ محرمانگی ذخیره نمی‌شود).",
+                len(warnings),
+            )
             domain = getattr(analysis, "domain", None)
             detected = getattr(domain, "primary", None)
             scenario.add(
@@ -701,7 +893,8 @@ class WindowsAcceptanceRunner:
                 )
             gate = getattr(analysis, "quality_gate", None)
             blocked = bool(getattr(gate, "blocked", False))
-            gate_status = getattr(getattr(gate, "status", None), "value", "")
+            raw_status = getattr(gate, "status", "")
+            gate_status = getattr(raw_status, "value", raw_status) or ""
             gate_check = CHECK_FAIL if blocked else (CHECK_WARNING if gate_status == "fail" else CHECK_PASS)
             scenario.add(
                 "quality_gate",
@@ -718,6 +911,7 @@ class WindowsAcceptanceRunner:
         from local_office_ai.excel.period_alignment import parse_period
 
         analysis = self._analyze(paths[0], request="مقایسه ماه‌های شمسی")
+        scenario.warning_count += len(list(getattr(analysis, "warnings", []) or []))
         integration = getattr(analysis, "integration", None)
         periods = list(getattr(integration, "periods", []) or [])
         months = list(getattr(integration, "months", []) or [])
@@ -763,6 +957,7 @@ class WindowsAcceptanceRunner:
         result = DocxReportWriter().build(
             content, output, template_path=templates[0], strip_static_figures=True
         )
+        scenario.warning_count += len(list(getattr(result, "warnings", []) or []))
         validation = result.validation
         scenario.add(
             "docx_valid",
@@ -806,7 +1001,8 @@ class WindowsAcceptanceRunner:
             scenario.add("input", CHECK_FAIL, "ورودی این سناریو باید PDF باشد.")
             return
         document = self._read_document(path)
-        characters = document.extracted_characters
+        scenario.warning_count += len(list(document.warnings))
+        characters = int(getattr(document, "extracted_characters", 0) or 0)
         ocr_pages = int(document.metadata.get("ocr_pages", 0) or 0)
         scenario.add(
             "text_layer",
@@ -827,6 +1023,7 @@ class WindowsAcceptanceRunner:
             scenario.add("input", CHECK_FAIL, "ورودی این سناریو باید PDF باشد.")
             return
         document = self._read_document(path)
+        scenario.warning_count += len(list(document.warnings))
         ocr_pages = int(document.metadata.get("ocr_pages", 0) or 0)
         confidences = [
             record.get("ocr_confidence")
@@ -884,6 +1081,7 @@ class WindowsAcceptanceRunner:
         )
         analyzed = [item for item in result.files if item.document is None and item.analysis is not None]
         documents = [item for item in result.files if item.document is not None]
+        scenario.warning_count += len(list(getattr(result, "warnings", []) or []))
         scenario.add(
             "workbooks_analyzed",
             CHECK_PASS if analyzed else CHECK_FAIL,
@@ -905,7 +1103,8 @@ class WindowsAcceptanceRunner:
         )
         gate = getattr(result, "quality_gate", None)
         blocked = bool(getattr(gate, "blocked", False))
-        gate_status = getattr(getattr(gate, "status", None), "value", "")
+        raw_status = getattr(gate, "status", "")
+        gate_status = getattr(raw_status, "value", raw_status) or ""
         scenario.add(
             "quality_gate",
             CHECK_FAIL if blocked else (CHECK_WARNING if gate_status == "fail" else CHECK_PASS),
@@ -917,10 +1116,14 @@ class WindowsAcceptanceRunner:
 
     # -- real Qwen ------------------------------------------------------- #
     def _real_qwen(
-        self, scenario: ScenarioResult, evidence_path: Path | None, *, live_ai: bool
+        self,
+        scenario: ScenarioResult,
+        evidence_path: Path | None,
+        *,
+        live_ai: bool,
+        ai_input: Path | None = None,
     ) -> None:
         from local_office_ai.ai.runtime_validation import (
-            STATUS_VERIFIED,
             probe_runtime,
             run_validation,
         )
@@ -931,7 +1134,11 @@ class WindowsAcceptanceRunner:
             try:
                 payload = json.loads(evidence_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
+                scenario.error_count += 1
                 scenario.add("evidence", CHECK_FAIL, f"شاهد P3-02 خوانده نشد: {type(exc).__name__}")
+                return
+            if not isinstance(payload, dict):
+                scenario.add("evidence", CHECK_FAIL, "شاهد P3-02 یک شیء JSON نیست.")
                 return
             self._assess_qwen_payload(scenario, payload)
             return
@@ -942,17 +1149,35 @@ class WindowsAcceptanceRunner:
                 "شاهد P3-02 ارائه نشد و اجرای زنده درخواست نشده است.",
             )
             return
+        if ai_input is not None:
+            scenario.add(
+                "live_input",
+                CHECK_PASS,
+                f"اجرای زنده با ورودی «{ai_input.name}» انجام می‌شود.",
+                ai_input.name,
+            )
+        else:
+            scenario.add(
+                "live_input",
+                CHECK_WARNING,
+                "اجرای زنده بدون فایل مالک انجام می‌شود؛ این اجرا پذیرش داده واقعی نیست.",
+                None,
+            )
+            scenario.limitations.append(
+                "اجرای زنده Qwen با داده ساختگی انجام شد؛ برای پذیرش، --windows-ai-input با فایل مالک لازم است."
+            )
         try:
             probe = probe_runtime(self.settings, client=OllamaClient(self.settings))
         except Exception as exc:  # noqa: BLE001 - reported; boundary: external-service
-            description = record_failure(
+            record_failure(
                 LOGGER,
                 FailureCategory.EXTERNAL_SERVICE,
                 "windows_acceptance",
                 "probe_runtime",
                 exc,
             )
-            scenario.add("ollama", CHECK_UNAVAILABLE, f"Ollama در دسترس نیست: {description}")
+            scenario.error_count += 1
+            scenario.add("ollama", CHECK_UNAVAILABLE, f"Ollama در دسترس نیست: {type(exc).__name__}")
             return
         if not probe.available:
             scenario.add(
@@ -961,7 +1186,11 @@ class WindowsAcceptanceRunner:
                 probe.error or "سرویس Ollama یا مدل Qwen در دسترس نیست.",
             )
             return
-        report = run_validation(self.settings)
+        report = run_validation(
+            self.settings,
+            input_file=ai_input if ai_input is not None and ai_input.is_file() else None,
+            folder=ai_input if ai_input is not None and ai_input.is_dir() else None,
+        )
         self._assess_qwen_payload(scenario, report.to_dict())
 
     @staticmethod
@@ -973,7 +1202,8 @@ class WindowsAcceptanceRunner:
             f"وضعیت P3-02: «{_value_text(status)}».",
             status,
         )
-        scenarios = list(payload.get("scenarios") or [])
+        raw_scenarios = payload.get("scenarios") or []
+        scenarios = [item for item in raw_scenarios if isinstance(item, dict)] if isinstance(raw_scenarios, list) else []
         scenario.add(
             "scenario_count",
             CHECK_PASS if len(scenarios) >= 3 else CHECK_WARNING,
@@ -1001,6 +1231,44 @@ class WindowsAcceptanceRunner:
             "هیچ مقدار Python تغییر نکرد." if authority and all(authority) else "تغییر مقدار Python ثبت شد.",
             all(authority) if authority else None,
         )
+        measured = [bool(item.get("measured_output_tokens")) for item in scenarios]
+        scenario.add(
+            "measured_tokens",
+            CHECK_PASS if measured and all(measured) else CHECK_FAIL,
+            "شمارش توکن خروجی برای همه سناریوها اندازه‌گیری شد."
+            if measured and all(measured)
+            else "شمارش توکن خروجی کامل نیست.",
+            all(measured) if measured else None,
+        )
+        ollama = payload.get("ollama")
+        if not isinstance(ollama, dict):
+            ollama = {}
+        model = str(ollama.get("selected_model") or "")
+        if not model:
+            model = next((str(item.get("model")) for item in scenarios if item.get("model")), "")
+        identity = ollama.get("model_identity") or {}
+        identity_verified = bool(ollama.get("identity_verified")) or bool(identity)
+        scenario.add(
+            "model_identity",
+            CHECK_PASS if model and identity_verified else (CHECK_WARNING if model else CHECK_FAIL),
+            f"مدل: {_value_text(model)}؛ هویت مدل {'تأیید شد' if identity_verified else 'تأیید نشد'}.",
+            model or None,
+        )
+        environment = payload.get("environment")
+        if not isinstance(environment, dict):
+            environment = {}
+        host = str(environment.get("platform") or "")
+        scenario.add(
+            "evidence_host",
+            CHECK_PASS if host.lower().startswith("win") else CHECK_WARNING,
+            f"میزبان شاهد: {_value_text(host)}؛ پذیرش ویندوز فقط با شاهد ویندوز تأیید می‌شود.",
+            host or None,
+        )
+        scenario.error_count += sum(1 for item in scenarios if item.get("error"))
+        limitations = payload.get("limitations")
+        if isinstance(limitations, list):
+            for limitation in limitations[:10]:
+                scenario.limitations.append(str(limitation))
         scenario.add(
             "evidence_date",
             CHECK_PASS,
@@ -1022,8 +1290,14 @@ class WindowsAcceptanceRunner:
         try:
             payload = json.loads(evidence_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
+            scenario.error_count += 1
             scenario.add("evidence", CHECK_FAIL, f"شاهد رابط کاربری خوانده نشد: {type(exc).__name__}")
             return
+        if not isinstance(payload, dict):
+            scenario.add("evidence", CHECK_FAIL, "شاهد رابط کاربری یک شیء JSON نیست.")
+            return
+        if payload.get("error"):
+            scenario.error_count += 1
         available = bool(payload.get("qt_available"))
         scenario.add(
             "qt_available",
@@ -1038,7 +1312,10 @@ class WindowsAcceptanceRunner:
             f"جهت چیدمان: {_value_text(direction)}.",
             direction,
         )
-        widgets = int(payload.get("widget_count") or 0)
+        try:
+            widgets = int(payload.get("widget_count") or 0)
+        except (TypeError, ValueError):
+            widgets = 0
         scenario.add(
             "widgets",
             CHECK_PASS if widgets > 0 else CHECK_FAIL,
@@ -1061,7 +1338,11 @@ class WindowsAcceptanceRunner:
             "تصویر رابط ثبت و درهم‌سازی شد." if screenshot_ok else "تصویر رابط ثبت نشد.",
         )
         stddev = payload.get("screenshot_stddev")
-        if stddev is None:
+        try:
+            stddev_value = float(stddev) if stddev is not None else None
+        except (TypeError, ValueError):
+            stddev_value = None
+        if stddev_value is None:
             scenario.add(
                 "screenshot_not_blank",
                 CHECK_WARNING,
@@ -1071,9 +1352,9 @@ class WindowsAcceptanceRunner:
         else:
             scenario.add(
                 "screenshot_not_blank",
-                CHECK_FAIL if float(stddev) < 1.0 else CHECK_PASS,
-                f"انحراف معیار تصویر: {float(stddev):.2f} (تصویر یکنواخت/جعبه سیاه رد می‌شود).",
-                float(stddev),
+                CHECK_FAIL if stddev_value < 1.0 else CHECK_PASS,
+                f"انحراف معیار تصویر: {stddev_value:.2f} (تصویر یکنواخت/جعبه سیاه رد می‌شود).",
+                stddev_value,
             )
         host = str(payload.get("platform") or "")
         scenario.add(
@@ -1093,12 +1374,21 @@ class WindowsAcceptanceRunner:
             try:
                 payload = json.loads(evidence_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
+                scenario.error_count += 1
                 scenario.add("evidence", CHECK_FAIL, f"شاهد سخت‌افزار خوانده نشد: {type(exc).__name__}")
+                return
+            if not isinstance(payload, dict):
+                scenario.add("evidence", CHECK_FAIL, "شاهد سخت‌افزار یک شیء JSON نیست.")
                 return
         else:
             payload = collect_hardware_status(self.settings).to_dict()
         scenario.executed = True
         hardware = payload.get("hardware") or {}
+        if not isinstance(hardware, dict):
+            hardware = {}
+        raw_errors = payload.get("errors")
+        if isinstance(raw_errors, list):
+            scenario.error_count += len(raw_errors)
         scenario.add(
             "hardware_report",
             CHECK_PASS if hardware else CHECK_UNAVAILABLE,
@@ -1111,8 +1401,12 @@ class WindowsAcceptanceRunner:
             f"CPU: {_value_text(cpu)}.",
         )
         ollama = payload.get("ollama") or {}
+        if not isinstance(ollama, dict):
+            ollama = {}
         reachable = bool(ollama.get("reachable"))
-        models = list(ollama.get("models") or [])
+        models = [
+            item for item in list(ollama.get("models") or []) if isinstance(item, dict)
+        ]
         scenario.add(
             "ollama",
             CHECK_PASS if reachable else CHECK_UNAVAILABLE,
@@ -1120,6 +1414,11 @@ class WindowsAcceptanceRunner:
             reachable,
         )
         gpu = payload.get("gpu") or {}
+        if not isinstance(gpu, dict):
+            gpu = {}
+        raw_notes = gpu.get("notes")
+        if isinstance(raw_notes, list):
+            scenario.warning_count += len(raw_notes)
         offload = str(gpu.get("offload_status") or gpu.get("status") or "")
         vram = None
         for model in models:
@@ -1129,11 +1428,19 @@ class WindowsAcceptanceRunner:
             if value is not None:
                 vram = value
                 break
-        if offload == "verified" or (isinstance(vram, (int, float)) and vram > 0):
+        positive_vram = isinstance(vram, (int, float)) and vram > 0
+        if positive_vram:
             scenario.add(
                 "gpu_offload",
                 CHECK_PASS,
                 f"Offload با size_vram={_value_text(vram)} تأیید شد.",
+                vram,
+            )
+        elif offload == "verified":
+            scenario.add(
+                "gpu_offload",
+                CHECK_WARNING,
+                f"گزارش GPU وضعیت «verified» دارد اما VRAM مثبت خوانده نشد (size_vram={_value_text(vram)})؛ Offload تأییدنشده است.",
                 vram,
             )
         elif reachable and models:
@@ -1156,7 +1463,10 @@ class WindowsAcceptanceRunner:
             f"VRAM: {_value_text(vram)}؛ مقدار ناموجود صفر ثبت نمی‌شود.",
             vram,
         )
-        host = str((payload.get("environment") or {}).get("platform") or "")
+        environment = payload.get("environment") or {}
+        if not isinstance(environment, dict):
+            environment = {}
+        host = str(environment.get("platform") or payload.get("platform") or "")
         scenario.add(
             "windows_host",
             CHECK_PASS if host.lower().startswith("win") else CHECK_WARNING,

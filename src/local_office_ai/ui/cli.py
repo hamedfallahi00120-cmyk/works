@@ -216,6 +216,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="در نبود شاهد P3-02، اجرای زنده سه سناریوی Qwen را امتحان کن",
     )
     parser.add_argument(
+        "--windows-ai-input",
+        metavar="PATH",
+        help="فایل Excel یا پوشه واقعی مالک برای اجرای زنده Qwen (بدون کپی شدن)",
+    )
+    parser.add_argument(
         "--release-manifest",
         help="مسیر RELEASE_MANIFEST.json برای تطبیق نسخه نصب‌شده با کامیت انتشار",
     )
@@ -603,6 +608,10 @@ def _run_windows_acceptance(settings, args) -> int:
         for item in (args.windows_owner_data or "").split(",")
         if item.strip()
     ]
+    ai_input = Path(args.windows_ai_input) if args.windows_ai_input else None
+    if ai_input is not None and not ai_input.exists():
+        print(f"خطا: ورودی Qwen پیدا نشد: {ai_input}", file=sys.stderr)
+        return int(ExitCode.USAGE)
     runner = WindowsAcceptanceRunner(
         settings,
         progress=(lambda message: None) if args.quiet else print,
@@ -612,6 +621,8 @@ def _run_windows_acceptance(settings, args) -> int:
         evidence=evidence,
         owner_data=owner_data,
         live_ai=args.windows_live_ai,
+        ai_input=ai_input,
+        repo_root=getattr(settings, "project_root", None),
         release_manifest=args.release_manifest,
     )
     output_dir = Path(args.acceptance_dir) if args.acceptance_dir else settings.output_dir
