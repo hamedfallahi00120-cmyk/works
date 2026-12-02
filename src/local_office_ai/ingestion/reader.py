@@ -8,15 +8,20 @@ Old binary DOC/PPT formats are intentionally not accepted.
 from __future__ import annotations
 
 import csv
+import logging
 import os
 import shutil
 import zipfile
 from pathlib import Path
 from typing import Any
 
+from local_office_ai.core.error_boundary import FailureCategory, record_failure
 from local_office_ai.core.exceptions import EngineError
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.settings import Settings
 from local_office_ai.ingestion.models import ExtractedDocument, ExtractedTable
+
+LOGGER = get_logger(__name__)
 
 SUPPORTED_DOCUMENT_SUFFIXES = {
     ".xlsx", ".xlsm", ".csv", ".docx", ".pptx", ".pdf", ".txt",
@@ -152,7 +157,7 @@ class DocumentReader:
             raise EngineError("برای خواندن Word، کتابخانه python-docx نصب نیست.") from exc
         try:
             document = Document(str(source))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: data-processing
             raise EngineError(f"خواندن Word ناموفق بود: {exc}") from exc
 
         blocks: list[tuple[str, str]] = []
@@ -248,7 +253,16 @@ class DocumentReader:
                         headers_footers.append(
                             (f"{variant} بخش {section_index}", text.strip())
                         )
-                except Exception:  # noqa: BLE001 - a missing header part is normal
+                except (AttributeError, KeyError, ValueError) as exc:  # noqa: BLE001 - a missing header part is normal; boundary: optional-fallback
+                    record_failure(
+                        LOGGER,
+                        FailureCategory.OPTIONAL_FALLBACK,
+                        "ingestion.reader",
+                        "docx.header_footer",
+                        exc,
+                        level=logging.DEBUG,
+                        context={"section": section_index, "variant": variant},
+                    )
                     continue
 
         footnotes = _docx_footnotes(source)
@@ -295,7 +309,7 @@ class DocumentReader:
             raise EngineError("برای خواندن PowerPoint، کتابخانه python-pptx نصب نیست.") from exc
         try:
             presentation = Presentation(str(source))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: data-processing
             raise EngineError(f"خواندن PowerPoint ناموفق بود: {exc}") from exc
         blocks: list[tuple[str, str]] = []
         tables: list[ExtractedTable] = []
@@ -308,7 +322,16 @@ class DocumentReader:
             try:
                 if slide.shapes.title is not None:
                     title = slide.shapes.title.text.strip()
-            except Exception:  # noqa: BLE001
+            except (AttributeError, ValueError) as exc:  # noqa: BLE001; boundary: optional-fallback
+                record_failure(
+                    LOGGER,
+                    FailureCategory.OPTIONAL_FALLBACK,
+                    "ingestion.reader",
+                    "pptx.title",
+                    exc,
+                    level=logging.DEBUG,
+                    context={"slide": slide_number},
+                )
                 title = ""
             for shape in slide.shapes:
                 if getattr(shape, "has_text_frame", False):
@@ -377,8 +400,16 @@ class DocumentReader:
                             "text": notes,
                         }
                     )
-            except Exception:  # noqa: BLE001
-                pass
+            except (AttributeError, KeyError, ValueError) as exc:  # noqa: BLE001; boundary: optional-fallback
+                record_failure(
+                    LOGGER,
+                    FailureCategory.OPTIONAL_FALLBACK,
+                    "ingestion.reader",
+                    "pptx.notes",
+                    exc,
+                    level=logging.DEBUG,
+                    context={"slide": slide_number},
+                )
         if len(slides) > self.max_pages:
             warnings.append(f"تعداد اسلایدها از سقف {self.max_pages} بیشتر بود؛ ادامه بررسی نشد.")
         if not blocks and not tables and not charts:
@@ -423,10 +454,19 @@ class DocumentReader:
                 pages = pdf.pages[: self.max_pages]
                 for page_number, page in enumerate(pages, start=1):
                     text = (page.extract_text(layout=False) or "").strip()
+                    table_error = ""
                     try:
                         page_tables = page.extract_tables() or []
-                    except Exception:  # noqa: BLE001
+                    except Exception as exc:  # noqa: BLE001; boundary: data-processing
                         page_tables = []
+                        table_error = record_failure(
+                            LOGGER,
+                            FailureCategory.DATA_PROCESSING,
+                            "ingestion.reader",
+                            "pdf.extract_tables",
+                            exc,
+                            context={"page": page_number},
+                        )
                     images = list(getattr(page, "images", []) or [])
                     page_area = max(1.0, float(getattr(page, "width", 1)) * float(getattr(page, "height", 1)))
                     image_area = 0.0
@@ -464,8 +504,17 @@ class DocumentReader:
                         "ocr_used": False,
                         "ocr_confidence": None,
                         "unreadable": False,
+                        "table_extraction_failed": bool(table_error),
                         "warnings": [],
                     }
+                    if table_error:
+                        record["warnings"].append(
+                            f"استخراج جدول این صفحه ناموفق بود: {table_error}"
+                        )
+                        warnings.append(
+                            f"صفحه {page_number}: استخراج جدول ناموفق بود؛ "
+                            "متن همان صفحه حفظ شد و هیچ جدولی برای آن ساخته نشد."
+                        )
                     if text:
                         blocks.append((f"صفحه {page_number}", text[:20_000]))
                         sequence.append(
@@ -525,7 +574,7 @@ class DocumentReader:
                             else:
                                 record["unreadable"] = True
                                 record["warnings"].append("OCR متنی برنگرداند.")
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:  # noqa: BLE001; boundary: external-service
                             record["unreadable"] = True
                             record["warnings"].append(f"OCR در دسترس نبود: {exc}")
                             warnings.append(f"صفحه {page_number} متن قابل استخراج نداشت؛ OCR در دسترس نبود: {exc}")
@@ -536,7 +585,7 @@ class DocumentReader:
                     page_records.append(record)
                     warnings.extend(f"صفحه {page_number}: {item}" for item in record["warnings"])
                 total_pages = len(pdf.pages)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: data-processing
             raise EngineError(f"خواندن PDF ناموفق بود: {exc}") from exc
         if total_pages > self.max_pages:
             warnings.append(f"فقط {self.max_pages} صفحه از {total_pages} صفحه بررسی شد.")
@@ -589,7 +638,7 @@ class DocumentReader:
                 text = self._ocr_pil_image(image)
         except EngineError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: data-processing
             raise EngineError(f"بازکردن تصویر ناموفق بود: {exc}") from exc
         warnings = []
         if not text.strip():
@@ -657,14 +706,14 @@ class DocumentReader:
             raise EngineError("موتور Tesseract در ویندوز نصب یا در PATH ثبت نشده است.")
         try:
             languages = set(pytesseract.get_languages(config=""))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: data-processing
             raise EngineError(f"Tesseract اجرا نشد: {exc}") from exc
         if "fas" not in languages:
             raise EngineError("زبان فارسی Tesseract (fas.traineddata) نصب نیست؛ OCR فارسی قابل اجرا نیست.")
         lang = "fas+eng" if "eng" in languages else "fas"
         try:
             return pytesseract.image_to_string(image, lang=lang, config="--psm 6")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: data-processing
             raise EngineError(f"استخراج OCR ناموفق بود: {exc}") from exc
 
 
@@ -698,14 +747,32 @@ def _pptx_chart_record(chart: Any, slide_number: int) -> dict[str, Any] | None:
     """Record chart type, series and categories without recomputing any value."""
     try:
         chart_type = str(getattr(chart, "chart_type", "unknown"))
-    except Exception:  # noqa: BLE001
+    except (AttributeError, TypeError, ValueError) as exc:  # noqa: BLE001; boundary: optional-fallback
+        record_failure(
+            LOGGER,
+            FailureCategory.OPTIONAL_FALLBACK,
+            "ingestion.reader",
+            "pptx.chart_type",
+            exc,
+            level=logging.DEBUG,
+            context={"slide": slide_number},
+        )
         chart_type = "unknown"
     categories: list[Any] = []
     try:
         plots = list(getattr(chart, "plots", []) or [])
         if plots:
             categories = [str(item) for item in (getattr(plots[0], "categories", []) or [])]
-    except Exception:  # noqa: BLE001
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:  # noqa: BLE001; boundary: optional-fallback
+        record_failure(
+            LOGGER,
+            FailureCategory.OPTIONAL_FALLBACK,
+            "ingestion.reader",
+            "pptx.chart_categories",
+            exc,
+            level=logging.DEBUG,
+            context={"slide": slide_number},
+        )
         categories = []
     series: list[dict[str, Any]] = []
     try:
@@ -727,7 +794,16 @@ def _pptx_chart_record(chart: Any, slide_number: int) -> dict[str, Any] | None:
                     "references": references,
                 }
             )
-    except Exception:  # noqa: BLE001
+    except (AttributeError, ImportError, IndexError, KeyError, TypeError, ValueError) as exc:  # noqa: BLE001; boundary: optional-fallback
+        record_failure(
+            LOGGER,
+            FailureCategory.OPTIONAL_FALLBACK,
+            "ingestion.reader",
+            "pptx.chart_series",
+            exc,
+            level=logging.DEBUG,
+            context={"slide": slide_number},
+        )
         series = []
     if not series and not categories:
         return None
@@ -740,7 +816,16 @@ def _pptx_chart_record(chart: Any, slide_number: int) -> dict[str, Any] | None:
                 embedded_workbook = target
                 relationship_id = str(rel_id)
                 break
-    except Exception:  # noqa: BLE001 - optional package relationship
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:  # noqa: BLE001 - optional package relationship; boundary: optional-fallback
+        record_failure(
+            LOGGER,
+            FailureCategory.OPTIONAL_FALLBACK,
+            "ingestion.reader",
+            "pptx.chart_relationship",
+            exc,
+            level=logging.DEBUG,
+            context={"slide": slide_number},
+        )
         embedded_workbook = ""
     return {
         "slide": slide_number,
@@ -815,7 +900,15 @@ def _docx_footnotes(source: Path) -> list[str]:
             if "word/footnotes.xml" not in archive.namelist():
                 return []
             root = ET.fromstring(archive.read("word/footnotes.xml"))
-    except Exception:  # noqa: BLE001 - optional part
+    except (OSError, KeyError, SyntaxError, ValueError, zipfile.BadZipFile) as exc:  # noqa: BLE001 - optional part; boundary: optional-fallback
+        record_failure(
+            LOGGER,
+            FailureCategory.OPTIONAL_FALLBACK,
+            "ingestion.reader",
+            "docx.footnotes",
+            exc,
+            level=logging.DEBUG,
+        )
         return []
     namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     notes: list[str] = []

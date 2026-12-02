@@ -331,7 +331,7 @@ class ImageStudio:
                 warnings.append("پاسخ مدل خالی بود؛ پرامپت ورودی استفاده شد.")
                 return base, selected, warnings
             return text, selected, warnings
-        except Exception as exc:  # noqa: BLE001 - image prompt is optional
+        except Exception as exc:  # noqa: BLE001 - image prompt is optional; boundary: external-service
             warnings.append(f"بهبود پرامپت با مدل انجام نشد: {exc}")
             return base, "", warnings
 

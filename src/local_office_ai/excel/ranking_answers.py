@@ -435,7 +435,7 @@ def _ranking_period(intent: RequestIntent, integration: Any) -> str:
         )
     try:
         return integration.main_period()
-    except Exception:  # pragma: no cover - defensive
+    except (AttributeError, KeyError, TypeError, ValueError):  # pragma: no cover - defensive; boundary: defensive
         return periods[-1] if periods else ""
 
 

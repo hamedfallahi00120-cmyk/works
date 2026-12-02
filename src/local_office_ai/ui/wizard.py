@@ -14,8 +14,12 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from local_office_ai.core.error_boundary import FailureCategory, record_failure
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.settings import Settings
 from local_office_ai.ui.event_bridge import UiBridge
+
+LOGGER = get_logger(__name__)
 
 TASK_LABELS = {
     "تحلیل عمومی داده": "general_analysis",
@@ -103,7 +107,8 @@ def launch(settings: Settings) -> int:
         def work() -> None:
             try:
                 names = [model.name for model in OllamaClient(settings).preferred_models()]
-            except Exception as exc:  # noqa: BLE001 - surfaced in the log pane
+            except Exception as exc:  # noqa: BLE001 - surfaced in the log pane; boundary: ui-boundary
+                record_failure(LOGGER, FailureCategory.UI_BOUNDARY, "ui.wizard", "model_list", exc)
                 bridge.log(f"فهرست مدل‌ها خوانده نشد: {exc}")
                 bridge.models([])
                 return
@@ -202,7 +207,8 @@ def launch(settings: Settings) -> int:
                 confirm_structure=confirm_structure,
             )
             bridge.done(result)
-        except Exception as exc:  # noqa: BLE001 - show any failure to the operator
+        except Exception as exc:  # noqa: BLE001 - show any failure to the operator; boundary: ui-boundary
+            record_failure(LOGGER, FailureCategory.UI_BOUNDARY, "ui.wizard", "analysis", exc)
             bridge.error(f"{type(exc).__name__}: {exc}")
         finally:
             bridge.log("پردازش پایان یافت.")
@@ -252,7 +258,8 @@ def launch(settings: Settings) -> int:
             for warning in result.warnings[:10]:
                 bridge.log(f"هشدار: {warning}")
             bridge.done(result)
-        except Exception as exc:  # noqa: BLE001 - surfaced in the log pane
+        except Exception as exc:  # noqa: BLE001 - surfaced in the log pane; boundary: ui-boundary
+            record_failure(LOGGER, FailureCategory.UI_BOUNDARY, "ui.wizard", "folder_run", exc)
             bridge.error(f"{type(exc).__name__}: {exc}")
         finally:
             bridge.log("پردازش پوشه پایان یافت.")
@@ -338,7 +345,7 @@ def launch(settings: Settings) -> int:
             def work() -> None:
                 try:
                     names = ComfyUIClient(settings).checkpoints()
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
                     bridge.image_status(f"ComfyUI در دسترس نیست: {exc}")
                     return
                 bridge.checkpoints(names)
@@ -363,7 +370,7 @@ def launch(settings: Settings) -> int:
                         request=request,
                     )
                     bridge.image_status("تصویر ذخیره شد:\n" + "\n".join(str(path) for path in result.images))
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001; boundary: ui-boundary
                     bridge.image_status(f"خطا: {exc}")
 
             threading.Thread(target=work, daemon=True).start()

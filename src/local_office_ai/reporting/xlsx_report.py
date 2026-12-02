@@ -633,7 +633,7 @@ class XlsxReportWriter:
             reopened = load_workbook(output, read_only=True, data_only=False)
             missing = [name for name in sheets if name not in reopened.sheetnames]
             reopened.close()
-        except Exception as exc:  # noqa: BLE001 - openpyxl raises several parser errors
+        except Exception as exc:  # noqa: BLE001 - openpyxl raises several parser errors; boundary: data-processing
             raise ReportFormatError(f"خروجی Excel ساخته شد اما بازخوانی نشد: {exc}") from exc
         if missing:
             raise ReportFormatError(

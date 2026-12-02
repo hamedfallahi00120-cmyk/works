@@ -71,8 +71,8 @@ class WorkbookBundle:
         for workbook in (self.values, self.formulas):
             try:
                 workbook.close()
-            except Exception:  # noqa: BLE001 - closing must never mask a result
-                pass
+            except (OSError, ValueError) as exc:  # noqa: BLE001 - closing must never mask a result; boundary: cleanup
+                LOGGER.debug("workbook close failed: %s", type(exc).__name__)
 
 
 class WorkbookReader:
@@ -153,7 +153,8 @@ class WorkbookReader:
         external_links = 0
         try:
             external_links = len(getattr(values, "_external_links", []) or [])
-        except Exception:  # noqa: BLE001 - private attribute, best effort only
+        except (AttributeError, TypeError) as exc:  # noqa: BLE001 - private attribute, best effort only; boundary: defensive
+            LOGGER.debug("external link probe unavailable: %s", type(exc).__name__)
             external_links = 0
         if external_links:
             warnings.append(f"{external_links} پیوند خارجی شناسایی شد؛ مقادیر ذخیره‌شده خوانده می‌شوند.")

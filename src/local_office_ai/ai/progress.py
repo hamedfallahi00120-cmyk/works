@@ -73,7 +73,7 @@ class AIProgressReporter:
         if self.callback is not None:
             try:
                 self.callback(message)
-            except Exception:  # noqa: BLE001 - progress must never break analysis
+            except Exception:  # noqa: BLE001 - progress must never break analysis; boundary: optional-fallback
                 pass
 
     def note(self, phase: AIProgressPhase, detail: str = "") -> None:
@@ -92,7 +92,7 @@ class AIProgressReporter:
             self._emit(detail)
         try:
             yield
-        except Exception as exc:  # noqa: BLE001 - re-raised for the caller
+        except Exception as exc:  # noqa: BLE001 - re-raised for the caller; boundary: cleanup
             elapsed = time.perf_counter() - started
             self.events.append(
                 AIProgressEvent(phase=phase, label=label, detail=str(exc), seconds=elapsed, state="failed")

@@ -29,8 +29,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from local_office_ai.core.error_boundary import FailureCategory, record_failure
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.ui.desktop import icons
 from local_office_ai.ui.desktop.formatting import format_number
+
+LOGGER = get_logger(__name__)
 
 
 @dataclass
@@ -224,7 +228,8 @@ class ReportPreviewDialog(QDialog):
             else:
                 self._previews = read_workbook_preview(self.path)
                 unit = "برگه"
-        except Exception as exc:  # noqa: BLE001 - the message is the point here
+        except Exception as exc:  # noqa: BLE001 - the message is the point here; boundary: ui-boundary
+            record_failure(LOGGER, FailureCategory.UI_BOUNDARY, "desktop.preview", "load", exc)
             self.summary.setText(f"خواندن گزارش ممکن نشد: {type(exc).__name__}: {exc}")
             self.summary.setObjectName("ErrorText")
             return

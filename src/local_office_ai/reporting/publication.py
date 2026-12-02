@@ -255,7 +255,7 @@ def publish_artifact(
     if decision.mark_incomplete:
         try:
             marked = mark_artifact_incomplete(staging, status, reasons)
-        except Exception as exc:  # noqa: BLE001 - a failed mark must not publish
+        except Exception as exc:  # noqa: BLE001 - a failed mark must not publish; boundary: data-processing
             LOGGER.warning("marking partial artifact failed for %s: %s", staging, exc)
             marked = False
         if not marked:

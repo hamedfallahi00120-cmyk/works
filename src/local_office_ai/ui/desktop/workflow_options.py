@@ -14,6 +14,7 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QWidget
 
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.reporting.formats import OutputFormat
 from local_office_ai.ui.desktop.components import (
     CallbackButton,
@@ -23,6 +24,8 @@ from local_office_ai.ui.desktop.components import (
     make_label,
 )
 from local_office_ai.ui.desktop.theme import Palette
+
+LOGGER = get_logger(__name__)
 
 
 class WorkflowOptionsCard(Card):
@@ -85,7 +88,8 @@ class WorkflowOptionsCard(Card):
     def _default_label(self) -> str:
         try:
             resolved = OutputFormat.from_token(getattr(self.state.settings, "report_format", ""))
-        except Exception:  # noqa: BLE001 - an invalid config keeps the safe default
+        except Exception as exc:  # noqa: BLE001 - an invalid config keeps the safe default; boundary: ui-boundary
+            LOGGER.debug("invalid default format setting: %s", type(exc).__name__)
             resolved = None
         return (resolved or OutputFormat.XLSX).label_fa
 

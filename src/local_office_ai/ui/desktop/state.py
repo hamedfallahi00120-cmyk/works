@@ -8,6 +8,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
+from local_office_ai.core.logging_config import get_logger
 from local_office_ai.core.settings import Settings
 from local_office_ai.reporting.formats import OutputFormat
 from local_office_ai.ui.desktop.ui_settings import (
@@ -15,6 +16,8 @@ from local_office_ai.ui.desktop.ui_settings import (
     effective_engine_settings,
     save_ui_settings,
 )
+
+LOGGER = get_logger(__name__)
 
 SUPPORTED_SUFFIXES = {".xlsx", ".xlsm"}
 SUPPORTED_INPUT_SUFFIXES = {
@@ -202,7 +205,10 @@ class AppState(QObject):
             return explicit
         try:
             return OutputFormat.from_token(self.settings.report_format) or OutputFormat.XLSX
-        except Exception:  # noqa: BLE001 - an invalid config keeps the safe default
+        except Exception as exc:  # noqa: BLE001 - an invalid config keeps the safe default; boundary: ui-boundary
+            LOGGER.warning(
+                "invalid configured output format; using XLSX: %s", type(exc).__name__
+            )
             return OutputFormat.XLSX
 
     def workflow_template(self) -> str:
@@ -215,7 +221,8 @@ class AppState(QObject):
     def set_output_format(self, token: str) -> None:
         try:
             resolved = OutputFormat.from_token(token)
-        except Exception:  # noqa: BLE001 - unknown tokens fall back to the default
+        except Exception as exc:  # noqa: BLE001 - unknown tokens fall back to the default; boundary: ui-boundary
+            LOGGER.debug("unknown output format token %r: %s", token, type(exc).__name__)
             resolved = None
         if resolved is OutputFormat.PDF:
             return

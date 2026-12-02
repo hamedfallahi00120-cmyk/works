@@ -13,6 +13,10 @@ from pathlib import Path
 from PySide6.QtGui import QFont, QFontDatabase, QRawFont
 from PySide6.QtWidgets import QApplication
 
+from local_office_ai.core.logging_config import get_logger
+
+LOGGER = get_logger(__name__)
+
 PERSIAN_PROBE = "پچگژکیۀآئءاب"
 PERSIAN_SAMPLE = (
     "گزارش مدیریتی داده‌های اداری؛ بررسی شاخص‌ها، مقایسه دوره‌ها و کیفیت اطلاعات. "
@@ -58,7 +62,8 @@ def _supports_persian(family: str) -> bool:
             return False
         indexes = list(raw.glyphIndexesForString(PERSIAN_PROBE))
         return len(indexes) == len(PERSIAN_PROBE) and all(index != 0 for index in indexes)
-    except Exception:  # noqa: BLE001 - a broken font entry must not crash the UI
+    except Exception as exc:  # noqa: BLE001 - a broken font entry must not crash the UI; boundary: ui-boundary
+        LOGGER.debug("font %r rejected: %s", family, type(exc).__name__)
         return False
 
 

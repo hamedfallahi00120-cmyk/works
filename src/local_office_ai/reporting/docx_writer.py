@@ -58,7 +58,7 @@ class DocxTemplateRenderer:
         Document = self._document_class()
         try:
             document = Document(template.path)
-        except Exception as exc:  # noqa: BLE001 - parser errors vary by python-docx version
+        except Exception as exc:  # noqa: BLE001 - parser errors vary by python-docx version; boundary: data-processing
             raise ReportTemplateError(f"قالب Word قابل خواندن نیست: {template.path} ({exc})") from exc
 
         replaced, unresolved = self.replace_in_document(document, values)
@@ -188,7 +188,7 @@ class DocxTemplateRenderer:
                 if "word/document.xml" not in archive.namelist():
                     raise ReportFormatError("خروجی Word معتبر ساخته نشد (word/document.xml ندارد).")
             os.replace(temp, output)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary: cleanup
             temp.unlink(missing_ok=True)
             raise
 

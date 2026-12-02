@@ -149,7 +149,7 @@ class ResourceMonitor:
         while not self._stop.is_set():
             try:
                 self.samples.append(self.sample_system_once())
-            except Exception as exc:  # noqa: BLE001 - monitoring must not kill the run
+            except Exception as exc:  # noqa: BLE001 - monitoring must not kill the run; boundary: external-service
                 self.errors.append(f"system sample failed: {exc}")
             self._stop.wait(self.settings.monitor_interval_seconds)
 
@@ -175,7 +175,7 @@ class ResourceMonitor:
                     tick - self._last_gpu_start if self._last_gpu_start is not None else None
                 )
                 self.gpu_samples.append(sample)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001; boundary: external-service
                 self.gpu_samples.append(
                     GpuSample(
                         timestamp=time.time(),

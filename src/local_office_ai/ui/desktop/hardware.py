@@ -25,6 +25,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from local_office_ai.core.logging_config import get_logger
+
+LOGGER = get_logger(__name__)
+
 try:  # psutil is a project dependency, but the panel must degrade gracefully
     import psutil
 except ImportError:  # pragma: no cover - exercised only on a broken install
@@ -176,19 +180,20 @@ class HardwareMonitor:
                 psutil.cpu_percent(interval=None)
                 self._cpu_primed = True
             cpu.utilization = float(psutil.cpu_percent(interval=None))
-        except Exception:  # noqa: BLE001 - a sensor failure is not a crash
+        except Exception as exc:  # noqa: BLE001 - a sensor failure is not a crash; boundary: external-service
+            LOGGER.debug("cpu utilization unavailable: %s", type(exc).__name__)
             cpu.utilization = None
         try:
             cpu.physical_cores = psutil.cpu_count(logical=False)
             cpu.logical_cores = psutil.cpu_count(logical=True)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001; boundary: external-service
+            LOGGER.debug("cpu topology unavailable: %s", type(exc).__name__)
         try:
             frequency = psutil.cpu_freq()
             if frequency is not None and frequency.current:
                 cpu.frequency_mhz = float(frequency.current)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001; boundary: external-service
+            LOGGER.debug("cpu frequency unavailable: %s", type(exc).__name__)
         temperature, source = self._psutil_cpu_temperature()
         cpu.temperature = temperature
         cpu.temperature_source = source
@@ -199,7 +204,8 @@ class HardwareMonitor:
             return None, ""
         try:
             groups = psutil.sensors_temperatures() or {}
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: external-service
+            LOGGER.debug("cpu temperature sensors unavailable: %s", type(exc).__name__)
             return None, ""
         preferred = ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz")
         for name in preferred:
@@ -228,7 +234,8 @@ class HardwareMonitor:
             return
         try:
             memory = psutil.virtual_memory()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001; boundary: external-service
+            LOGGER.debug("ram reading unavailable: %s", type(exc).__name__)
             return
         snapshot.ram = RamReading(
             percent=float(memory.percent),

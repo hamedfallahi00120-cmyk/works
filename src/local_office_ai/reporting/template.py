@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from local_office_ai.core.exceptions import ReportTemplateError
+from local_office_ai.core.logging_config import get_logger
+
+LOGGER = get_logger(__name__)
 
 PLACEHOLDER_PATTERN = re.compile(r"\{\{\s*([^{}\r\n]+?)\s*\}\}")
 _NUMERIC_PATTERN = re.compile(r"(?<![\w])[0-9۰-۹٠-٩][0-9۰-۹٠-٩,٬٫./\-]*")
@@ -340,7 +343,7 @@ def inspect_docx_template(
     Document = _docx_module()
     try:
         document = Document(str(source))
-    except Exception as exc:  # noqa: BLE001 - python-docx raises many parser errors
+    except Exception as exc:  # noqa: BLE001 - python-docx raises many parser errors; boundary: data-processing
         raise ReportTemplateError(f"قالب Word قابل خواندن نیست: {source} ({exc})") from exc
 
     qn = _qn()
@@ -484,7 +487,8 @@ def inspect_docx_template(
                     bidi=bool(style_pPr is not None and style_pPr.find(qn("w:bidi")) is not None),
                 )
             )
-    except Exception:  # noqa: BLE001 - a broken style table must not hide the rest
+    except Exception as exc:  # noqa: BLE001 - a broken style table must not hide the rest; boundary: optional-fallback
+        LOGGER.debug("word style table unreadable: %s", type(exc).__name__)
         template.warnings.append("خواندن جدول سبک‌های Word کامل نشد؛ بقیه ساختار گزارش شد.")
 
     # Body paragraphs.
@@ -755,8 +759,8 @@ def _rtl_summary(document: Any, template: ReportTemplate, qn: Any) -> dict[str, 
     try:
         document_bidi = bool(document.styles.element.xpath("w:docDefaults/w:pPrDefault/w:pPr/w:bidi"))
         document_rtl = bool(document.styles.element.xpath("w:docDefaults/w:rPrDefault/w:rPr/w:rtl"))
-    except Exception:  # noqa: BLE001 - optional metadata only
-        pass
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:  # noqa: BLE001 - optional metadata only; boundary: defensive
+        LOGGER.debug("document RTL defaults unavailable: %s", type(exc).__name__)
     return {
         "document_bidi": document_bidi,
         "document_rtl": document_rtl,

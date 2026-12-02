@@ -153,7 +153,7 @@ def collect_hardware_status(
     hardware_snapshot: HardwareSnapshot | None = None
     try:
         hardware_snapshot = HardwareMonitor(enable_gpu=settings.enable_gpu_monitoring).sample()
-    except Exception as exc:  # noqa: BLE001 - a sensor failure is not a crash
+    except Exception as exc:  # noqa: BLE001 - a sensor failure is not a crash; boundary: external-service
         errors.append(f"خواندن سخت‌افزار ممکن نشد: {type(exc).__name__}: {exc}")
     runtime: OllamaRuntimeStatus = collect_ollama_status(
         settings,

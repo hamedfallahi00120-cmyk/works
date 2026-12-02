@@ -1053,6 +1053,42 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   cell stored as `19.35` with a points format, and the folder share cell (`100`
   points). Audit finding D-11 is closed.
 
+### P2-03 controlled exception handling (audit finding D-10)
+
+- `core/error_boundary.py` — `FailureCategory` (`data-processing`,
+  `optional-fallback`, `ui-boundary`, `external-service`, `cleanup`,
+  `defensive`), `BOUNDARY_CATEGORIES`, `VISIBLE_CATEGORIES`, `describe_exception`
+  and `record_failure`. Every broad `except Exception` carries an inline
+  `# boundary: <category>` marker; `record_failure` logs one structured line
+  (category, component, operation, exception type, identifier-only context) and
+  returns a flattened, 300-character-bounded description for a warning or gate
+  finding. Callers never pass raw cell values or document text.
+- `docs/EXCEPTION_HANDLING_AUDIT.md` is the inventory: 85 broad handlers on
+  `main` at `0601f57`, 17 narrowed to explicit tuples, 68 remaining and
+  classified (24 data-processing, 24 ui-boundary, 11 external-service,
+  6 cleanup, 3 optional-fallback) plus the visibility fixes.
+- Failures that used to be too quiet are now visible: a sheet that cannot be
+  inspected adds a run warning (not only an audit-only note); a corrupt `.xlsx`
+  in a folder run is listed in `FolderResult.unsupported` instead of
+  disappearing into «فایل قابل پردازش پیدا نشد»; a failed PDF
+  `extract_tables()` records `table_extraction_failed` and a page warning;
+  UI workers, the Tk wizard, the desktop preview and the CLI log the failure
+  they already showed the operator.
+- Narrowed (not deleted) handlers: DOCX header/footer/footnotes, PPTX title/
+  notes/chart parts, workbook close and external-link probes, defined names,
+  `Decimal` cell parsing, ranking main-period fallback, Ollama HTTP error-body
+  read, gate validation attach and template RTL defaults.
+- Deliberately silent: `AIProgress._emit` (a broken progress callback must not
+  break analysis); classified `optional-fallback`.
+- `tests/test_p2_03_exception_boundaries.py` (13 tests) enforces the marker,
+  forbids bare/`BaseException` handlers, requires every visible handler to log
+  or record, requires cleanup to re-raise, checks structured/bounded logging,
+  and exercises a corrupt DOCX, a failing sheet inspection, a corrupt workbook
+  in a folder run, a UI worker failure and an unexpected model failure (which
+  stays `AI_ANALYSIS_FAILED` with `python_analysis: executed`). Never add a
+  broad handler without a marker, and never let a data-processing catch return
+  a valid-looking result.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted
