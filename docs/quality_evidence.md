@@ -1850,3 +1850,38 @@ percent forms, and
 - The owner must run the command in `docs/P3_02_REAL_OLLAMA_VALIDATION.md` on
   Windows. P3-02 is **PASS for the sandbox real-model acceptance**, not a claim
   of owner-file acceptance.
+
+## P3-03 evidence (final Windows and real-data acceptance register)
+
+### Implemented in the sandbox [SBX]
+
+- `quality/windows_acceptance.py` defines ten owner-side scenarios and
+  evaluates each from a real artifact. It reuses the existing workflow, DOCX
+  writer/validator, document reader, P3-02 evidence and hardware status report;
+  no calculation path changed.
+- Scenario statuses are `VERIFIED`, `PARTIALLY VERIFIED`, `UNVERIFIED` and
+  `FAILED`. Inputs 1–7 require the explicit `owner_data` flag; a synthetic file
+  is at most `PARTIALLY VERIFIED`.
+- Missing OCR, Ollama/Qwen, Qt or VRAM is `UNAVAILABLE`/`UNVERIFIED`, never
+  zero. GPU offload is verified only with `size_vram > 0`.
+- Readiness is `ready_for_administrative_use` only with all ten scenarios
+  `VERIFIED` and a `RELEASE_MANIFEST.json` that matches `HEAD` and
+  `core.version`; otherwise `conditionally_ready`, `not_ready` or `unverified`.
+- Evidence is sanitized to file name, size and SHA-256; cell values, document
+  text and absolute owner paths are not written.
+- `scripts/p3_03_ui_probe.py` records the real window's RTL direction, font,
+  widget count, screenshot digest and pixel variance.
+- `tests/test_p3_03_windows_acceptance.py`: **22 passed** with real openpyxl
+  workbooks, real DOCX templates and real text/image PDFs
+  (`python -m pytest tests/test_p3_03_windows_acceptance.py -o addopts="" -q`).
+
+### Still owner-side [WIN-TARGET]
+
+- The ten real scenarios were **not** executed on the owner's Windows
+  installation. There is no owner workbook, Word template, real scanned PDF,
+  Tesseract engine, running Qwen, usable Qt runtime or GPU in this sandbox.
+- The sandbox register is `unverified`; P3-03 acceptance is
+  **UNVERIFIED / BLOCKED** until the owner runs the commands in
+  `docs/P3_03_WINDOWS_ACCEPTANCE.md`.
+- A synthetic workbook proves wiring and arithmetic only; it is not acceptance
+  of the owner's files.

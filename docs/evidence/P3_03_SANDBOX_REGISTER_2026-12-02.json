@@ -1,0 +1,539 @@
+{
+  "schema_version": "p3-03/1",
+  "generated_at": "2026-12-02T19:16:15",
+  "status": "unverified",
+  "status_label": "تأییدنشده — شواهد کافی نیست",
+  "counts": {
+    "verified": 1,
+    "partially_verified": 6,
+    "unverified": 3,
+    "failed": 0
+  },
+  "environment": {
+    "system": "Linux",
+    "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "python": "3.13.15",
+    "is_windows": false,
+    "application_version": "0.7.0",
+    "release_stage": "Phase 07",
+    "packages": {
+      "openpyxl": "3.1.5",
+      "python-docx": "1.2.0",
+      "pdfplumber": "0.11.11",
+      "pytesseract": "0.3.13",
+      "PySide6": "6.12.1",
+      "psutil": "7.2.2"
+    }
+  },
+  "release": {
+    "status": "unverified",
+    "git_head": "cf072c2b2aae06f31333aaeb069008293523f00e",
+    "application_version": "0.7.0",
+    "release_stage": "Phase 07",
+    "manifest": null,
+    "manifest_version": null,
+    "manifest_commit": null,
+    "reason": "فایل RELEASE_MANIFEST.json در بسته نصب‌شده نیست؛ تطابق نسخه با کامیت انتشار تأیید نشد."
+  },
+  "scenarios": [
+    {
+      "key": "accident_workbooks",
+      "title_fa": "کارپوشه‌های پنج‌ماهه تصادفات",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "domain",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: دامنه «accident» (انتظار «accident»).",
+          "value": "accident"
+        },
+        {
+          "name": "tables",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: 1 جدول شناسایی شد.",
+          "value": 1
+        },
+        {
+          "name": "period_months",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: 5 ماه شناسایی شد.",
+          "value": 5
+        },
+        {
+          "name": "accident_semantics",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: 3 شاخص تصادف/فوتی/مجروح تفکیک شد.",
+          "value": 3
+        },
+        {
+          "name": "quality_gate",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: دروازه باز است (وضعیت: FAIL).",
+          "value": false
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": null
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "accidents_synthetic.xlsx",
+          "bytes": 5086,
+          "sha256": "14281d96e75923ccaefeb85ea632d68cdb5b04e3d34821f902bbd1263aae4d58"
+        }
+      ],
+      "limitations": [
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "violation_workbooks",
+      "title_fa": "کارپوشه‌های پنج‌ماهه تخلفات",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "domain",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: دامنه «violation» (انتظار «violation»).",
+          "value": "violation"
+        },
+        {
+          "name": "tables",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: 1 جدول شناسایی شد.",
+          "value": 1
+        },
+        {
+          "name": "period_months",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: 5 ماه شناسایی شد.",
+          "value": 5
+        },
+        {
+          "name": "quality_gate",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: دروازه باز است (وضعیت: FAIL).",
+          "value": false
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": null
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "violations_synthetic.xlsx",
+          "bytes": 5072,
+          "sha256": "4dd08761580b02f82cd87a850165003c70f7c9fc44c4a1122cf5abef4c28d065"
+        }
+      ],
+      "limitations": [
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "historical_word_template",
+      "title_fa": "گزارش/قالب Word تاریخی",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "docx_valid",
+          "status": "pass",
+          "detail": "گزارش Word بازگشایی و معتبر شد.",
+          "value": null
+        },
+        {
+          "name": "rtl_sections",
+          "status": "pass",
+          "detail": "1 بخش راست‌به‌چپ.",
+          "value": 1
+        },
+        {
+          "name": "placeholders",
+          "status": "pass",
+          "detail": "0 جایگاه حل‌نشده.",
+          "value": 0
+        },
+        {
+          "name": "stale_figures",
+          "status": "pass",
+          "detail": "1 رقم ثابت منسوخ حذف شد.",
+          "value": 1
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": null
+        }
+      ],
+      "evidence": [
+        {
+          "name": "report.docx",
+          "bytes": 51607,
+          "sha256": "6759b7012842945a772149d001003822973a8d0a8d49f009cbbc04373f6ecf38"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "template_synthetic.docx",
+          "bytes": 36671,
+          "sha256": "f33d20c0cd209e9957e8de8e0b019091a9b6dd4d25b7d431124fc446b2c374a7"
+        },
+        {
+          "name": "accidents_synthetic.xlsx",
+          "bytes": 5086,
+          "sha256": "14281d96e75923ccaefeb85ea632d68cdb5b04e3d34821f902bbd1263aae4d58"
+        }
+      ],
+      "limitations": [
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "text_pdf",
+      "title_fa": "PDF متنی",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "text_layer",
+          "status": "pass",
+          "detail": "35 نویسه از لایه متن استخراج شد.",
+          "value": 35
+        },
+        {
+          "name": "no_ocr_needed",
+          "status": "pass",
+          "detail": "0 صفحه با OCR خوانده شد؛ PDF متنی نباید OCR لازم داشته باشد.",
+          "value": 0
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": null
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "text_synthetic.pdf",
+          "bytes": 1381,
+          "sha256": "7e6406bf19d87e1c7c53cd976faa790d0bd8d72b46f17354ed3c6358f9ddf6cf"
+        }
+      ],
+      "limitations": [
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "scanned_pdf_ocr",
+      "title_fa": "PDF اسکن‌شده (OCR)",
+      "status": "unverified",
+      "status_label": "تأییدنشده",
+      "status_en": "UNVERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "ocr_used",
+          "status": "unavailable",
+          "detail": "موتور OCR یا زبان فارسی در این میزبان در دسترس نیست؛ مقدار صفر ثبت نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "ocr_confidence",
+          "status": "unavailable",
+          "detail": "اطمینان OCR در دسترس نیست؛ صفر ثبت نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": null
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "scan_synthetic.pdf",
+          "bytes": 4056,
+          "sha256": "81d3e22421c6d50411aefe4fa630cc9f5931a0e40fd2ca3cd576562f3d1b0132"
+        }
+      ],
+      "limitations": [],
+      "errors": []
+    },
+    {
+      "key": "mixed_format_workflow",
+      "title_fa": "گردش‌کار چندقالبی",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "workbooks_analyzed",
+          "status": "pass",
+          "detail": "1 کارپوشه تحلیل شد.",
+          "value": 1
+        },
+        {
+          "name": "documents_read",
+          "status": "pass",
+          "detail": "2 سند پشتیبان خوانده شد.",
+          "value": 2
+        },
+        {
+          "name": "source_unchanged",
+          "status": "pass",
+          "detail": "گردش‌کار تأیید کرد که منبع تغییر نکرد.",
+          "value": null
+        },
+        {
+          "name": "quality_gate",
+          "status": "pass",
+          "detail": "دروازه پوشه باز است (وضعیت: PASS).",
+          "value": false
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": null
+        }
+      ],
+      "evidence": [
+        {
+          "name": "report.xlsx",
+          "bytes": 19783,
+          "sha256": "b0fb607032d688d3162ab7092849f36edd14185a1073cdc13c4c0935aa40639a"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "mixed",
+          "bytes": null,
+          "sha256": null
+        }
+      ],
+      "limitations": [
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "jalali_periods",
+      "title_fa": "دوره‌های شمسی/جلالی",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "periods",
+          "status": "pass",
+          "detail": "1 دوره شناسایی شد.",
+          "value": 1
+        },
+        {
+          "name": "months",
+          "status": "pass",
+          "detail": "5 ماه شناسایی شد.",
+          "value": 5
+        },
+        {
+          "name": "calendar",
+          "status": "pass",
+          "detail": "1 دوره شمسی و 0 دوره میلادی.",
+          "value": {
+            "jalali": 1,
+            "gregorian": 0
+          }
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": null
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "accidents_synthetic.xlsx",
+          "bytes": 5086,
+          "sha256": "14281d96e75923ccaefeb85ea632d68cdb5b04e3d34821f902bbd1263aae4d58"
+        }
+      ],
+      "limitations": [
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "real_qwen",
+      "title_fa": "استنتاج واقعی Qwen",
+      "status": "verified",
+      "status_label": "تأییدشده",
+      "status_en": "VERIFIED",
+      "owner_data": false,
+      "executed": false,
+      "checks": [
+        {
+          "name": "model_run",
+          "status": "pass",
+          "detail": "وضعیت P3-02: «verified».",
+          "value": "verified"
+        },
+        {
+          "name": "scenario_count",
+          "status": "pass",
+          "detail": "3 سناریوی مدل ثبت شد.",
+          "value": 3
+        },
+        {
+          "name": "grounded_responses",
+          "status": "pass",
+          "detail": "3 از 3 پاسخ کامل و منطبق بود.",
+          "value": {
+            "grounded": 3,
+            "total": 3
+          }
+        },
+        {
+          "name": "python_authority",
+          "status": "pass",
+          "detail": "هیچ مقدار Python تغییر نکرد.",
+          "value": true
+        },
+        {
+          "name": "evidence_date",
+          "status": "pass",
+          "detail": "شاهد در 2026-12-02T17:46:40 تولید شده است؛ تازگی آن با تاریخ اجرای ویندوز سنجیده شود.",
+          "value": "2026-12-02T17:46:40"
+        }
+      ],
+      "evidence": [
+        {
+          "name": "P3_02_REAL_RUN_2026-12-02.json",
+          "bytes": 24845,
+          "sha256": "fe38625ac6e153a0ed6d25eba2939a436a4a0586bd5419d90f3ccf1320fdccca"
+        }
+      ],
+      "inputs": [],
+      "limitations": [],
+      "errors": []
+    },
+    {
+      "key": "desktop_ui_rtl",
+      "title_fa": "رابط دسکتاپ و چیدمان RTL",
+      "status": "unverified",
+      "status_label": "تأییدنشده",
+      "status_en": "UNVERIFIED",
+      "owner_data": false,
+      "executed": false,
+      "checks": [
+        {
+          "name": "evidence",
+          "status": "unverified",
+          "detail": "شاهد probe رابط کاربری ارائه نشد؛ رندر ویندوز تأییدنشده است.",
+          "value": null
+        }
+      ],
+      "evidence": [],
+      "inputs": [],
+      "limitations": [],
+      "errors": []
+    },
+    {
+      "key": "hardware_gpu",
+      "title_fa": "سخت‌افزار و GPU Offload",
+      "status": "unverified",
+      "status_label": "تأییدنشده",
+      "status_en": "UNVERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "checks": [
+        {
+          "name": "hardware_report",
+          "status": "pass",
+          "detail": "گزارش سخت‌افزار جمع‌آوری شد.",
+          "value": null
+        },
+        {
+          "name": "cpu",
+          "status": "pass",
+          "detail": "CPU: مصرف 0.0% | 4 هسته منطقی.",
+          "value": null
+        },
+        {
+          "name": "ollama",
+          "status": "unavailable",
+          "detail": "Ollama در دسترس نیست.",
+          "value": false
+        },
+        {
+          "name": "gpu_offload",
+          "status": "unavailable",
+          "detail": "Offload تأییدنشده است؛ نبود VRAM یا مدل به صفر تبدیل نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "vram_not_invented",
+          "status": "pass",
+          "detail": "VRAM: در دسترس نیست؛ مقدار ناموجود صفر ثبت نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "windows_host",
+          "status": "warning",
+          "detail": "میزبان شاهد: .",
+          "value": ""
+        }
+      ],
+      "evidence": [],
+      "inputs": [],
+      "limitations": [],
+      "errors": []
+    }
+  ],
+  "limitations": [
+    "شاهد خارجی (JSON) توسط مالک تولید و ارائه می‌شود؛ این رجیستر آن را بازبینی ساختاری می‌کند، نه امضای رمزنگاری‌شده.",
+    "اجرای ویندوز، رندر Word، OCR، GPU و رابط دسکتاپ فقط با شاهد همان میزبان تأیید می‌شوند.",
+    "فایل‌های خصوصی مالک هرگز در رجیستر کپی نمی‌شوند؛ فقط نام، اندازه و SHA-256 ثبت می‌شود.",
+    "مقدار در دسترس نبودن هیچ‌گاه صفر ثبت نمی‌شود."
+  ],
+  "errors": []
+}

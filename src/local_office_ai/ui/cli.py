@@ -28,6 +28,7 @@ from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
 from local_office_ai.quality import (
     ACCEPTANCE_EXIT_CODES,
     ExitCode,
+    SCENARIO_KEYS,
     exit_code_for_run_status,
 )
 from local_office_ai.reporting import (
@@ -177,6 +178,47 @@ def build_parser() -> argparse.ArgumentParser:
         "--acceptance-dir",
         help="پوشه نوشتن گزارش حسابرسی پذیرش (JSON و Markdown)",
     )
+    parser.add_argument(
+        "--windows-acceptance",
+        action="store_true",
+        help=(
+            "تولید رجیستر پذیرش نهایی P3-03 برای ده سناریوی ویندوز/داده واقعی؛ "
+            "هر سناریو جداگانه تأیید، جزئی یا تأییدنشده گزارش می‌شود"
+        ),
+    )
+    parser.add_argument(
+        "--windows-input",
+        dest="windows_inputs",
+        action="append",
+        metavar="SCENARIO=PATH",
+        help=(
+            "ورودی یک سناریوی پذیرش، مثال accident_workbooks=accidents.xlsx؛ "
+            "قابل تکرار. کلیدها: " + "، ".join(SCENARIO_KEYS)
+        ),
+    )
+    parser.add_argument(
+        "--windows-evidence",
+        dest="windows_evidence",
+        action="append",
+        metavar="SCENARIO=PATH",
+        help=(
+            "شاهد JSON یک سناریو (real_qwen، desktop_ui_rtl، hardware_gpu)؛ "
+            "مثال real_qwen=docs/evidence/P3_02_REAL_RUN.json"
+        ),
+    )
+    parser.add_argument(
+        "--windows-owner-data",
+        help="سناریوهایی که ورودی آن‌ها داده واقعی مالک است (جدا‌شده با کاما)",
+    )
+    parser.add_argument(
+        "--windows-live-ai",
+        action="store_true",
+        help="در نبود شاهد P3-02، اجرای زنده سه سناریوی Qwen را امتحان کن",
+    )
+    parser.add_argument(
+        "--release-manifest",
+        help="مسیر RELEASE_MANIFEST.json برای تطبیق نسخه نصب‌شده با کامیت انتشار",
+    )
     parser.add_argument("--yes", "-y", action="store_true", help="تأیید خودکار ساختار مشکوک")
     parser.add_argument("--gui", action="store_true", help="اجرای رابط گرافیکی")
     parser.add_argument("--root", help="ریشه پروژه (پیش‌فرض: محل همین بسته)")
@@ -215,6 +257,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.acceptance:
         return _run_acceptance(settings, args)
+
+    if args.windows_acceptance:
+        return _run_windows_acceptance(settings, args)
 
     if args.folder:
         return _run_folder(settings, args, profile, report_date=report_date)
@@ -518,6 +563,68 @@ def _run_acceptance(settings, args) -> int:
     for error in report.errors:
         print(f"خطا: {error}", file=sys.stderr)
     return int(ACCEPTANCE_EXIT_CODES.get(report.status, ExitCode.FAILED))
+
+
+def _parse_scenario_entries(values: list[str] | None) -> tuple[dict[str, list[Path]], list[str]]:
+    """Parse repeated ``SCENARIO=PATH`` options without guessing a scenario."""
+
+    mapping: dict[str, list[Path]] = {}
+    errors: list[str] = []
+    for raw in values or []:
+        if "=" not in raw:
+            errors.append(f"ورودی «{raw}» باید به شکل SCENARIO=PATH باشد.")
+            continue
+        key, _, value = raw.partition("=")
+        key = key.strip()
+        if key not in SCENARIO_KEYS:
+            errors.append(f"سناریوی ناشناخته: «{key}».")
+            continue
+        path = Path(value.strip()).expanduser()
+        if not path.exists():
+            errors.append(f"مسیر پیدا نشد: {path}")
+            continue
+        mapping.setdefault(key, []).append(path)
+    return mapping, errors
+
+
+def _run_windows_acceptance(settings, args) -> int:
+    from local_office_ai.quality.windows_acceptance import WindowsAcceptanceRunner
+
+    inputs, input_errors = _parse_scenario_entries(args.windows_inputs)
+    evidence_map, evidence_errors = _parse_scenario_entries(args.windows_evidence)
+    evidence = {key: paths[0] for key, paths in evidence_map.items()}
+    errors = input_errors + evidence_errors
+    if errors:
+        for message in errors:
+            print(f"خطا: {message}", file=sys.stderr)
+        return int(ExitCode.USAGE)
+    owner_data = [
+        item.strip()
+        for item in (args.windows_owner_data or "").split(",")
+        if item.strip()
+    ]
+    runner = WindowsAcceptanceRunner(
+        settings,
+        progress=(lambda message: None) if args.quiet else print,
+    )
+    register = runner.run(
+        inputs=inputs,
+        evidence=evidence,
+        owner_data=owner_data,
+        live_ai=args.windows_live_ai,
+        release_manifest=args.release_manifest,
+    )
+    output_dir = Path(args.acceptance_dir) if args.acceptance_dir else settings.output_dir
+    json_path, markdown_path = register.write(output_dir)
+    print("")
+    print(f"آمادگی نهایی: {register.status_label}")
+    for scenario in register.scenarios:
+        print(f"  [{scenario.status}] {scenario.title_fa}")
+    print(f"رجیستر JSON: {json_path}")
+    print(f"رجیستر Markdown: {markdown_path}")
+    for error in register.errors:
+        print(f"خطا: {error}", file=sys.stderr)
+    return register.exit_code
 
 
 def _list_models(settings) -> int:
