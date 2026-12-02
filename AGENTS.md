@@ -1141,6 +1141,28 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   payloads, real Qwen behaviour) are documented in
   `docs/P2_04_PROMPT_INJECTION_DEFENSE.md`; never claim complete security.
 
+### P3-02 real Ollama/Qwen runtime validation
+
+- `ai/runtime_validation.py` probes `/api/version`, `/api/tags`, `/api/show`
+  and `/api/ps`, then runs three scenarios through the existing service and
+  analyzer: a short administrative question, a complex analytical
+  interpretation and a real `FolderWorkflow` multi-file run.
+- Each record keeps model id, request/conversation id, measured token counts,
+  durations, thinking mode, completion state, validation result, a digest of
+  the Python facts, the allowed-number count and the model contribution. A
+  missing token count stays `Unavailable`; nothing is estimated.
+- `verified` requires all three scenarios `AI_ANALYSIS_COMPLETED`, grounded,
+  with measured output tokens, a Qwen identity from `/api/show`, unchanged
+  Python snapshots and — for the folder scenario — the model summary found in
+  the delivered workbook. `partial`, `failed` and `unverified` are explicit;
+  `unverified` is never success.
+- `scripts/p3_02_real_ollama_validation.py` exits 0/3/4/2 for
+  verified/partial/failed/unverified. The opt-in
+  `tests/test_p3_02_real_ollama.py` skips without a real model.
+- Sandbox status: **UNVERIFIED** (no Ollama binary and connection refused on
+  127.0.0.1:11434). The three real-model records must be produced by the owner
+  on Windows. See `docs/P3_02_REAL_OLLAMA_VALIDATION.md`.
+
 ### Instructions for the next AI agent
 
 1. Fetch the repository and start from the branch that contains the latest accepted

@@ -1765,3 +1765,49 @@ Not verified here: real Qwen behaviour on the owner's Windows target, and the
 Qt follow-up test (skipped for the missing runtime library). Residual risks are
 listed in `docs/P2_04_PROMPT_INJECTION_DEFENSE.md`; this stage does not claim
 complete security.
+
+## P3-02 evidence (real Ollama/Qwen runtime validation)
+
+### Implemented [SBX]
+
+- `ai/runtime_validation.py` probes the real service (`/api/version`, `/api/tags`,
+  `/api/show`, `/api/ps`) and runs three scenarios through the existing
+  `AIChatService` / `AIAnalyzer` / `FolderWorkflow`: a short administrative
+  question, a complex analytical interpretation and a multi-file run.
+- Every record keeps model id, request and conversation ids, measured token
+  counts, durations, thinking mode, completion state, validation result, a
+  digest of the Python facts, the allowed-number count and the actual model
+  contribution. A missing count is `Unavailable`; nothing is estimated.
+- `verified` requires all three scenarios `AI_ANALYSIS_COMPLETED`, grounded,
+  with measured output tokens, a Qwen identity from `/api/show`, unchanged
+  Python snapshots and the model summary found in the delivered folder
+  workbook. `partial`, `failed` and `unverified` are explicit; `unverified`
+  never means success.
+- `scripts/p3_02_real_ollama_validation.py` exits 0/3/4/2 for
+  verified/partial/failed/unverified. `tests/test_p3_02_real_ollama.py` is the
+  opt-in real-model test and skips without Ollama/Qwen.
+
+### Sandbox evidence [SBX]
+
+```bash
+python scripts/p3_02_real_ollama_validation.py --json /tmp/p3_02_unverified.json --markdown /tmp/p3_02_unverified.md
+# status: unverified; exit 2; no Ollama service at 127.0.0.1:11434
+
+python -m pytest tests/test_p3_02_runtime_validation.py -o addopts="" -q
+# 16 passed
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 869 passed, 9 skipped, 36 deselected
+```
+
+The 16 focused tests use the shared in-process HTTP server. They verify the
+harness contract, grounding rejection, timeout/empty/offline fallback, retry
+and cancellation; they are not real-model evidence.
+
+### Not verified [WIN-TARGET]
+
+- The three real `qwen3.5:9b` execution records. The sandbox has no Ollama
+  binary and the service port is closed.
+- Real token counts, real thinking mode, real model quality and GPU placement.
+- The owner must run the command in `docs/P3_02_REAL_OLLAMA_VALIDATION.md` on
+  Windows. Until then P3-02 remains **UNVERIFIED**, not passed.
