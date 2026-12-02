@@ -1127,8 +1127,9 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   and `reporting/specification.py` never print an ungrounded model narrative as
   the executive summary of an XLSX or Word report; the report says the model
   text was rejected. `quality/evidence.py` keeps a rejected answer as telemetry
-  only, so it never becomes a `CLM-*` claim in the evidence register, and the
-  desktop follow-up prompt does not reuse a rejected summary.
+  only, so it never becomes a `CLM-*` claim in the evidence register. The
+  desktop follow-up prompt fences Python statistics in `VERIFIED_FACTS` and
+  extracted text in `UNTRUSTED_DOCUMENT`, and does not reuse a rejected summary.
 - `tests/test_p2_04_prompt_injection.py` (60 tests; the Qt follow-up test skips
   without the Qt runtime libraries) covers sanitisation, fence balancing,
   English/Persian/obfuscated payloads (including tatweel and digit variants),

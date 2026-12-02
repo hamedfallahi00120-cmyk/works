@@ -67,8 +67,10 @@ before the payload is embedded.
   model text was rejected and only Python figures are authoritative.
 - `quality/evidence.py` — `add_narrative` keeps a rejected answer as telemetry
   only: it never becomes a `CLM-*` claim in the delivered evidence register.
-- `ui/desktop/workers.py` — a rejected previous summary is not fed back into the
-  document-set follow-up prompt.
+- `ui/desktop/workers.py` — the document-set follow-up prompt puts Python
+  statistics inside a `<<<VERIFIED_FACTS nonce=…>>>` fence and extracted source
+  text inside `<<<UNTRUSTED_DOCUMENT nonce=…>>>`; a rejected previous summary is
+  not fed back into the follow-up prompt.
 
 ## Behaviour on the acceptance payload
 
@@ -129,7 +131,8 @@ real DOCX files and the in-process fake Ollama server:
 - document-set end-to-end: verified statistics vs untrusted text, missing data
   kept, per-source signals, indirect table-cell injection, trust boundary line;
 - hard-truncated prompt still closes the fence with the minimal system prompt;
-- desktop follow-up chat over a document set fences the extracted snippets and
+- desktop follow-up chat over a document set fences the statistics in
+  `VERIFIED_FACTS` and the extracted snippets in `UNTRUSTED_DOCUMENT`, and
   enables strict grounding (skipped when the Qt runtime libraries are absent);
 - hardening: case-insensitive marker escaping, ZWNJ/spacing claim variants,
   tatweel/digit obfuscation, legitimate Persian text preserved unchanged,
@@ -140,10 +143,10 @@ Commands:
 
 ```bash
 python -m pytest tests/test_p2_04_prompt_injection.py -o addopts="" -q
-# 59 passed, 1 skipped (PySide6 needs libEGL.so.1; the Qt test skips)
+# 60 passed (Qt runtime available; without libEGL the Qt test skips: 59 + 1)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
-# 833 passed, 7 skipped, 36 deselected
+# 856 passed, 1 skipped, 38 deselected (Qt runtime available)
 ```
 
 ## Windows / real-model status

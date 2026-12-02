@@ -409,6 +409,7 @@ class ChatWorker(_StageMixin, QThread):
             build_untrusted_block,
             fit_untrusted_blocks,
             new_nonce,
+            render_verified_facts,
             sanitize_untrusted_text,
         )
         from local_office_ai.excel.normalization import canonical_number
@@ -463,11 +464,14 @@ class ChatWorker(_StageMixin, QThread):
             block_id="followup-context",
             nonce=nonce,
         )
+        fenced_verified = render_verified_facts(verified_text, nonce)
         blocks, _ = fit_untrusted_blocks(
-            [block], max(500, budget.max_context_chars - len(verified_text) - 300), nonce=nonce
+            [block],
+            max(500, budget.max_context_chars - len(fenced_verified) - 300),
+            nonce=nonce,
         )
         context = (
-            verified_text
+            fenced_verified
             + "\n\n"
             + TRUST_NOTICE_FA.format(nonce=nonce)
             + "\n"

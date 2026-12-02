@@ -1740,17 +1740,20 @@ Implemented:
   rejection and that only Python figures are authoritative.
 - `quality/evidence.py` — a rejected model answer stays telemetry only and never
   becomes a `CLM-*` claim in the delivered evidence register.
-- `ui/desktop/workers.py` — the document-set follow-up chat fences extracted
-  snippets, enables strict grounding and does not reuse a rejected summary.
+- `ui/desktop/workers.py` — the document-set follow-up chat fences Python
+  statistics in `VERIFIED_FACTS` and extracted snippets in `UNTRUSTED_DOCUMENT`,
+  enables strict grounding and does not reuse a rejected summary. CI caught the
+  missing statistics fence (the Qt test skips on Linux without libEGL); it is
+  fixed and the test now asserts the statistics line inside the fence.
 
 Sandbox evidence (synthetic workbooks/DOCX, fake Ollama HTTP server):
 
 ```bash
 python -m pytest tests/test_p2_04_prompt_injection.py -o addopts="" -q
-# 59 passed, 1 skipped (PySide6: libEGL.so.1 unavailable in this container)
+# 60 passed (Qt runtime available; without libEGL: 59 passed, 1 skipped)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
-# 833 passed, 7 skipped, 36 deselected
+# 856 passed, 1 skipped, 38 deselected (Qt runtime available)
 ```
 
 Not verified here: real Qwen behaviour on the owner's Windows target, and the

@@ -806,9 +806,12 @@ def test_desktop_followup_fences_extracted_document_text(ollama_settings, fake_o
     system, user = body["messages"][0]["content"], body["messages"][1]["content"]
     assert INJECTION_EN not in system
     assert "مرز اعتماد" in system
+    verified_open = user.index("<<<VERIFIED_FACTS")
+    verified_close = user.index("<<<END_VERIFIED_FACTS", verified_open)
+    assert verified_open < user.index("sum=46") < verified_close
     opening = user.rindex("<<<UNTRUSTED_DOCUMENT", 0, user.index(INJECTION_EN))
     assert opening < user.index(INJECTION_EN) < user.index("<<<END_UNTRUSTED_DOCUMENT", opening)
-    assert user.index("<<<VERIFIED_FACTS") < opening
+    assert verified_close < opening
     assert reply.ai["response"]["is_grounded"] is False
 
 
