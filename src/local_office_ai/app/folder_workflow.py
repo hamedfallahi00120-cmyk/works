@@ -80,7 +80,6 @@ from local_office_ai.reporting.specification import (
     ReportGenerationResult,
     ReportSpecification,
 )
-from local_office_ai.reporting.xlsx_report import XlsxReportWriter
 
 LOGGER = get_logger(__name__)
 
@@ -787,22 +786,8 @@ class FolderWorkflow:
                     generated_at=report_date or datetime.now(),
                 )
                 content.ensure_valid()
-                xlsx = XlsxReportWriter(
-                    font_family=self.settings.docx_font or None,
-                    fallback_font=self.settings.docx_fallback_font or None,
-                ).build(content, specification.output_path)
-                generation = ReportGenerationResult(
-                    output_path=xlsx.output_path,
-                    output_format=OutputFormat.XLSX,
-                    writer="XlsxReportWriter",
-                    warnings=list(xlsx.warnings),
-                    content_validated=True,
-                    evidence=intent.evidence,
-                    mode="analytical",
-                    sections_written=xlsx.sheets_written,
-                    tables_written=len(content.tables),
-                    charts_written=xlsx.charts_written,
-                    font=xlsx.font,
+                generation = ReportGenerator(self.settings).generate(
+                    specification, content=content
                 )
                 result.report = generation
                 result.output_path = str(generation.output_path)

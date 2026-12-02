@@ -38,6 +38,8 @@ SUPPORTED_PROFILES = {"clean", "audit", "analytical"}
 _EXCEL_SHEET_BY_KEYWORD = (
     ("چندمنبع", "مقایسه چندمنبعی"),
     ("منبع", "ثبت منابع"),
+    ("شواهد", "ثبت شواهد"),
+    ("ردیابی", "ثبت شواهد"),
     ("روند", "تحلیل روند"),
     ("دوره", "تحلیل دوره"),
     ("کیفیت", "اعتبارسنجی و هشدارها"),
@@ -1266,6 +1268,9 @@ class ReportContent:
             ReportRow("فایل منبع", source_file),
             ReportRow("تاریخ گزارش", stamp),
             ReportRow("درخواست کاربر", request or "—"),
+            ReportRow("تعداد منابع", _decimal_text(len(sources))),
+            ReportRow("تعداد شواهد", _decimal_text(len(evidence_register))),
+            ReportRow("تعداد نمودار", _decimal_text(len(charts))),
         ]
         sections: list[ReportSection] = [ReportSection("شناسنامه گزارش", identity_rows)]
         metric_rows = [
@@ -1861,6 +1866,52 @@ class ReportContent:
         )
 
     # ------------------------------------------------------------------ #
+    def evidence_table(self) -> "ReportTable | None":
+        """Return the shared provenance table for both renderers.
+
+        The Excel renderer already writes this table on its «ثبت شواهد»
+        worksheet; the Word renderer uses the same method as an appendix so
+        the same evidence IDs and source addresses are delivered in both
+        formats.
+        """
+
+        if not self.evidence:
+            return None
+        return ReportTable(
+            "ثبت شواهد",
+            [
+                "شناسه شاهد",
+                "نوع ادعا",
+                "شرح",
+                "منبع",
+                "نشانی منبع",
+                "مقدار",
+                "روش",
+                "اعتبارسنجی Python",
+                "اطمینان",
+                "محدودیت‌ها",
+            ],
+            [
+                [
+                    record.evidence_id,
+                    record.claim_type,
+                    record.statement,
+                    record.source,
+                    record.source_address or "—",
+                    record.value or "—",
+                    record.method or "—",
+                    record.validation or "—",
+                    f"{record.confidence:.2f}",
+                    "؛ ".join(record.limitations) or "—",
+                ]
+                for record in self.evidence
+            ],
+            caption="هر نتیجه تحلیلی به شناسه شاهد و نشانی منبع آن متصل است.",
+            table_id="TBL-EVIDENCE",
+            evidence_id="E-EVIDENCE",
+            excel_sheet="ثبت شواهد",
+        )
+
     def placeholder_values(self) -> dict[str, str]:
         """Return only validated values that a template may display."""
 
@@ -1940,9 +1991,15 @@ class ReportContent:
         for record in self.evidence:
             for text in (
                 record.evidence_id,
+                record.claim_type,
                 record.statement,
                 record.value,
+                record.source,
                 record.source_address,
+                record.method,
+                record.validation,
+                f"{record.confidence:.2f}",
+                "؛ ".join(record.limitations),
             ):
                 numbers |= _canonical_numbers_in(text)
         for dataset in self.datasets:

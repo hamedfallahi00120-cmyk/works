@@ -20,6 +20,21 @@ from local_office_ai.reporting.generator import (
     ReportGenerationPlan,
     ReportGenerator,
 )
+from local_office_ai.reporting.parity import (
+    ReportParity,
+    compare_deliverables,
+    content_numeric_claims,
+    extract_artifact_numbers,
+    source_values_in_content,
+)
+from local_office_ai.reporting.renderers import (
+    ClassicXlsxRenderer,
+    DocxRenderer,
+    RenderResult,
+    ReportRenderer,
+    XlsxRenderer,
+    renderer_for,
+)
 from local_office_ai.reporting.fonts import FontResolution, resolve_docx_font
 from local_office_ai.reporting.specification import (
     ReportContent,
@@ -57,6 +72,8 @@ from local_office_ai.reporting.xlsx_report import XlsxReportResult, XlsxReportWr
 
 __all__ = [
     "ChartSeries",
+    "ClassicXlsxRenderer",
+    "DocxRenderer",
     "DocxReportResult",
     "DocxReportWriter",
     "DocxTemplateRenderer",
@@ -80,6 +97,8 @@ __all__ = [
     "ReportGenerationResult",
     "ReportGenerator",
     "ReportOccasion",
+    "ReportParity",
+    "ReportRenderer",
     "ReportRow",
     "ReportSection",
     "ReportSource",
@@ -90,12 +109,16 @@ __all__ = [
     "StaticNumericLiteral",
     "TableInfo",
     "TemplateRenderResult",
+    "RenderResult",
     "TemplateRewritePlan",
+    "XlsxRenderer",
     "XlsxReportResult",
     "XlsxReportWriter",
     "analyze_template_history",
     "apply_template_rewrite",
     "build_report_charts",
+    "compare_deliverables",
+    "content_numeric_claims",
     "detect_requested_formats",
     "ensure_extension_matches",
     "ensure_valid_docx",
@@ -103,5 +126,8 @@ __all__ = [
     "inspect_docx_template",
     "resolve_docx_font",
     "resolve_output_intent",
+    "renderer_for",
+    "source_values_in_content",
+    "extract_artifact_numbers",
     "validate_docx_output",
 ]
