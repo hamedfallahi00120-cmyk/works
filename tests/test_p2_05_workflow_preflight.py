@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook, load_workbook
 
+from local_office_ai.app.document_set_workflow import DocumentSetWorkflow
 from local_office_ai.app.folder_workflow import FolderWorkflow
 from local_office_ai.app.workflow import ExcelIntelligenceWorkflow, WorkflowOptions
 from local_office_ai.core.exceptions import EngineError, ProcessingAborted
@@ -37,6 +38,17 @@ def _year_columns(path: Path) -> Path:
         ("شاخص د", 200, 250),
     ):
         sheet.append([indicator, old, new])
+    workbook.save(path)
+    return path
+
+
+def _period_columns_book(path: Path) -> Path:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "داده"
+    sheet.append(["شرح", "تعداد 1403", "تعداد 1404"])
+    for name, old, new in (("الف", 10, 20), ("ب", 30, 40), ("ج", 50, 60)):
+        sheet.append([name, old, new])
     workbook.save(path)
     return path
 
@@ -138,6 +150,18 @@ def test_folder_output_equal_source_fails_before_analysis(
         )
 
 
+def test_document_set_output_equal_source_fails_before_analysis(
+    settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _workbook(tmp_path / "data.xlsx")
+    _block_analysis(monkeypatch)
+
+    with pytest.raises(EngineError):
+        DocumentSetWorkflow(settings).run(
+            paths=[source], output=source, use_ai=False
+        )
+
+
 def test_folder_summary_reports_row_indicator_comparisons(
     settings, tmp_path: Path
 ) -> None:
@@ -154,6 +178,21 @@ def test_folder_summary_reports_row_indicator_comparisons(
     assert int(summary["سری‌های دوره‌ای (ماهانه)"]) == 0
     assert int(summary["شاخص‌های مشترک سری ماهانه"]) == 0
     assert int(summary["ستون‌های دارای آمار توصیفی"]) >= 1
+
+
+def test_folder_summary_does_not_count_text_or_period_columns_as_indicators(
+    settings, tmp_path: Path
+) -> None:
+    source = _period_columns_book(tmp_path / "period-columns.xlsx")
+    result = FolderWorkflow(settings).run(
+        tmp_path, sources=[source], output=tmp_path / "period-report.xlsx", use_ai=False
+    )
+
+    summary = _summary(Path(result.output_path))
+    # Three row indicators; the descriptive ``شرح`` column and the two
+    # period-specific ``تعداد 1403/1404`` columns are not indicators.
+    assert int(summary["شاخص‌های عددی شناسایی‌شده"]) == 3
+    assert int(summary["سری‌های دوره‌ای (ماهانه)"]) == 2
 
 
 def test_folder_summary_keeps_monthly_series_counts(settings, tmp_path: Path) -> None:

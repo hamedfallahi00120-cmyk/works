@@ -34,6 +34,7 @@ from local_office_ai.ai.telemetry import (
 )
 from local_office_ai.core.exceptions import AIResponseError, AIServiceError, EngineError, ProcessingAborted
 from local_office_ai.core.logging_config import get_logger
+from local_office_ai.core.path_safety import conflicting_source, normalize_path
 from local_office_ai.core.settings import Settings
 from local_office_ai.excel.normalization import canonical_number
 from local_office_ai.ingestion.models import ExtractedDocument, ExtractedTable
@@ -227,6 +228,24 @@ class DocumentSetWorkflow:
         if len(unique) > 100:
             raise EngineError("در هر نوبت حداکثر ۱۰۰ فایل قابل پردازش است. فایل‌ها را در چند دسته جدا کنید.")
 
+        # Preflight: refuse an output that names a source before any source is
+        # read or analyzed.  The target is reused by the writer later.
+        requested_output_path = normalize_path(
+            ensure_xlsx_delivery(
+                output_path=output,
+                default_output_path=self._default_output(),
+                explicit_format=output_format,
+                request_text=request or "",
+                context="گزارش چندمنبعی",
+            )
+        )
+        conflict = conflicting_source(requested_output_path, unique)
+        if conflict is not None:
+            raise EngineError(
+                "مسیر خروجی با یکی از فایل‌های ورودی یکسان است؛ "
+                f"خروجی در مسیر دیگری ذخیره شود: {conflict}"
+            )
+
         result = DocumentSetResult(folder=source_label, request=(request or "").strip())
         ai_required = bool(require_ai or request_requires_ai(request))
         result.ai_requested = bool(use_ai)
@@ -402,13 +421,6 @@ class DocumentSetWorkflow:
             )
             return result
 
-        requested_output_path = ensure_xlsx_delivery(
-            output_path=output,
-            default_output_path=self._default_output(),
-            explicit_format=output_format,
-            request_text=result.request,
-            context="گزارش چندمنبعی",
-        )
         staging_output_path = publication_staging_path(requested_output_path)
         from local_office_ai.excel.mixed_report_writer import MixedReportWriter
 

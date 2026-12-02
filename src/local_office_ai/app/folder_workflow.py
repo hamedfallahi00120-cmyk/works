@@ -104,6 +104,13 @@ def _indicator_key(value: Any) -> str:
     return " ".join(str(value or "").split()).casefold()
 
 
+def _series_has_total(series: Any) -> bool:
+    return any(
+        getattr(cell, "total", None) is not None
+        for cell in getattr(series, "cells", None) or []
+    )
+
+
 def _numeric_indicator_names(result: FolderResult) -> list[str]:
     """Distinct numeric indicator labels across every analyzed source.
 
@@ -128,8 +135,15 @@ def _numeric_indicator_names(result: FolderResult) -> list[str]:
         if analysis is None:
             continue
         integration = getattr(analysis, "integration", None)
-        for name in getattr(integration, "metric_names", None) or []:
-            add(name)
+        for series in getattr(integration, "series", None) or []:
+            metric = str(getattr(series, "metric", "") or "")
+            # A period-specific column (``تعداد 1403``) belongs to the period
+            # series, not to the indicator list.  A text column that reached
+            # the matrix has no computed total and is not numeric either.
+            if not metric or parse_period(metric) is not None:
+                continue
+            if _series_has_total(series):
+                add(metric)
         indicators = getattr(analysis, "indicator_periods", None)
         for name in getattr(indicators, "metric_names", None) or []:
             add(name)
@@ -194,11 +208,17 @@ def _source_conflict_count(result: FolderResult) -> int:
 
 def _period_series_count(result: FolderResult, merged: PeriodIntegration | None) -> int:
     if merged is not None:
-        return len(getattr(merged, "series", None) or [])
+        return sum(
+            1
+            for series in getattr(merged, "series", None) or []
+            if _series_has_total(series)
+        )
     return sum(
-        len(getattr(item.integration, "series", None) or [])
+        1
         for item in result.files
         if item.integration is not None
+        for series in getattr(item.integration, "series", None) or []
+        if _series_has_total(series)
     )
 
 
