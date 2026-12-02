@@ -147,6 +147,9 @@ python -m pytest tests/test_p2_04_prompt_injection.py -o addopts="" -q
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
 # 856 passed, 1 skipped, 38 deselected (Qt runtime available)
+
+# Windows CI (Qt available): 855 passed, 2 skipped, 38 deselected
+# run 46892953428, commit 05b2b86
 ```
 
 ## Windows / real-model status

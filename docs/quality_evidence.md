@@ -1756,6 +1756,11 @@ python -m pytest tests -o addopts="" -q -m "not requires_sample"
 # 856 passed, 1 skipped, 38 deselected (Qt runtime available)
 ```
 
+CI (GitHub Actions, Windows / Python 3.14.7, Qt runtime available):
+`855 passed, 2 skipped, 38 deselected` — run
+[46892953428](https://github.com/hamedfallahi2021-collab/works/actions/runs/46892953428),
+commit `05b2b86`.
+
 Not verified here: real Qwen behaviour on the owner's Windows target, and the
 Qt follow-up test (skipped for the missing runtime library). Residual risks are
 listed in `docs/P2_04_PROMPT_INJECTION_DEFENSE.md`; this stage does not claim
