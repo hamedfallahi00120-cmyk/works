@@ -160,6 +160,25 @@ class ScenarioRecord:
             "ai_contribution": dict(self.ai_contribution),
             "python_authority": dict(self.python_authority),
             "telemetry": list(self.telemetry),
+            "reliability": {
+                "retry_count": sum(
+                    int(item.get("retry_count") or 0)
+                    for item in self.telemetry
+                    if isinstance(item, dict)
+                ),
+                "attempts": sum(
+                    int(item.get("attempts") or 0)
+                    for item in self.telemetry
+                    if isinstance(item, dict)
+                ),
+                "done_reasons": sorted(
+                    {
+                        str(item.get("done_reason"))
+                        for item in self.telemetry
+                        if isinstance(item, dict) and item.get("done_reason")
+                    }
+                ),
+            },
             "wall_seconds": round(self.wall_seconds, 3),
             "error": self.error or UNAVAILABLE,
             "grounded": self.grounded,
@@ -406,15 +425,16 @@ def _telemetry_tokens(telemetry: Iterable[dict[str, Any]]) -> dict[str, Any]:
     output = [
         item["output_tokens"] for item in records if isinstance(item.get("output_tokens"), int)
     ]
+    prompt_complete = bool(records) and len(prompt) == len(records)
+    output_complete = bool(records) and len(output) == len(records)
+    complete = prompt_complete and output_complete
     return {
-        "prompt_tokens": sum(prompt) if prompt else UNAVAILABLE,
-        "output_tokens": sum(output) if output else UNAVAILABLE,
-        "total_tokens": (sum(prompt) + sum(output)) if (prompt or output) else UNAVAILABLE,
-        "measured_records": len(prompt) + len(output),
+        "prompt_tokens": sum(prompt) if prompt_complete else UNAVAILABLE,
+        "output_tokens": sum(output) if output_complete else UNAVAILABLE,
+        "total_tokens": (sum(prompt) + sum(output)) if complete else UNAVAILABLE,
+        "measured_fields": len(prompt) + len(output),
         "records": len(records),
-        "measurement_complete": bool(records)
-        and len(prompt) == len(records)
-        and len(output) == len(records),
+        "measurement_complete": complete,
     }
 
 
@@ -587,6 +607,8 @@ def _contribution(
         "mode": mode,
         "verdict": verdict,
         "content_chars": len(content),
+        "content_digest": _digest(content),
+        "model_text_excerpt": content[:1200],
         "findings_count": len(response.get("findings") or []),
         "recommendations_count": len(response.get("recommendations") or []),
         "grounded": grounded,

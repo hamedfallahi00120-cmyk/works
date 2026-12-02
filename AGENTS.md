@@ -1149,19 +1149,41 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   interpretation and a real `FolderWorkflow` multi-file run.
 - Each record keeps model id, request/conversation id, measured token counts,
   durations, thinking mode, completion state, validation result, a digest of
-  the Python facts, the allowed-number count and the model contribution. A
-  missing token count stays `Unavailable`; nothing is estimated.
+  the Python facts, the allowed-number count, a bounded model-text excerpt, the
+  actual model contribution and retry/attempt/done-reason reliability fields.
+  A missing token count stays `Unavailable`; a partial total is never reported
+  as a total; nothing is estimated.
 - `verified` requires all three scenarios `AI_ANALYSIS_COMPLETED`, grounded,
   with measured output tokens, a Qwen identity from `/api/show`, unchanged
   Python snapshots and — for the folder scenario — the model summary found in
   the delivered workbook. `partial`, `failed` and `unverified` are explicit;
   `unverified` is never success.
 - `scripts/p3_02_real_ollama_validation.py` exits 0/3/4/2 for
-  verified/partial/failed/unverified. The opt-in
-  `tests/test_p3_02_real_ollama.py` skips without a real model.
-- Sandbox status: **UNVERIFIED** (no Ollama binary and connection refused on
-  127.0.0.1:11434). The three real-model records must be produced by the owner
-  on Windows. See `docs/P3_02_REAL_OLLAMA_VALIDATION.md`.
+  verified/partial/failed/unverified and accepts `--timeout-seconds`,
+  `--num-predict` and `--think`. The opt-in `tests/test_p3_02_real_ollama.py`
+  skips without a real model.
+- Verified real run in this sandbox on 2026-12-02: Ollama 0.40.19,
+  `qwen3.5:9b` (qwen35, 9.0B, Q4_K_M, CPU `size_vram=0`), three scenarios
+  `AI_ANALYSIS_COMPLETED` and grounded, 457/490/404 output tokens, zero
+  unsupported numbers, zero changed Python values, folder summary delivered in
+  the workbook, and one real HTTP 500 retry in the folder call. Evidence:
+  `docs/evidence/P3_02_REAL_RUN_2026-12-02.json` and
+  `docs/P3_02_REAL_OLLAMA_VALIDATION.md`.
+- The run used `--think false` explicitly because the sandbox is CPU-only; the
+  model advertises thinking and the owner must verify the default `auto`
+  policy on Windows. Owner files, Windows rendering and GPU placement remain
+  owner-side checks.
+- `ai/response_validator.py` now uses `_claims_mismatch`: a verified match
+  reported as «اختلاف صفر» / «مغایرتی وجود ندارد» is not a fabricated
+  discrepancy, while a positive «اختلاف ۵ واحدی» / «مغایرت جدی» still fails.
+  This false positive was found by the real Qwen run.
+- `allowed_numbers` now carries the workbook and per-sheet structure/period
+  confidence in both ratio and percent forms. A real Qwen answer quoted the
+  Python confidence `0.38`, which Python had computed but the allow-list only
+  held as `38`; that false negative is fixed and guarded by
+  `test_allowed_numbers_include_structure_confidence`. A second opt-in pytest
+  run then passed all three scenarios with 33 approved numbers.
+
 
 ### Instructions for the next AI agent
 

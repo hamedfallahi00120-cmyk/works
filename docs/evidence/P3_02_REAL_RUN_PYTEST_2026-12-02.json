@@ -1,0 +1,610 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-02T18:37:26",
+  "status": "verified",
+  "reason": "هر سه سناریو با مدل واقعی، پاسخ منطبق و ارقام Python اجرا شد.",
+  "environment": {
+    "python": "3.13.15",
+    "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41"
+  },
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434",
+    "status": "available",
+    "version": "0.40.19",
+    "selected_model": "qwen3.5:9b",
+    "models": [
+      {
+        "name": "qwen3.5:9b",
+        "size_gb": 6.1,
+        "family": "qwen35",
+        "parameter_size": "9.0B",
+        "quantization": "Q4_K_M",
+        "modified_at": "2026-12-02T17:06:29.134110254Z"
+      }
+    ],
+    "model_identity": {
+      "family": "qwen35",
+      "families": [
+        "qwen35"
+      ],
+      "parameter_size": "9.0B",
+      "quantization_level": "Q4_K_M",
+      "format": "gguf",
+      "capabilities": [
+        "completion",
+        "vision",
+        "tools",
+        "thinking"
+      ],
+      "model_info_digest": "14826e5a3d02a65bbf40233d32128cedccdec1ab071a0f3d70e29cf89bc1d858"
+    },
+    "identity_verified": true,
+    "model_is_qwen": true,
+    "running_models": {
+      "loaded": true,
+      "name": "qwen3.5:9b",
+      "size": 6452129298,
+      "size_vram": 0,
+      "context_length": 8192,
+      "expires_at": "2026-12-02T18:35:07.922380432Z"
+    },
+    "loaded_model": {
+      "loaded": true,
+      "name": "qwen3.5:9b",
+      "size": 6452129298,
+      "size_vram": 0,
+      "context_length": 8192,
+      "expires_at": "2026-12-02T18:35:07.922380432Z"
+    },
+    "error": "Unavailable",
+    "error_kind": "Unavailable",
+    "identity_error": "Unavailable"
+  },
+  "scenarios": [
+    {
+      "key": "short_admin_question",
+      "title_fa": "پرسش کوتاه اداری",
+      "operation": "quick_question",
+      "status": "AI_ANALYSIS_COMPLETED",
+      "mode": "model",
+      "model": "qwen3.5:9b",
+      "request_id": "10e4603ba26c",
+      "conversation_id": "85a20dd666834092",
+      "thinking_mode": "disabled",
+      "completion_state": "AI_ANALYSIS_COMPLETED",
+      "tokens": {
+        "prompt_tokens": 2499,
+        "output_tokens": 337,
+        "total_tokens": 2836,
+        "measured_fields": 2,
+        "records": 1,
+        "measurement_complete": true
+      },
+      "duration": {
+        "load_duration_seconds": 0.001,
+        "prompt_evaluation_duration_seconds": 127.3424,
+        "inference_duration_seconds": 59.467,
+        "total_duration_seconds": 186.9435,
+        "client_elapsed_seconds": 186.9445
+      },
+      "validation": {
+        "is_grounded": true,
+        "parsed_as_json": true,
+        "unsupported_numbers": [],
+        "contradictions": [],
+        "warnings": [],
+        "risk_level": "medium",
+        "findings_count": 5,
+        "recommendations_count": 3,
+        "missing_data_count": 5,
+        "policy": {
+          "tolerance": "0",
+          "rounding": "none",
+          "currency_agnostic": true,
+          "scale_units": true,
+          "description": "مقایسه Decimal استاندارد؛ اختلاف مجاز صفر؛ بدون گردکردن؛ واحد پول و واحد مقیاس (هزار/میلیون/میلیارد/همت) پیش از مقایسه نرمال می‌شوند."
+        }
+      },
+      "python_facts": {
+        "fact_keys": [
+          "accident_semantics",
+          "audits_of_declared_totals",
+          "data_gaps",
+          "dataset_profile",
+          "domain",
+          "file",
+          "important_anomalies",
+          "indicator_periods",
+          "loan_institutions",
+          "multi_source",
+          "period_analysis",
+          "primary_table",
+          "reconciliation",
+          "reconciliation_counts",
+          "request_answers",
+          "request_text",
+          "rules",
+          "sample_rows",
+          "statistical_reconciliation",
+          "trust_boundary",
+          "unit_separation",
+          "verified_calculations_from_python",
+          "workbook_intelligence"
+        ],
+        "calculation_labels": [
+          "contract_repayment_sum",
+          "installments_sum",
+          "loan_count",
+          "obligations_sum",
+          "principal_sum"
+        ],
+        "calculation_sample": {
+          "loan_count": 0,
+          "principal_sum": "0",
+          "installments_sum": "0",
+          "obligations_sum": "0",
+          "contract_repayment_sum": "0"
+        },
+        "dataset_columns": 3,
+        "dataset_rows": null,
+        "allowed_numbers_count": 33,
+        "allowed_numbers_digest": "d7fb71e4ec5eb999f83d7fe1cc7c095bbb974f4459d3fc3e35d7893a082dea13",
+        "facts_digest": "62dbc45afea4f25e43eef9a9fd299fcd155a8fb6252306710ebaad71b1b84af2",
+        "context_chars": 8956,
+        "degraded": false,
+        "trim_reasons": [
+          "sample_rows",
+          "important_anomalies",
+          "dataset_profile"
+        ]
+      },
+      "ai_contribution": {
+        "mode": "model",
+        "verdict": "grounded_model_narrative",
+        "content_chars": 717,
+        "content_digest": "6d4067cda5a4d885eb7e1fef67db11f0353a714034fc08bd3f24bcbe24be0879",
+        "model_text_excerpt": "تحلیل داده‌های جدول «آمار 1404» نشان می‌دهد که کل تعداد ثبت‌شده برابر 540 است و جمع تفصیلی با مقدار کل مطابقت دارد. دامنه تحلیل شامل گزارش‌های آماری در دوره 1404 است. محاسبات وام/تعهدات صفر هستند و هیچ شواهدی برای فعالیت وام وجود ندارد. کل تعداد شاخص‌ها برابر 540 است. جمع تفصیلی ستون «تعداد» با مقدار کل مطابقت دارد (اختلاف صفر). دامنه تحلیل محدود به گزارش‌های آماری در دوره 1404 است. هیچ داده‌ای برای محاسبه شاخص‌های وام یا تعهدات وجود ندارد. ستون یا برچسب منطقه/معبر در جدول پیدا نشد و محدوده جغرافیایی تأیید نشده است. برای تحلیل دقیق‌تر، فایل مرجع جهت تأیید محدوده جغرافیایی نیاز است. دوره ماهانه شناسایی نشد؛ بنابراین مقایسه زمانی امکان‌پذیر نیست. از نتیجه‌گیری علّی پرهیز شود و تنها روابط مشاهده‌شده گزارش گردد.",
+        "findings_count": 5,
+        "recommendations_count": 3,
+        "grounded": true,
+        "unsupported_numbers": [],
+        "python_values_referenced": [
+          "1404",
+          "540",
+          "0",
+          "1",
+          "5"
+        ],
+        "python_values_referenced_count": 5,
+        "differs_from_offline_summary": true,
+        "offline_fallback_used": false,
+        "narrative_admitted_to_report": true,
+        "delivered_in_report": null
+      },
+      "python_authority": {
+        "intact": true,
+        "baseline_available": true,
+        "checked_values": 21,
+        "changed_values": [],
+        "model_numbers_outside_python": [],
+        "statement": "همه ارقام گزارش از محاسبات Python آمده‌اند و مدل هیچ مقداری را تغییر نداد."
+      },
+      "telemetry": [
+        {
+          "request_id": "10e4603ba26c",
+          "conversation_id": "85a20dd666834092",
+          "model_name": "qwen3.5:9b",
+          "operation_type": "quick_question",
+          "thinking_mode": "disabled",
+          "stream": false,
+          "started_at": "2026-12-02T18:28:38",
+          "finished_at": "2026-12-02T18:31:45",
+          "prompt_tokens": 2499,
+          "output_tokens": 337,
+          "total_tokens": 2836,
+          "load_duration_seconds": 0.00102483,
+          "prompt_evaluation_duration_seconds": 127.342387,
+          "inference_duration_seconds": 59.467037,
+          "total_duration_seconds": 186.943505525,
+          "completion_status": "AI_ANALYSIS_COMPLETED",
+          "retry_count": 0,
+          "error": "Unavailable",
+          "final_response_usage": "content",
+          "attempts": 1,
+          "done": true,
+          "done_reason": "stop",
+          "thinking_chars": 0,
+          "content_chars": 945,
+          "prompt_chars": 7140,
+          "estimated_prompt_tokens": 4760,
+          "context_chars": 4230,
+          "context_trim_reasons": [
+            "dataset_profile",
+            "medium_payload_trim"
+          ],
+          "context_degraded": true
+        }
+      ],
+      "reliability": {
+        "retry_count": 0,
+        "attempts": 1,
+        "done_reasons": [
+          "stop"
+        ]
+      },
+      "wall_seconds": 186.951,
+      "error": "Unavailable",
+      "grounded": true,
+      "measured_output_tokens": true,
+      "verified_contribution": true
+    },
+    {
+      "key": "complex_analytical_interpretation",
+      "title_fa": "تفسیر تحلیلی پیچیده",
+      "operation": "specialist_analysis",
+      "status": "AI_ANALYSIS_COMPLETED",
+      "mode": "model",
+      "model": "qwen3.5:9b",
+      "request_id": "8892cee5cb1b",
+      "conversation_id": "22140eb44950498b",
+      "thinking_mode": "disabled",
+      "completion_state": "AI_ANALYSIS_COMPLETED",
+      "tokens": {
+        "prompt_tokens": 2524,
+        "output_tokens": 423,
+        "total_tokens": 2947,
+        "measured_fields": 2,
+        "records": 1,
+        "measurement_complete": true
+      },
+      "duration": {
+        "load_duration_seconds": 0.001,
+        "prompt_evaluation_duration_seconds": 128.5363,
+        "inference_duration_seconds": 75.9853,
+        "total_duration_seconds": 204.642,
+        "client_elapsed_seconds": 204.643
+      },
+      "validation": {
+        "is_grounded": true,
+        "parsed_as_json": true,
+        "unsupported_numbers": [],
+        "contradictions": [],
+        "warnings": [],
+        "risk_level": "medium",
+        "findings_count": 4,
+        "recommendations_count": 3,
+        "missing_data_count": 6,
+        "policy": {
+          "tolerance": "0",
+          "rounding": "none",
+          "currency_agnostic": true,
+          "scale_units": true,
+          "description": "مقایسه Decimal استاندارد؛ اختلاف مجاز صفر؛ بدون گردکردن؛ واحد پول و واحد مقیاس (هزار/میلیون/میلیارد/همت) پیش از مقایسه نرمال می‌شوند."
+        }
+      },
+      "python_facts": {
+        "fact_keys": [
+          "accident_semantics",
+          "audits_of_declared_totals",
+          "data_gaps",
+          "dataset_profile",
+          "domain",
+          "file",
+          "important_anomalies",
+          "indicator_periods",
+          "loan_institutions",
+          "multi_source",
+          "period_analysis",
+          "primary_table",
+          "reconciliation",
+          "reconciliation_counts",
+          "request_answers",
+          "request_text",
+          "rules",
+          "sample_rows",
+          "statistical_reconciliation",
+          "trust_boundary",
+          "unit_separation",
+          "verified_calculations_from_python",
+          "workbook_intelligence"
+        ],
+        "calculation_labels": [
+          "contract_repayment_sum",
+          "installments_sum",
+          "loan_count",
+          "obligations_sum",
+          "principal_sum"
+        ],
+        "calculation_sample": {
+          "loan_count": 0,
+          "principal_sum": "0",
+          "installments_sum": "0",
+          "obligations_sum": "0",
+          "contract_repayment_sum": "0"
+        },
+        "dataset_columns": 3,
+        "dataset_rows": null,
+        "allowed_numbers_count": 33,
+        "allowed_numbers_digest": "d7fb71e4ec5eb999f83d7fe1cc7c095bbb974f4459d3fc3e35d7893a082dea13",
+        "facts_digest": "62dbc45afea4f25e43eef9a9fd299fcd155a8fb6252306710ebaad71b1b84af2",
+        "context_chars": 8956,
+        "degraded": false,
+        "trim_reasons": [
+          "sample_rows",
+          "important_anomalies",
+          "dataset_profile"
+        ]
+      },
+      "ai_contribution": {
+        "mode": "model",
+        "verdict": "grounded_model_narrative",
+        "content_chars": 962,
+        "content_digest": "cb69ab90519fc66d9f9f900d8fc3352847008881f53ff9ebe9606ad1603973d6",
+        "model_text_excerpt": "تحلیل داده‌های جدول «آمار 1404» نشان می‌دهد که ساختار فایل با اطمینان پایین (0.38) شناسایی شده است. در این دوره، مجموع تعداد موارد ثبت‌شده برابر 540 است که جمع تفصیلی اجزا نیز دقیقاً با آن مطابقت دارد (تطبیق موفق). با این حال، تطبیق ماهانه انجام نشده و داده‌های لازم برای مقایسه دوره‌ای یا محاسبه میانگین در بسته داده موجود نیست. همچنین، ستون شناسنده جغرافیایی (منطقه/معبر) یافت نشد که مانع از تحلیل مکانی می‌شود. مجموع کل تعداد موارد برابر 540 است و جمع تفصیلی اجزا با آن مطابقت دارد. تطبیق ماهانه برای دوره شناسایی شده انجام نشده است. ستون یا برچسب مربوط به منطقه جغرافیایی در داده‌ها یافت نشد. شاخص‌های حیاتی شامل تعداد فوتی، جرحی، خسارتی و شمارش افراد آسیب‌دیده در منابع موجود نیستند. برای تحلیل دقیق‌تر، فایل مرجع حاوی ستون منطقه/معبر باید به داده‌ها اضافه شود. شاخص‌های فوت و جرح که در بسته داده موجود نیستند، نیازمند جمع‌آوری از منابع دیگر یا اصلاح فرآیند استخراج هستند. به دلیل عدم تطبیق ماهانه و نبود داده‌های دوره‌ای، امکان تحلیل روند زمانی وجود ندارد.",
+        "findings_count": 4,
+        "recommendations_count": 3,
+        "grounded": true,
+        "unsupported_numbers": [],
+        "python_values_referenced": [
+          "0.38",
+          "1404",
+          "540",
+          "38",
+          "0",
+          "1",
+          "3",
+          "5"
+        ],
+        "python_values_referenced_count": 8,
+        "differs_from_offline_summary": true,
+        "offline_fallback_used": false,
+        "narrative_admitted_to_report": true,
+        "delivered_in_report": null
+      },
+      "python_authority": {
+        "intact": true,
+        "baseline_available": true,
+        "checked_values": 21,
+        "changed_values": [],
+        "model_numbers_outside_python": [],
+        "statement": "همه ارقام گزارش از محاسبات Python آمده‌اند و مدل هیچ مقداری را تغییر نداد."
+      },
+      "telemetry": [
+        {
+          "request_id": "8892cee5cb1b",
+          "conversation_id": "22140eb44950498b",
+          "model_name": "qwen3.5:9b",
+          "operation_type": "specialist_analysis",
+          "thinking_mode": "disabled",
+          "stream": false,
+          "started_at": "2026-12-02T18:31:46",
+          "finished_at": "2026-12-02T18:35:10",
+          "prompt_tokens": 2524,
+          "output_tokens": 423,
+          "total_tokens": 2947,
+          "load_duration_seconds": 0.00096348,
+          "prompt_evaluation_duration_seconds": 128.53633,
+          "inference_duration_seconds": 75.985331,
+          "total_duration_seconds": 204.642011433,
+          "completion_status": "AI_ANALYSIS_COMPLETED",
+          "retry_count": 0,
+          "error": "Unavailable",
+          "final_response_usage": "content",
+          "attempts": 1,
+          "done": true,
+          "done_reason": "stop",
+          "thinking_chars": 0,
+          "content_chars": 1229,
+          "prompt_chars": 7194,
+          "estimated_prompt_tokens": 4796,
+          "context_chars": 4230,
+          "context_trim_reasons": [
+            "dataset_profile",
+            "medium_payload_trim"
+          ],
+          "context_degraded": true
+        }
+      ],
+      "reliability": {
+        "retry_count": 0,
+        "attempts": 1,
+        "done_reasons": [
+          "stop"
+        ]
+      },
+      "wall_seconds": 204.65,
+      "error": "Unavailable",
+      "grounded": true,
+      "measured_output_tokens": true,
+      "verified_contribution": true
+    },
+    {
+      "key": "multi_file_analysis",
+      "title_fa": "تحلیل چندفایلی",
+      "operation": "folder_analysis",
+      "status": "AI_ANALYSIS_COMPLETED",
+      "mode": "model",
+      "model": "qwen3.5:9b",
+      "request_id": "f1cc43e3e466",
+      "conversation_id": "09987b21335c4342",
+      "thinking_mode": "disabled",
+      "completion_state": "AI_ANALYSIS_COMPLETED",
+      "tokens": {
+        "prompt_tokens": 1059,
+        "output_tokens": 482,
+        "total_tokens": 1541,
+        "measured_fields": 2,
+        "records": 1,
+        "measurement_complete": true
+      },
+      "duration": {
+        "load_duration_seconds": 0.0008,
+        "prompt_evaluation_duration_seconds": 53.8858,
+        "inference_duration_seconds": 81.1855,
+        "total_duration_seconds": 135.1597,
+        "client_elapsed_seconds": 135.1606
+      },
+      "validation": {
+        "is_grounded": true,
+        "parsed_as_json": true,
+        "unsupported_numbers": [],
+        "contradictions": [],
+        "warnings": [],
+        "risk_level": "medium",
+        "findings_count": 10,
+        "recommendations_count": 4,
+        "missing_data_count": 5,
+        "policy": {
+          "tolerance": "0",
+          "rounding": "none",
+          "currency_agnostic": true,
+          "scale_units": true,
+          "description": "مقایسه Decimal استاندارد؛ اختلاف مجاز صفر؛ بدون گردکردن؛ واحد پول و واحد مقیاس (هزار/میلیون/میلیارد/همت) پیش از مقایسه نرمال می‌شوند."
+        }
+      },
+      "python_facts": {
+        "fact_keys": [
+          "accident_semantics",
+          "data_gaps",
+          "dataset_profile",
+          "domain",
+          "file",
+          "indicator_periods",
+          "multi_source",
+          "note",
+          "period_analysis",
+          "request_answers",
+          "request_text",
+          "statistical_reconciliation",
+          "verified_calculations_from_python"
+        ],
+        "calculation_labels": [
+          "contract_repayment_sum",
+          "installments_sum",
+          "loan_count",
+          "obligations_sum",
+          "principal_sum"
+        ],
+        "calculation_sample": {
+          "loan_count": 0,
+          "principal_sum": "0",
+          "installments_sum": "0",
+          "obligations_sum": "0",
+          "contract_repayment_sum": "0"
+        },
+        "dataset_columns": 0,
+        "dataset_rows": null,
+        "allowed_numbers_count": 33,
+        "allowed_numbers_digest": "2a95ac7095c222153d658a09df5ecfb145ae08d839f35779d877125833dc5dd1",
+        "facts_digest": "a2c2f548d278dcff3598a1f31b642645c221ef7ec1cdc87f9a1149bfe930aa3b",
+        "context_chars": 6678,
+        "degraded": true,
+        "trim_reasons": [
+          "sample_rows",
+          "important_anomalies",
+          "dataset_profile",
+          "medium_payload_trim",
+          "compact_payload_last_resort"
+        ]
+      },
+      "ai_contribution": {
+        "mode": "model",
+        "verdict": "grounded_model_narrative",
+        "content_chars": 1118,
+        "content_digest": "b0d3a42741833d53525fafa7a0bc6687b7d98509fd547425daf56fe39881d302",
+        "model_text_excerpt": "تحلیل فایل شهریور_1404.xlsx در حوزه گزارش‌های آماری انجام شد. داده‌های محاسبه شده توسط پایتون نشان می‌دهد که تعداد وام‌ها، مجموع اصل وام‌ها، اقساط و تعهدات صفر هستند. ساختار جدول شامل 3 سطر و 3 ستون است و هیچ سلول یا سطر خالی یا تکراری وجود ندارد. با این حال، وضعیت معنایی برای شاخص تصادف هشدار (WARNING) دارد زیرا مقادیر عددی آن در داده‌های محاسبه شده موجود نیستند و فقط آدرس سلول B6 شناسایی شده است. تعداد وام‌های ثبت‌شده: 0 مجموع اصل وام‌ها: 0 مجموع اقساط ماهانه وام‌ها: 0 مجموع تعهدات ماهانه: 0 مجموع بازپرداخت قراردادی: 0 نسبت داده‌های گمشده در جدول: 0.0% تعداد سطرهای خالی: 0 تعداد ستون‌های خالی: 0 تعداد ردیف‌های تکراری: 0 تعداد سلول‌های نامعتبر: 0 بررسی دستی فایل شهریور_1404.xlsx برای اطمینان از عدم وجود داده در سلول B6 (تصادف) ضروری است، زیرا محاسبات پایتون مقدار عددی را نشان ندادند. نیاز به بررسی منبع داده‌های تصادف برای تکمیل فیلدهای گمشده (فوت، جرح، خسارت) وجود دارد. با توجه به اینکه دامنه تحلیل 'گزارش‌های آماری' است و وام اجازه داده نشده (loan_allowed: false)، تمرکز باید بر روی شاخص‌های تصادف باشد که در حال حاضر ناقص هستند. عدم شناسایی دوره ماهانه دقیق در پاسخ درخواست نیازمند شفاف‌سازی بیشتر است.",
+        "findings_count": 10,
+        "recommendations_count": 4,
+        "grounded": true,
+        "unsupported_numbers": [],
+        "python_values_referenced": [
+          "1404",
+          "140",
+          "0",
+          "1",
+          "3"
+        ],
+        "python_values_referenced_count": 5,
+        "differs_from_offline_summary": true,
+        "offline_fallback_used": false,
+        "narrative_admitted_to_report": true,
+        "delivered_in_report": true
+      },
+      "python_authority": {
+        "intact": true,
+        "baseline_available": true,
+        "checked_values": 21,
+        "changed_values": [],
+        "model_numbers_outside_python": [],
+        "statement": "همه ارقام گزارش از محاسبات Python آمده‌اند و مدل هیچ مقداری را تغییر نداد."
+      },
+      "telemetry": [
+        {
+          "request_id": "f1cc43e3e466",
+          "conversation_id": "09987b21335c4342",
+          "model_name": "qwen3.5:9b",
+          "operation_type": "single_file_analysis",
+          "thinking_mode": "disabled",
+          "stream": false,
+          "started_at": "2026-12-02T18:35:11",
+          "finished_at": "2026-12-02T18:37:26",
+          "prompt_tokens": 1059,
+          "output_tokens": 482,
+          "total_tokens": 1541,
+          "load_duration_seconds": 0.00080724,
+          "prompt_evaluation_duration_seconds": 53.885751,
+          "inference_duration_seconds": 81.18547,
+          "total_duration_seconds": 135.15967292,
+          "completion_status": "AI_ANALYSIS_COMPLETED",
+          "retry_count": 0,
+          "error": "Unavailable",
+          "final_response_usage": "content",
+          "attempts": 1,
+          "done": true,
+          "done_reason": "stop",
+          "thinking_chars": 0,
+          "content_chars": 1339,
+          "prompt_chars": 2971,
+          "estimated_prompt_tokens": 1981,
+          "context_chars": 6678,
+          "context_trim_reasons": [
+            "medium_payload_trim",
+            "compact_payload_last_resort"
+          ],
+          "context_degraded": true,
+          "used_in_output": true
+        }
+      ],
+      "reliability": {
+        "retry_count": 0,
+        "attempts": 1,
+        "done_reasons": [
+          "stop"
+        ]
+      },
+      "wall_seconds": 135.754,
+      "error": "Unavailable",
+      "grounded": true,
+      "measured_output_tokens": true,
+      "verified_contribution": true
+    }
+  ],
+  "claims": {
+    "real_ollama_connected": true,
+    "model_identity_verified": true,
+    "model_is_qwen": true,
+    "model_identifier": "qwen3.5:9b",
+    "scenarios_executed": 3,
+    "scenarios_with_verified_contribution": 3,
+    "numerical_authority_python": true,
+    "token_counts_measured": true,
+    "model_text_delivered_in_report": true,
+    "offline_fallback_observed": false
+  },
+  "limitations": [
+    "A synthetic or sanitized workbook only exercises the pipeline; it is not acceptance of the owner's real files.",
+    "Windows rendering, GPU placement and real Qwen quality remain owner-side checks.",
+    "An `Unavailable` token count means Ollama did not return it; it is never replaced by an estimate.",
+    "A model narrative is admitted only when every quoted number is in the Python allow-list."
+  ]
+}

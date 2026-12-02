@@ -123,6 +123,11 @@ def test_harness_records_three_grounded_scenarios(ollama_settings, fake_ollama):
         assert data["python_facts"]["facts_digest"]
         assert data["ai_contribution"]["verdict"] == "grounded_model_narrative"
         assert data["ai_contribution"]["narrative_admitted_to_report"] is True
+        assert data["ai_contribution"]["model_text_excerpt"]
+        assert len(data["ai_contribution"]["model_text_excerpt"]) <= 1200
+        assert data["ai_contribution"]["content_digest"]
+        assert data["reliability"]["attempts"] >= 1
+        assert data["reliability"]["done_reasons"]
         if data["key"] == "multi_file_analysis":
             assert data["ai_contribution"]["delivered_in_report"] is True
         assert data["python_authority"]["intact"] is True
@@ -229,7 +234,21 @@ def test_telemetry_tokens_never_invent_a_count():
     assert summary["prompt_tokens"] == "Unavailable"
     assert summary["output_tokens"] == "Unavailable"
     assert summary["total_tokens"] == "Unavailable"
-    assert summary["measured_records"] == 0
+    assert summary["measured_fields"] == 0
+    assert summary["measurement_complete"] is False
+
+
+def test_telemetry_tokens_refuse_a_partial_total():
+    summary = _telemetry_tokens(
+        [
+            {"prompt_tokens": 100, "output_tokens": 20},
+            {"prompt_tokens": 50, "output_tokens": "Unavailable"},
+        ]
+    )
+    assert summary["prompt_tokens"] == 150
+    assert summary["output_tokens"] == "Unavailable"
+    assert summary["total_tokens"] == "Unavailable"
+    assert summary["measurement_complete"] is False
 
 
 # --------------------------------------------------------------------------- #
@@ -283,3 +302,18 @@ def test_synthetic_fixture_is_a_real_workbook(tmp_path: Path):
     assert sheet["A1"].value.startswith("گزارش")
     assert sheet["A3"].value == "شاخص"
     assert sheet["B4"].value == 300
+
+
+def test_allowed_numbers_include_structure_confidence(tmp_path: Path, settings):
+    from decimal import Decimal
+
+    from local_office_ai.ai.context_builder import allowed_numbers
+    from local_office_ai.app.workflow import ExcelIntelligenceWorkflow
+    from local_office_ai.excel.normalization import canonical_number
+
+    path = build_validation_workbook(tmp_path / "sample.xlsx")
+    analysis = ExcelIntelligenceWorkflow(settings).analyze_only(path)
+    allowed = allowed_numbers(analysis)
+    confidence = Decimal(str(analysis.structure_confidence))
+    assert canonical_number(confidence) in allowed
+    assert canonical_number(confidence * 100) in allowed

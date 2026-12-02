@@ -109,6 +109,60 @@ def test_validator_flags_contradiction():
     assert response.contradictions
 
 
+def test_validator_accepts_zero_difference_wording():
+    response = validate_response(
+        json.dumps(
+            {
+                "summary": "تطبیق جمع تفصیلی با کل موفق است (اختلاف صفر).",
+                "findings": [],
+                "missing_data": [],
+                "recommendations": [],
+            },
+            ensure_ascii=False,
+        ),
+        allowed_numbers=set(),
+        mismatch_exists=False,
+    )
+    assert response.is_grounded
+    assert not response.contradictions
+
+
+def test_validator_accepts_negated_mismatch():
+    response = validate_response(
+        json.dumps(
+            {
+                "summary": "هیچ مغایرتی وجود ندارد و بدون اختلاف است.",
+                "findings": [],
+                "missing_data": [],
+                "recommendations": [],
+            },
+            ensure_ascii=False,
+        ),
+        allowed_numbers=set(),
+        mismatch_exists=False,
+    )
+    assert response.is_grounded
+    assert not response.contradictions
+
+
+def test_validator_still_flags_a_positive_mismatch():
+    response = validate_response(
+        json.dumps(
+            {
+                "summary": "اختلاف ۵ واحدی بین دو منبع وجود دارد.",
+                "findings": [],
+                "missing_data": [],
+                "recommendations": [],
+            },
+            ensure_ascii=False,
+        ),
+        allowed_numbers={"5"},
+        mismatch_exists=False,
+    )
+    assert not response.is_grounded
+    assert response.contradictions
+
+
 def test_validator_non_json_falls_back():
     response = validate_response("این پاسخ JSON نیست", allowed_numbers=set(), mismatch_exists=True)
     assert not response.parsed_as_json

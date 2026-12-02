@@ -50,9 +50,50 @@ def main() -> int:
     parser.add_argument("--folder", type=Path, default=None, help="Folder for the multi-file scenario")
     parser.add_argument("--json", type=Path, default=None, help="Write the JSON evidence here")
     parser.add_argument("--markdown", type=Path, default=None, help="Write the Markdown evidence here")
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=None,
+        help="Override every Ollama timeout (useful on CPU-only hosts)",
+    )
+    parser.add_argument(
+        "--num-predict",
+        type=int,
+        default=None,
+        help="Override the output token budget for both thinking and normal answers",
+    )
+    parser.add_argument(
+        "--think",
+        choices=("auto", "true", "false"),
+        default=None,
+        help="Force thinking on/off; 'auto' keeps the per-operation policy",
+    )
+    parser.add_argument(
+        "--num-ctx",
+        type=int,
+        default=None,
+        help="Override the Ollama context window",
+    )
     args = parser.parse_args()
 
     settings = load_settings()
+    if args.timeout_seconds is not None:
+        settings.ollama_timeout_seconds = args.timeout_seconds
+        for field in (
+            "ollama_timeout_short_seconds",
+            "ollama_timeout_single_file_seconds",
+            "ollama_timeout_multi_file_seconds",
+            "ollama_timeout_specialist_seconds",
+            "ollama_timeout_report_seconds",
+        ):
+            setattr(settings, field, args.timeout_seconds)
+    if args.num_predict is not None:
+        settings.ollama_num_predict = args.num_predict
+        settings.ollama_num_predict_thinking = args.num_predict
+    if args.think is not None:
+        settings.ollama_think = args.think
+    if args.num_ctx is not None:
+        settings.ollama_num_ctx = args.num_ctx
     report = run_validation(
         settings,
         model=args.model,
