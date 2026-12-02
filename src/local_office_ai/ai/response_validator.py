@@ -19,12 +19,32 @@ from local_office_ai.core.logging_config import get_logger
 from local_office_ai.excel.normalization import (
     canonical_number,
     extract_numeric_claims,
+    normalize_digits,
     parse_number,
+    strip_invisible,
+    unify_letters,
 )
 
 LOGGER = get_logger(__name__)
 
 MISMATCH_WORDS = ("مغایرت", "مغایر", "اختلاف", "discrepancy", "mismatch")
+_MISMATCH_NEGATIONS = (
+    "صفر",
+    "بدون",
+    "هیچ",
+    "عدم",
+    "نبود",
+    "نیست",
+    "ندارد",
+    "ندارند",
+    "نشد",
+    "no ",
+    "not ",
+    "zero",
+    "without",
+    "none",
+    "never",
+)
 REQUIRED_KEYS = ("summary", "findings", "missing_data", "recommendations")
 
 
@@ -103,6 +123,27 @@ def _strip_code_fence(content: str) -> str:
     return text.strip()
 
 
+def _claims_mismatch(text: str) -> bool:
+    """Return True only for a positive mismatch claim.
+
+    Qwen naturally reports a verified match as «اختلاف صفر» or
+    «مغایرتی وجود ندارد».  Those sentences are the opposite of a fabricated
+    discrepancy, so a bare keyword search must not flag them.
+    """
+    normalized = unify_letters(strip_invisible(normalize_digits(text))).lower()
+    if not any(word in normalized for word in MISMATCH_WORDS):
+        return False
+    for sentence in re.split(r"[.!?؟\n؛;]+", normalized):
+        for match in re.finditer("|".join(MISMATCH_WORDS), sentence):
+            start = max(0, match.start() - 35)
+            end = min(len(sentence), match.end() + 35)
+            window = sentence[start:end]
+            if any(token in window for token in _MISMATCH_NEGATIONS):
+                continue
+            return True
+    return False
+
+
 def _as_list(value: Any) -> list[str]:
     if value is None:
         return []
@@ -179,8 +220,7 @@ def validate_response(
             )
 
     if not mismatch_exists:
-        lowered = response.all_text
-        if any(word in lowered for word in MISMATCH_WORDS):
+        if _claims_mismatch(response.all_text):
             response.contradictions.append(
                 "مدل از مغایرت/اختلاف سخن گفته اما حسابرسی Python مغایرتی ثبت نکرده است."
             )
@@ -231,7 +271,7 @@ def validate_text_response(
                 "اعتبارسنجی سخت‌گیرانه فعال بود (متن منبع حاوی دستور مشکوک): "
                 "هیچ عدد کوچک یا درصدی بدون تأیید Python پذیرفته نشد."
             )
-    if not mismatch_exists and any(word in response.all_text for word in MISMATCH_WORDS):
+    if not mismatch_exists and _claims_mismatch(response.all_text):
         response.contradictions.append(
             "مدل از مغایرت/اختلاف سخن گفته اما حسابرسی Python مغایرتی ثبت نکرده است."
         )

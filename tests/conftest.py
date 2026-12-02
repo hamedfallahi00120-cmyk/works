@@ -185,6 +185,12 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, {"models": owner.models})
             return
+        if self.path == "/api/version":
+            self._send(200, {"version": owner.version})
+            return
+        if self.path == "/api/ps":
+            self._send(200, {"models": owner.running_models})
+            return
         self._send(404, {"error": "not found"})
 
     def _stream(self, body: dict, content: str, thinking: str, done_reason: str) -> None:
@@ -244,7 +250,11 @@ class _Handler(BaseHTTPRequestHandler):
         owner.requests.append(("POST", self.path))
         owner.last_body = body
         if self.path == "/api/show":
-            self._send(200, {"details": {"family": "qwen"}})
+            requested = str(body.get("name") or "")
+            if requested and "qwen" not in requested.lower():
+                self._send(200, {"details": {"family": "llama", "parameter_size": "8B"}})
+                return
+            self._send(200, owner.show_payload)
             return
         if self.path not in {"/api/chat", "/api/generate"}:
             self._send(404, {"error": "not found"})
@@ -315,6 +325,28 @@ class FakeOllamaServer:
         self.models = [
             {"name": "qwen3.5:9b", "size": 6_000_000_000, "details": {"family": "qwen3", "parameter_size": "9B"}},
             {"name": "llama3:8b", "size": 4_000_000_000, "details": {"family": "llama"}},
+        ]
+        self.version = "0.12.3"
+        self.show_payload = {
+            "details": {
+                "family": "qwen3",
+                "families": ["qwen3"],
+                "parameter_size": "9B",
+                "quantization_level": "Q4_K_M",
+                "format": "gguf",
+            },
+            "model_info": {"general.architecture": "qwen3"},
+            "capabilities": ["completion", "tools"],
+        }
+        self.running_models = [
+            {
+                "name": "qwen3.5:9b",
+                "model": "qwen3.5:9b",
+                "size": 6_000_000_000,
+                "size_vram": 5_000_000_000,
+                "context_length": 8192,
+                "expires_at": "2026-01-01T00:00:00Z",
+            }
         ]
         self.chat_content = json.dumps(
             {

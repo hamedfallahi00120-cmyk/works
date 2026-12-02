@@ -1212,6 +1212,13 @@ def allowed_numbers(analysis: AnalysisResult) -> set[str]:
     from local_office_ai.excel.normalization import canonical_number
 
     allowed: set[str] = set()
+    structure_confidence = getattr(analysis, "structure_confidence", None)
+    if isinstance(structure_confidence, (int, float)) and not isinstance(
+        structure_confidence, bool
+    ):
+        confidence_value = Decimal(str(structure_confidence))
+        allowed.add(canonical_number(confidence_value))
+        allowed.add(canonical_number(confidence_value * 100))
     for calculation in analysis.calculations:
         if isinstance(calculation.value, Decimal):
             allowed.add(canonical_number(calculation.value))
@@ -1412,6 +1419,14 @@ def allowed_numbers(analysis: AnalysisResult) -> set[str]:
             _extend_generic_numbers(sheet.generic, allowed)
         for value in (sheet.row_count, sheet.column_count):
             allowed.add(str(value))
+        for value in (
+            getattr(sheet, "confidence", None),
+            getattr(sheet, "period_confidence", None),
+        ):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                confidence_value = Decimal(str(value))
+                allowed.add(canonical_number(confidence_value))
+                allowed.add(canonical_number(confidence_value * 100))
         for value in (sheet.sheet_years, sheet.title_years, sheet.subheader_years):
             for year in value:
                 if str(year).isdigit():

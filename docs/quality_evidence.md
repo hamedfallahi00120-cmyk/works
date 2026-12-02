@@ -1765,3 +1765,88 @@ Not verified here: real Qwen behaviour on the owner's Windows target, and the
 Qt follow-up test (skipped for the missing runtime library). Residual risks are
 listed in `docs/P2_04_PROMPT_INJECTION_DEFENSE.md`; this stage does not claim
 complete security.
+
+## P3-02 evidence (real Ollama/Qwen runtime validation)
+
+### Implemented [SBX]
+
+- `ai/runtime_validation.py` probes the real service (`/api/version`, `/api/tags`,
+  `/api/show`, `/api/ps`) and runs three scenarios through the existing
+  `AIChatService` / `AIAnalyzer` / `FolderWorkflow`: a short administrative
+  question, a complex analytical interpretation and a multi-file run.
+- Every record keeps model id, request and conversation ids, measured token
+  counts, durations, thinking mode, completion state, validation result, a
+  digest of the Python facts, the allowed-number count, a bounded model-text
+  excerpt and the actual model contribution. A missing count is `Unavailable`;
+  a partial total is never reported as a total; nothing is estimated.
+- Retry/attempt/done-reason reliability fields are derived from telemetry, so a
+  real HTTP 500 retry is visible in the evidence instead of being hidden in a
+  wall-clock difference.
+- `ai/response_validator.py` now ignores negated/zero-difference wording
+  («اختلاف صفر», «مغایرتی وجود ندارد») while still rejecting a positive
+  discrepancy claim. This false positive was found by the real Qwen run.
+- `verified` requires all three scenarios `AI_ANALYSIS_COMPLETED`, grounded,
+  with measured output tokens, a Qwen identity from `/api/show`, unchanged
+  Python snapshots and the model summary found in the delivered folder
+  workbook. `partial`, `failed` and `unverified` are explicit; `unverified`
+  never means success.
+- `scripts/p3_02_real_ollama_validation.py` exits 0/3/4/2 for
+  verified/partial/failed/unverified. `tests/test_p3_02_real_ollama.py` is the
+  opt-in real-model test and skips without Ollama/Qwen.
+
+### Sandbox evidence [SBX]
+
+```bash
+python -m pytest tests/test_p3_02_runtime_validation.py -o addopts="" -q
+# 18 passed (harness contract on the in-process fake server)
+
+python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
+# 875 passed, 8 skipped, 36 deselected; exit 0
+```
+
+The focused tests use the shared in-process HTTP server. They verify the
+harness contract, grounding rejection, timeout/empty/offline fallback, retry
+and cancellation; they are not real-model evidence.
+
+### Verified real-model evidence [SBX]
+
+Real Ollama 0.40.19 and real `qwen3.5:9b` were installed in this sandbox. The
+harness ran all three scenarios and returned `verified`, exit 0:
+
+| Scenario | Request id | Prompt / output tokens | Duration (s) | Status | Grounded |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| short administrative question | `8fe144df4209` | 2493 / 457 | 208.74 | `AI_ANALYSIS_COMPLETED` | yes |
+| complex analytical interpretation | `25cf853e3ec1` | 2530 / 490 | 215.35 | `AI_ANALYSIS_COMPLETED` | yes |
+| multi-file analysis | `34bea6b434ef` | 1050 / 404 | 68.25 | `AI_ANALYSIS_COMPLETED` | yes |
+
+All three have `parsed_as_json=true`, zero unsupported numbers, zero
+contradictions, `python_authority.intact=true`, 21 checked Python values, zero
+changed values and zero model numbers outside Python. The folder model summary
+is physically present in the delivered workbook. One real HTTP 500
+(`prediction aborted, token repeat limit reached`) was retried in the folder
+call (`retry_count=1`, `attempts=2`) and the retry completed.
+
+Evidence: `docs/evidence/P3_02_REAL_RUN_2026-12-02.json` and
+`docs/P3_02_REAL_OLLAMA_VALIDATION.md`. The run used `--think false` because the
+sandbox is CPU-only (`size_vram=0`); thinking, GPU placement, Windows rendering
+and the owner's real files remain owner-side checks. The sandbox evidence is
+not owner-file acceptance.
+
+A second real run through the opt-in pytest test passed (`1 passed in
+528.25s`) with all three scenarios `AI_ANALYSIS_COMPLETED` and grounded, 33
+approved numbers and zero retries. The complex answer quoted the Python
+structure confidence `0.38`; the allow-list now carries both the ratio and
+percent forms, and
+`test_allowed_numbers_include_structure_confidence` guards it. Evidence:
+`docs/evidence/P3_02_REAL_RUN_PYTEST_2026-12-02.json`.
+
+### Still owner-side [WIN-TARGET]
+
+- The owner's real administrative workbooks.
+- The default `auto` thinking policy on the Windows target.
+- GPU placement/offload; the sandbox observed `size_vram=0` and claims no GPU
+  support.
+- Windows Word rendering and font availability.
+- The owner must run the command in `docs/P3_02_REAL_OLLAMA_VALIDATION.md` on
+  Windows. P3-02 is **PASS for the sandbox real-model acceptance**, not a claim
+  of owner-file acceptance.
