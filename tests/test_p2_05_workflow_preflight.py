@@ -111,6 +111,29 @@ def test_output_equal_input_fails_before_analysis(
         )
 
 
+def test_preflight_failure_does_not_start_resource_monitor(
+    settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _workbook(tmp_path / "data.xlsx")
+    _block_analysis(monkeypatch)
+
+    class Monitor:
+        started = False
+
+        def start(self) -> None:
+            self.started = True
+
+        def stop(self) -> float:
+            return 0.0
+
+    monitor = Monitor()
+    with pytest.raises(ProcessingAborted):
+        ExcelIntelligenceWorkflow(settings, monitor=monitor).run(
+            WorkflowOptions(source=source, output_path=source, use_ai=False)
+        )
+    assert monitor.started is False
+
+
 def test_relative_output_equal_input_fails_before_analysis(
     settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

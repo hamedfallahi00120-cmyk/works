@@ -140,8 +140,6 @@ class ExcelIntelligenceWorkflow:
         source = normalize_path(options.source)
         started_at = datetime.now()
         run_started = time.perf_counter()
-        if self.monitor is not None:
-            self.monitor.start()
         errors: list[str] = []
         budget = float(self.settings.max_processing_seconds or 0)
         self._deadline = (run_started + budget) if budget > 0 else None
@@ -190,6 +188,8 @@ class ExcelIntelligenceWorkflow:
             )
         output_path = specification.output_path.resolve()
 
+        if self.monitor is not None:
+            self.monitor.start()
         bundle = None
         try:
             with self._stage("خواندن فایل") as stage:
