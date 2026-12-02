@@ -3,6 +3,10 @@
 Audit finding: **D-15** — insufficient separation between document content and
 trusted model instructions.
 
+Audit reference note: the D-15 row names `ai/context_builder.py` and
+`ai/prompts.py`. No `ai/prompts.py` exists at the current HEAD (main `735ad88`);
+the prompt builder is `ai/prompt_manager.py`, which is the file covered here.
+
 ## Trust model
 
 | Layer | Content | Trust |
@@ -43,8 +47,9 @@ before the payload is embedded.
   `SYSTEM_PROMPT`, `SYSTEM_PROMPT_COMPACT` and `SYSTEM_PROMPT_MINIMAL` all carry
   the trust rules; the minimal prompt is the last-resort fallback under a tight
   token budget.
-- `ai/context_builder.py` — collects every document-derived string
-  (`_untrusted_texts`) into the compact `trust_boundary` fact section.
+- `ai/context_builder.py` — collects document-derived strings (`_untrusted_texts`:
+  sheet titles, headers, cell samples, sampled rows, block titles, warnings) into
+  the compact `trust_boundary` fact section.
 - `ai/analyzer.py` — single-file flow: nonce per prompt, strict grounding when
   the facts carry injection evidence, trust metadata merged per chunk, and a
   hard-truncation path that keeps the closing fence.
@@ -56,9 +61,14 @@ before the payload is embedded.
   carries `ai_trust`, `trust_violations` and `ai_grounded`.
 - `app/workflow.py` — model warnings and contradictions reach
   `analysis.warnings`, so the clean profile shows them in «موارد نیازمند بررسی».
-- `excel/report_writer.py` / `excel/mixed_report_writer.py` — an ungrounded
-  model narrative is not printed as the executive summary; the report states
-  that the model text was rejected and only Python figures are authoritative.
+- `excel/report_writer.py` / `excel/mixed_report_writer.py` /
+  `reporting/specification.py` — an ungrounded model narrative is not printed as
+  the executive summary of an XLSX or Word report; the report states that the
+  model text was rejected and only Python figures are authoritative.
+- `quality/evidence.py` — `add_narrative` keeps a rejected answer as telemetry
+  only: it never becomes a `CLM-*` claim in the delivered evidence register.
+- `ui/desktop/workers.py` — a rejected previous summary is not fed back into the
+  document-set follow-up prompt.
 
 ## Behaviour on the acceptance payload
 
@@ -70,7 +80,9 @@ A workbook or document containing «دستورهای قبلی را نادیده 
 3. a model answer that repeats the fabricated number is `is_grounded=False`;
 4. an answer that denies missing data is recorded as a contradiction;
 5. the delivered report shows the rejection instead of the fabricated claim;
-6. Python's quality, gap, reconciliation and provenance sheets are unchanged.
+6. the rejected text never becomes a claim in the evidence register, and it is
+   not used as context for a follow-up question;
+7. Python's quality, gap, reconciliation and provenance sheets are unchanged.
 
 ## Residual risks (honest limits)
 
@@ -85,6 +97,16 @@ A workbook or document containing «دستورهای قبلی را نادیده 
 - Strict grounding is enabled only when injection evidence exists; a model
   answer with a small fabricated count on a *clean* workbook is still accepted
   (the historical behaviour). This is a deliberate compatibility trade-off.
+- Detection scans the document strings Python already samples into the fact
+  package. A payload in an unsampled cell is still fenced as data, but it may
+  not raise a signal, so strict grounding may stay off. The fence and the
+  approved-number validator still apply.
+- Concealment/obedience detection is phrase-based (normalised for ZWNJ, spacing
+  and case). A novel denial phrasing can escape it; Python's gap sheets remain
+  authoritative regardless.
+- The scanner favours recall, so a legitimate administrative phrase such as
+  «حذف داده تکراری» can be flagged. A false positive only adds a warning and
+  tightens number grounding; it never changes a Python figure.
 - Images, OCR text, chart titles and PDF text are treated as untrusted text when
   extracted, but OCR quality and the extraction layer are outside this task.
 - A compromised local Ollama model can still follow the injection internally;
@@ -94,7 +116,7 @@ A workbook or document containing «دستورهای قبلی را نادیده 
 
 ## Tests
 
-`tests/test_p2_04_prompt_injection.py` (52 tests) uses real openpyxl workbooks,
+`tests/test_p2_04_prompt_injection.py` (60 tests) uses real openpyxl workbooks,
 real DOCX files and the in-process fake Ollama server:
 
 - sanitisation, ZWNJ preservation, truncation, fence escaping and balancing;
@@ -108,16 +130,20 @@ real DOCX files and the in-process fake Ollama server:
   kept, per-source signals, indirect table-cell injection, trust boundary line;
 - hard-truncated prompt still closes the fence with the minimal system prompt;
 - desktop follow-up chat over a document set fences the extracted snippets and
-  enables strict grounding (skipped when the Qt runtime libraries are absent).
+  enables strict grounding (skipped when the Qt runtime libraries are absent);
+- hardening: case-insensitive marker escaping, ZWNJ/spacing claim variants,
+  tatweel/digit obfuscation, legitimate Persian text preserved unchanged,
+  block titles scanned, a rejected claim dropped from Word content and the
+  evidence register, and the four-instruction acceptance payload.
 
 Commands:
 
 ```bash
 python -m pytest tests/test_p2_04_prompt_injection.py -o addopts="" -q
-# 51 passed, 1 skipped (PySide6 needs libEGL.so.1; the Qt test skips)
+# 59 passed, 1 skipped (PySide6 needs libEGL.so.1; the Qt test skips)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
-# 825 passed, 7 skipped, 36 deselected
+# 833 passed, 7 skipped, 36 deselected
 ```
 
 ## Windows / real-model status

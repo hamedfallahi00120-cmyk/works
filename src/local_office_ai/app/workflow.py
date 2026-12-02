@@ -233,8 +233,8 @@ class ExcelIntelligenceWorkflow:
                         analysis.warnings.append(warning)
                 if ai.mode == "model" and not ai.response.is_grounded:
                     note = (
-                        "متن مدل به دلیل داشتن اعداد بدون منبع در گزارش پذیرفته نشد؛ "
-                        "فقط ارقام تأییدشده Python معتبرند."
+                        "متن مدل به دلیل عدد بدون منبع یا ادعای ناسازگار با شواهد Python "
+                        "در گزارش پذیرفته نشد؛ فقط ارقام تأییدشده Python معتبرند."
                     )
                     if note not in analysis.warnings:
                         analysis.warnings.append(note)

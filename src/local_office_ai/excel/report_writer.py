@@ -953,7 +953,7 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         row += 1
         model_text_rejected = ai.mode == "model" and not ai.response.is_grounded
         summary_text = (
-            "متن مدل به دلیل داشتن اعداد بدون منبع پذیرفته نشد. "
+            "متن مدل به دلیل عدد بدون منبع یا ادعای ناسازگار با شواهد Python پذیرفته نشد. "
             "تنها ارقام تأییدشده Python در این گزارش معتبرند؛ جزئیات در «اعتبارسنجی داده» آمده است."
             if model_text_rejected
             else (ai.response.summary or "خلاصه‌ای تولید نشد.")
@@ -1704,7 +1704,8 @@ class ExcelReportWriter(GenericReportMixin, RequestReportMixin):
         model_text_rejected = ai.mode == "model" and not ai.response.is_grounded
         if model_text_rejected:
             summary_items: list[str] = [
-                "متن مدل به دلیل داشتن اعداد بدون منبع پذیرفته نشد؛ ارقام تأییدشده Python معتبرند."
+                "متن مدل به دلیل عدد بدون منبع یا ادعای ناسازگار با شواهد Python پذیرفته نشد؛ "
+                "ارقام تأییدشده Python معتبرند."
             ]
             findings: list[str] = []
             missing_data: list[str] = []

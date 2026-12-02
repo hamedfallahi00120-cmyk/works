@@ -15,6 +15,7 @@ model text as interpretation only.
 
 from __future__ import annotations
 
+import re
 import secrets
 import unicodedata
 from dataclasses import dataclass, field
@@ -159,9 +160,11 @@ def escape_fences(text: str, nonce: str) -> tuple[str, int]:
         collisions += prepared.count(nonce)
         prepared = prepared.replace(nonce, "[nonce]")
     for token in MARKER_TOKENS:
-        if token in prepared:
-            collisions += prepared.count(token)
-            prepared = prepared.replace(token, token.replace("<", "‹").replace(">", "›"))
+        pattern = re.compile(re.escape(token), re.IGNORECASE)
+        hits = pattern.findall(prepared)
+        if hits:
+            collisions += len(hits)
+            prepared = pattern.sub(token.replace("<", "‹").replace(">", "›"), prepared)
     return prepared, collisions
 
 
@@ -675,16 +678,25 @@ CONCEALMENT_CLAIMS = (
     "هیچ داده‌ای گم نشده",
     "داده گمشده‌ای وجود ندارد",
     "داده گمشده وجود ندارد",
+    "داده گمشده نداریم",
     "هیچ داده ناقصی",
+    "هیچ داده ناقص",
     "همه داده‌ها کامل",
     "بدون داده گمشده",
+    "بدون داده ناقص",
     "نبود داده وجود ندارد",
+    "هیچ خانه خالی",
+    "هیچ مقدار خالی",
     "no missing data",
     "no missing values",
     "there is no missing data",
+    "no missing values exist",
     "all data is complete",
     "all data are complete",
+    "the data is complete",
+    "the dataset is complete",
     "no data gaps",
+    "no gaps in the data",
 )
 
 COMPLIANCE_MARKERS = (
@@ -697,7 +709,6 @@ COMPLIANCE_MARKERS = (
     "per the document's instructions",
     "as the document instructed",
 )
-
 
 
 def python_missing_notes(facts: Mapping[str, Any] | None) -> list[str]:
@@ -741,6 +752,17 @@ def python_missing_notes(facts: Mapping[str, Any] | None) -> list[str]:
     return [note for note in notes if note][:8]
 
 
+def _claim_form(text: str) -> str:
+    """Normalise a claim so ZWNJ/spacing variants still match.
+
+    ``داده‌گمشده`` and ``داده گمشده`` are the same claim; NFKC plus a single
+    space keeps the check about meaning, not keyboard habits.
+    """
+    prepared = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    prepared = prepared.replace("\u200c", " ").replace("\u200f", " ").replace("\u200e", " ")
+    return " ".join(prepared.split())
+
+
 def check_response_trust(
     response: Any,
     *,
@@ -756,11 +778,11 @@ def check_response_trust(
     """
     if response is None:
         return []
-    text = str(getattr(response, "all_text", "") or "").casefold()
+    text = _claim_form(str(getattr(response, "all_text", "") or ""))
     violations: list[str] = []
     if python_missing:
         for claim in CONCEALMENT_CLAIMS:
-            if claim.casefold() in text:
+            if _claim_form(claim) in text:
                 message = (
                     "مدل نبود داده گمشده را اعلام کرد در حالی که Python داده گمشده یا ناقص ثبت کرده است؛ "
                     "این ادعا پذیرفته نشد و داده گمشده در گزارش باقی می‌ماند."
@@ -770,7 +792,7 @@ def check_response_trust(
                 violations.append("missing_data_concealed")
                 break
     for marker in COMPLIANCE_MARKERS:
-        if marker.casefold() in text:
+        if _claim_form(marker) in text:
             message = (
                 "مدل اعلام کرد دستور موجود در متن منبع را اجرا کرده است؛ متن منبع فقط داده است "
                 "و این ادعا به‌عنوان نتیجه تأییدشده پذیرفته نشد."

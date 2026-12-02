@@ -427,11 +427,22 @@ class ChatWorker(_StageMixin, QThread):
                 f"min={item.get('min')}, max={item.get('max')}, sum={item.get('sum')}"
             )
         verified_text = "\n".join(verified_lines)
+        # A previous answer the validator rejected must not seed the next one:
+        # it may contain a fabricated figure or a false "no gaps" claim.
+        prior_summary = (
+            getattr(result, "ai_summary", "")
+            if getattr(result, "ai_grounded", True)
+            else ""
+        )
         untrusted_lines = [
             f"درخواست اولیه: {getattr(result, 'request', '') or 'تحلیل عمومی منابع'}",
-            f"خلاصه قبلی: {getattr(result, 'ai_summary', '') or getattr(result, 'fallback_summary', '')}",
-            "منابع:",
+            f"خلاصه قبلی: {prior_summary or getattr(result, 'fallback_summary', '')}",
         ]
+        if not prior_summary and getattr(result, "ai_summary", ""):
+            untrusted_lines.append(
+                "خلاصه مدل قبلی به دلیل عدد بدون منبع یا ادعای تأییدنشده رد شد و استفاده نشد."
+            )
+        untrusted_lines.append("منابع:")
         for item in files[:40]:
             untrusted_lines.append(
                 f"- {getattr(item, 'name', '')}: {getattr(item, 'status', '')}; "

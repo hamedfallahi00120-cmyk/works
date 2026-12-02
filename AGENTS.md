@@ -1115,22 +1115,28 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   the trust rules; the minimal prompt is the last-resort fallback and a
   hard-truncated prompt still closes its fence.
 - `ai/context_builder.py` adds the compact `trust_boundary` fact section from
-  document-derived strings; it deliberately omits the policy wording (that
-  lives in the system prompt) so a tight context budget is not spent twice.
+  document-derived strings (sheet titles, headers, cell samples, sampled rows,
+  block titles, warnings); it deliberately omits the policy wording (that lives
+  in the system prompt) so a tight context budget is not spent twice.
 - `app/document_set_workflow.py` splits each source into `SourceEvidence`
   (verified statistics vs untrusted text). Sheet names, headers, table titles
   and cells stay inside the untrusted block; verified labels are sanitised.
   `DocumentSetResult` carries `ai_trust`, `trust_violations` and `ai_grounded`.
 - `app/workflow.py` copies model warnings and contradictions into
-  `analysis.warnings`, and `excel/report_writer.py` /
-  `excel/mixed_report_writer.py` never print an ungrounded model narrative as
-  the executive summary; the report says the model text was rejected.
-- `tests/test_p2_04_prompt_injection.py` (52 tests; the Qt follow-up test skips without
-  the Qt runtime libraries) covers sanitisation, fence
-  balancing, English/Persian/obfuscated payloads, clean labels, system/data
-  separation, strict grounding, concealment/obedience contradictions, single-
-  file and document-set end-to-end delivery, indirect table-cell injection and
-  hard truncation. Residual risks (novel phrasing, label bias, non-Persian
+  `analysis.warnings`. `excel/report_writer.py`, `excel/mixed_report_writer.py`
+  and `reporting/specification.py` never print an ungrounded model narrative as
+  the executive summary of an XLSX or Word report; the report says the model
+  text was rejected. `quality/evidence.py` keeps a rejected answer as telemetry
+  only, so it never becomes a `CLM-*` claim in the evidence register, and the
+  desktop follow-up prompt does not reuse a rejected summary.
+- `tests/test_p2_04_prompt_injection.py` (60 tests; the Qt follow-up test skips
+  without the Qt runtime libraries) covers sanitisation, fence balancing,
+  English/Persian/obfuscated payloads (including tatweel and digit variants),
+  clean labels, system/data separation, strict grounding, concealment/obedience
+  contradictions (including ZWNJ variants), single-file and document-set
+  end-to-end delivery, indirect table-cell injection, block titles, a rejected
+  claim dropped from Word content and the evidence register, preservation of
+  legitimate Persian text, and hard truncation. Residual risks (novel phrasing, label bias, non-Persian
   payloads, real Qwen behaviour) are documented in
   `docs/P2_04_PROMPT_INJECTION_DEFENSE.md`; never claim complete security.
 

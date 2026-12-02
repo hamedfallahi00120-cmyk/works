@@ -1727,26 +1727,30 @@ Implemented:
 - `ai/response_validator.py` / `ai/service.py` — `strict` mode removes the
   "small count ≤ 100 is benign" exemption; only calendar years stay exempt.
 - `ai/context_builder.py` — compact `trust_boundary` facts (policy text stays in
-  the system prompt so the context budget is not spent twice).
+  the system prompt so the context budget is not spent twice); the scan now also
+  covers sampled rows and extracted block titles.
 - `app/document_set_workflow.py` — `SourceEvidence` splits verified statistics
   from untrusted text; sheet names, headers, table titles and cells are fenced;
   `ai_trust`, `trust_violations`, `ai_grounded` on the result.
 - `app/workflow.py` — model warnings and contradictions reach
   `analysis.warnings` (visible in the clean profile).
-- `excel/report_writer.py` / `excel/mixed_report_writer.py` — an ungrounded model
-  narrative is not printed as the executive summary; the report states the
+- `excel/report_writer.py` / `excel/mixed_report_writer.py` /
+  `reporting/specification.py` — an ungrounded model narrative is not printed as
+  the executive summary of an XLSX or Word report; the report states the
   rejection and that only Python figures are authoritative.
+- `quality/evidence.py` — a rejected model answer stays telemetry only and never
+  becomes a `CLM-*` claim in the delivered evidence register.
 - `ui/desktop/workers.py` — the document-set follow-up chat fences extracted
-  snippets and enables strict grounding.
+  snippets, enables strict grounding and does not reuse a rejected summary.
 
 Sandbox evidence (synthetic workbooks/DOCX, fake Ollama HTTP server):
 
 ```bash
 python -m pytest tests/test_p2_04_prompt_injection.py -o addopts="" -q
-# 51 passed, 1 skipped (PySide6: libEGL.so.1 unavailable in this container)
+# 59 passed, 1 skipped (PySide6: libEGL.so.1 unavailable in this container)
 
 python -m pytest tests -o addopts="" -q -m "not requires_sample"
-# 825 passed, 7 skipped, 36 deselected
+# 833 passed, 7 skipped, 36 deselected
 ```
 
 Not verified here: real Qwen behaviour on the owner's Windows target, and the

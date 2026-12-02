@@ -521,6 +521,24 @@ def _untrusted_texts(analysis: AnalysisResult, *, limit: int = 400) -> list[tupl
     domain = getattr(analysis, "domain", None)
     if domain is not None:
         add("domain", getattr(domain, "label", ""))
+    # Cell text and block titles are scanned last so the high-signal fields
+    # above keep their place under the pair limit.
+    for row in (getattr(analysis, "normalized_rows", None) or [])[:50]:
+        if isinstance(row, dict):
+            for key, value in row.items():
+                if isinstance(value, str):
+                    add(f"row:{key}", value)
+    extraction = getattr(analysis, "extraction", None)
+    for sheet in getattr(extraction, "sheets", []) or []:
+        add(f"sheet-title:{getattr(sheet, 'name', '')}", getattr(sheet, "title", ""))
+        for block in getattr(sheet, "blocks", []) or []:
+            add("block-title", getattr(block, "title", ""))
+    intelligence = getattr(analysis, "intelligence", None)
+    for sheet in getattr(intelligence, "sheets", []) or []:
+        add(f"sheet-title:{getattr(sheet, 'sheet', '')}", getattr(sheet, "title", ""))
+        for block in getattr(sheet, "block_analyses", []) or []:
+            title = block.get("title") if isinstance(block, dict) else getattr(block, "title", "")
+            add("block-title", title)
     return pairs
 
 
