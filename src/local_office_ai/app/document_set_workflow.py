@@ -17,7 +17,17 @@ from typing import Any, Callable, Sequence
 
 from local_office_ai.ai.budget import resolve_budget
 from local_office_ai.ai.policies import AIOperation, resolve_operation_policy
+from local_office_ai.ai.prompt_manager import build_multi_source_messages
 from local_office_ai.ai.service import AIChatService, ChatOutcome
+from local_office_ai.ai.trust_boundary import (
+    build_untrusted_block,
+    check_response_trust,
+    fit_untrusted_blocks,
+    new_nonce,
+    sanitize_untrusted_text,
+    trust_report_from_metadata,
+    trust_warning_fa,
+)
 from local_office_ai.ai.telemetry import (
     AI_ANALYSIS_FAILED,
     OFFLINE_RULE_BASED_ANALYSIS,
@@ -54,6 +64,17 @@ from local_office_ai.quality import (
 
 LOGGER = get_logger(__name__)
 _SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "output", "outputs", "processed", "temp", "tmp", "logs", "reports", "reference", "legacy", "tools"}
+
+
+@dataclass
+class SourceEvidence:
+    """One source split into Python-computed statistics and untrusted text."""
+
+    name: str
+    kind: str
+    verified: list[str] = field(default_factory=list)
+    untrusted_text: str = ""
+    label: str = ""
 
 
 @dataclass
@@ -101,6 +122,9 @@ class DocumentSetResult:
     ai_requested: bool = False
     ai_required: bool = False
     input_unchanged: bool = True
+    ai_trust: dict[str, Any] = field(default_factory=dict)
+    trust_violations: list[str] = field(default_factory=list)
+    ai_grounded: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -123,6 +147,9 @@ class DocumentSetResult:
             "ai_requested": self.ai_requested,
             "ai_required": self.ai_required,
             "input_unchanged": self.input_unchanged,
+            "ai_trust": dict(self.ai_trust),
+            "trust_violations": list(self.trust_violations),
+            "ai_grounded": self.ai_grounded,
             "quality_gate": (
                 self.quality_gate.to_dict()
                 if hasattr(self.quality_gate, "to_dict")
@@ -204,7 +231,7 @@ class DocumentSetWorkflow:
         ai_required = bool(require_ai or request_requires_ai(request))
         result.ai_requested = bool(use_ai)
         result.ai_required = ai_required
-        contexts: list[str] = []
+        contexts: list[SourceEvidence] = []
         content_hashes: dict[str, str] = {}
         source_hashes: dict[str, str] = {}
         excel_workflow = None
@@ -308,6 +335,7 @@ class DocumentSetWorkflow:
                     contexts=contexts,
                     model=model,
                     statistics=result.statistics,
+                    missing_notes=self._missing_notes(result),
                 )
                 result.ai_summary = outcome.content
                 result.ai_mode = "model"
@@ -316,8 +344,22 @@ class DocumentSetWorkflow:
                 result.ai_thinking_mode = (
                     outcome.policy.thinking_mode if outcome.policy else ""
                 )
-                if outcome.response is not None and not outcome.response.is_grounded:
-                    result.warnings.extend(outcome.response.warnings)
+                result.ai_trust = dict(outcome.trust)
+                result.trust_violations = list(outcome.trust_violations)
+                result.ai_grounded = bool(outcome.is_grounded)
+                if outcome.response is not None:
+                    if not outcome.response.is_grounded:
+                        for item in [
+                            *outcome.response.warnings,
+                            *outcome.response.contradictions,
+                        ]:
+                            if item not in result.warnings:
+                                result.warnings.append(item)
+                    if outcome.trust.get("has_signals"):
+                        report = trust_report_from_metadata(outcome.trust)
+                        warning = trust_warning_fa(report)
+                        if warning not in result.warnings:
+                            result.warnings.append(warning)
                 self.progress("پایان مرحله: تفسیر چندمنبعی با هوش مصنوعی (0.0 ثانیه)")
             except ProcessingAborted:
                 raise
@@ -511,50 +553,80 @@ class DocumentSetWorkflow:
         return "؛ ".join(parts)
 
     @staticmethod
-    def _excel_context(path: Path, analysis: Any, profiles: list[dict[str, Any]]) -> str:
-        parts = [f"منبع Excel: {path.name}"]
-        for sheet in getattr(analysis.meta, "sheets", []) or []:
-            parts.append(f"برگه: {sheet.title}، ابعاد: {sheet.max_row}×{sheet.max_col}")
+    def _excel_context(path: Path, analysis: Any, profiles: list[dict[str, Any]]) -> SourceEvidence:
+        verified = []
+        labels = []
+        for sheet in (getattr(analysis.meta, "sheets", []) or [])[:20]:
+            verified.append(f"برگه: ابعاد {sheet.max_row}×{sheet.max_col}")
+            labels.append(f"نام برگه: {sheet.title}")
         generic = getattr(analysis, "generic", None)
         if generic is not None:
-            parts.append(f"جدول اصلی: {generic.table_sheet}!{generic.table_address}، ردیف: {generic.row_count}، ستون: {generic.column_count}")
-        for profile in profiles[:20]:
-            parts.append(
-                f"شاخص «{profile['column']}»: n={profile['n']}، میانگین={profile['mean']}، میانه={profile['median']}، حداقل={profile['min']}، حداکثر={profile['max']}، مجموع={profile['sum']}"
+            verified.append(
+                f"جدول اصلی: {generic.table_sheet}!{generic.table_address}، "
+                f"ردیف: {generic.row_count}، ستون: {generic.column_count}"
             )
-        warnings = list(getattr(analysis, "warnings", []) or [])
-        if warnings:
-            parts.append("هشدارهای منبع: " + "؛ ".join(warnings[:6]))
-        return "\n".join(parts)
+        for profile in profiles[:20]:
+            header = sanitize_untrusted_text(str(profile["column"]), max_chars=80)[0]
+            verified.append(
+                f"شاخص «{header}»: n={profile['n']}، میانگین={profile['mean']}، "
+                f"میانه={profile['median']}، حداقل={profile['min']}، حداکثر={profile['max']}، مجموع={profile['sum']}"
+            )
+            labels.append(f"سرستون: {profile['column']}")
+        untrusted = [
+            f"منبع Excel: {path.name}",
+            *labels,
+            *[f"هشدار منبع: {warning}" for warning in (getattr(analysis, "warnings", []) or [])[:6]],
+        ]
+        return SourceEvidence(
+            name=path.name,
+            kind="xlsx",
+            verified=verified,
+            untrusted_text="\n".join(untrusted),
+            label=path.name,
+        )
 
     @staticmethod
-    def _document_context(document: ExtractedDocument, profiles: list[dict[str, Any]]) -> str:
-        parts = [f"منبع {document.kind}: {document.source.name}"]
-        parts.append(f"عنوان: {document.title}")
+    def _document_context(document: ExtractedDocument, profiles: list[dict[str, Any]]) -> SourceEvidence:
+        verified = []
         if document.page_count:
-            parts.append(f"تعداد صفحات: {document.page_count}")
+            verified.append(f"تعداد صفحات: {document.page_count}")
         if document.slide_count:
-            parts.append(f"تعداد اسلایدها: {document.slide_count}")
-        if profiles:
-            parts.append("شاخص‌های عددی محاسبه‌شده توسط Python:")
-            for profile in profiles[:20]:
-                parts.append(
-                    f"{profile['table']} / {profile['column']}: تعداد={profile['n']}، میانگین={profile['mean']}، میانه={profile['median']}، حداقل={profile['min']}، حداکثر={profile['max']}، مجموع={profile['sum']}"
-                )
+            verified.append(f"تعداد اسلایدها: {document.slide_count}")
+        verified.append(f"جدول‌های استخراج‌شده: {len(document.tables)}")
+        verified.append(f"ردیف استخراج‌شده: {document.extracted_rows}")
+        for profile in profiles[:20]:
+            verified.append(
+                f"{profile['table']} / {profile['column']}: تعداد={profile['n']}، میانگین={profile['mean']}، "
+                f"میانه={profile['median']}، حداقل={profile['min']}، حداکثر={profile['max']}، مجموع={profile['sum']}"
+            )
+        untrusted = [
+            f"منبع {document.kind}: {document.source.name}",
+            f"عنوان: {document.title}",
+        ]
+        for table in document.tables[:10]:
+            untrusted.append(f"جدول {table.location}: {table.title}")
+            untrusted.append("سرستون‌ها: " + " | ".join(str(item) for item in table.headers[:12]))
         text = document.compact_text(1800)
         if text:
-            parts.append("گزیده محتوای منبع:\n" + text)
+            untrusted.append("گزیده محتوای منبع:\n" + text)
         if document.warnings:
-            parts.append("محدودیت استخراج: " + "؛ ".join(document.warnings[:5]))
-        return "\n".join(parts)
+            untrusted.append("محدودیت استخراج: " + "؛ ".join(document.warnings[:5]))
+        return SourceEvidence(
+            name=document.source.name,
+            kind=document.kind,
+            verified=verified,
+            untrusted_text="\n".join(untrusted),
+            label=document.source.name,
+        )
 
     def _ask_model(
         self,
         *,
         request: str,
-        contexts: list[str],
+        contexts: list[SourceEvidence],
         model: str | None,
         statistics: list[dict[str, Any]] | None = None,
+        missing_notes: list[str] | None = None,
     ) -> ChatOutcome:
         selected_model = model
         if not selected_model:
@@ -567,37 +639,42 @@ class DocumentSetWorkflow:
         policy = resolve_operation_policy(self.settings, AIOperation.MULTI_SOURCE_ANALYSIS)
         budget = resolve_budget(self.settings, policy)
         allowed = self._allowed_statistic_numbers(statistics or [])
-        context_text, truncated = self._fit_context(contexts, budget.max_context_chars)
-        if truncated:
-            context_text += (
-                "\n\nتوجه: به دلیل سقف Context مدل، بخشی از جزئیات بعضی منابع ارسال نشد. "
-                "فهرست کامل منابع و نتایج محاسباتی در گزارش Excel آمده است."
+        nonce = new_nonce()
+        verified_text = "\n".join(
+            f"منبع «{item.name}»:\n" + "\n".join(item.verified) for item in contexts if item.verified
+        )
+        blocks = [
+            build_untrusted_block(
+                item.untrusted_text,
+                kind=item.kind,
+                label=item.label or item.name,
+                block_id=f"src-{index}",
+                nonce=nonce,
             )
-        messages = [
-            {
-                "role": "system",
-                "content": (
-                    "تو دستیار تحلیل اداری و آماری فارسی هستی. فقط بر اساس شواهد منابع و آمار محاسبه‌شده پاسخ بده. "
-                    "اعداد و شاخص‌های محاسبه‌شده توسط Python مرجع هستند و نباید دوباره حدس زده یا تغییر داده شوند. "
-                    "واقعیت مشاهده‌شده را از تفسیر و فرضیه جدا کن. علت قطعی را بدون شواهد ادعا نکن. "
-                    "اگر منابع با هم ناسازگارند، اختلاف را آشکارا گزارش کن. پاسخ را حرفه‌ای، روشن و فارسی بنویس."
-                ),
-            },
-            {
-                "role": "user",
-                "content": (
-                    f"درخواست کاربر:\n{request or 'منابع را از نظر اداری و آماری بررسی و مهم‌ترین یافته‌ها را جمع‌بندی کن.'}\n\n"
-                    f"اطلاعات استخراج‌شده و آمار محاسبه‌شده:\n{context_text}\n\n"
-                    "لطفاً خلاصه مدیریتی، یافته‌های مهم، مقایسه یا روند قابل پشتیبانی، محدودیت‌ها و پیشنهادهای مبتنی بر شواهد را ارائه کن. "
-                    "اگر اطلاعات برای نتیجه‌ای کافی نیست، صریحاً بگو. از ساختن عدد یا جزئیات منبع خودداری کن."
-                ),
-            },
+            for index, item in enumerate(contexts, start=1)
+            if item.untrusted_text.strip()
         ]
+        block_budget = max(500, budget.max_context_chars - len(verified_text))
+        blocks, truncated = fit_untrusted_blocks(blocks, block_budget, nonce=nonce)
+        package = build_multi_source_messages(
+            request=request,
+            verified_text=verified_text,
+            untrusted=blocks,
+            truncated=truncated,
+            nonce=nonce,
+        )
+        messages = package.messages
         service = AIChatService(self.settings)
         prompt_chars = sum(len(item["content"]) for item in messages)
+        context_meta = {
+            "chars": len(verified_text) + sum(len(block.text) for block in blocks),
+            "trim_reasons": ["context_truncated"] if truncated else [],
+            "trust": package.trust.to_dict(),
+            "prompt_nonce": nonce,
+        }
         for attempt in range(2):
             try:
-                return service.ask(
+                outcome = service.ask(
                     operation=policy.operation,
                     messages=messages,
                     model=selected_model,
@@ -608,43 +685,61 @@ class DocumentSetWorkflow:
                     timeout=policy.timeout_seconds,
                     num_predict=policy.num_predict,
                     cancel_event=self.abort_event,
-                    context={"chars": len(context_text), "trim_reasons": ["context_truncated"] if truncated else []},
+                    context=context_meta,
                     prompt_chars=prompt_chars,
+                    strict_grounding=package.trust.has_signals,
                 )
+                violations = check_response_trust(
+                    outcome.response,
+                    trust_report=package.trust,
+                    python_missing=missing_notes or (),
+                    strict_numbers=package.trust.has_signals,
+                )
+                outcome.trust = package.trust.to_dict()
+                outcome.trust_violations = violations
+                return outcome
             except AIResponseError:
                 raise
             except AIServiceError as exc:
                 if attempt == 0 and exc.kind == "http_400":
-                    context_text, _ = self._fit_context(
-                        contexts, max(800, int(len(context_text) * self.settings.ai_chunk_retry_ratio))
+                    smaller = max(800, int(context_meta["chars"] * self.settings.ai_chunk_retry_ratio))
+                    blocks, truncated = fit_untrusted_blocks(blocks, smaller, nonce=nonce)
+                    package = build_multi_source_messages(
+                        request=request,
+                        verified_text=verified_text,
+                        untrusted=blocks,
+                        truncated=True,
+                        nonce=nonce,
                     )
-                    messages[1]["content"] = (
-                        f"درخواست کاربر:\n{request or 'منابع را از نظر اداری و آماری بررسی و مهم‌ترین یافته‌ها را جمع‌بندی کن.'}\n\n"
-                        f"اطلاعات استخراج‌شده و آمار محاسبه‌شده:\n{context_text}\n\n"
-                        "به دلیل محدودیت Context، بخشی از جزئیات منابع ارسال نشده است. "
-                        "فقط بر اساس همین متن پاسخ بده و درباره جزئیات ارسال‌نشده نتیجه قطعی نساز."
-                    )
+                    messages = package.messages
                     prompt_chars = sum(len(item["content"]) for item in messages)
+                    context_meta["trim_reasons"] = ["context_truncated", "http_400_context_shrink"]
                     continue
                 raise
         raise AIServiceError("درخواست مدل اجرا نشد.", kind="failed")
 
     @staticmethod
-    def _fit_context(contexts: list[str], budget: int) -> tuple[str, bool]:
-        used: list[str] = []
-        remaining = max(500, budget)
-        truncated = False
-        for context in contexts:
-            if remaining <= 0:
-                truncated = True
-                break
-            part = context[:remaining]
-            if part:
-                used.append(part)
-                remaining -= len(part)
-            if len(part) < len(context):
-                truncated = True
-        return "\n\n--- منبع بعدی ---\n\n".join(used), truncated
+    def _missing_notes(result: DocumentSetResult) -> list[str]:
+        """Missing/incomplete evidence Python already recorded for this set."""
+        notes: list[str] = []
+        for item in result.files:
+            if item.status == "استخراج ناقص":
+                notes.append(f"{item.name}: استخراج ناقص است")
+            elif item.status == "خطا":
+                notes.append(f"{item.name}: خوانده نشد")
+            analysis = getattr(item, "analysis", None)
+            generic = getattr(analysis, "generic", None)
+            quality = getattr(generic, "quality", None)
+            ratio = getattr(quality, "missing_ratio", None) if quality is not None else None
+            if ratio:
+                notes.append(f"{item.name}: نسبت داده گمشده = {ratio}")
+            for warning in getattr(analysis, "warnings", []) or []:
+                if any(word in warning for word in ("گمشده", "خالی", "ناقص", "invalid")):
+                    notes.append(f"{item.name}: {warning}")
+        for warning in result.warnings:
+            if "ناقص" in warning or "خطا" in warning:
+                notes.append(warning)
+        return list(dict.fromkeys(notes))[:8]
 
     @staticmethod
     def _allowed_statistic_numbers(statistics: list[dict[str, Any]]) -> set[str]:

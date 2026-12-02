@@ -202,6 +202,10 @@ class MixedReportWriter:
                 "تحلیل مدل محلی Qwen" if getattr(result, "ai_mode", "offline") == "model"
                 else "قواعد قطعی Python (بدون مدل)",
             ),
+            (
+                "مرز اعتماد متن منابع",
+                str((getattr(result, "ai_trust", {}) or {}).get("summary_fa") or "—"),
+            ),
         ]
         row = 4
         for label, value in values:
@@ -215,7 +219,15 @@ class MixedReportWriter:
         heading.fill = PatternFill("solid", fgColor=BLUE)
         heading.alignment = Alignment(horizontal="right")
         row += 1
-        narrative = result.ai_summary or result.fallback_summary or "برای این منابع جمع‌بندی متنی تولید نشد."
+        if getattr(result, "ai_mode", "offline") == "model" and not getattr(
+            result, "ai_grounded", True
+        ):
+            narrative = (
+                "متن مدل به دلیل عدد بدون منبع یا ادعای ناسازگار با شواهد Python پذیرفته نشد؛ "
+                "جمع‌بندی زیر فقط از قواعد قطعی Python ساخته شده است."
+            )
+        else:
+            narrative = result.ai_summary or result.fallback_summary or "برای این منابع جمع‌بندی متنی تولید نشد."
         for paragraph in str(narrative).splitlines() or [str(narrative)]:
             ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
             cell = ws.cell(row, 1, paragraph)

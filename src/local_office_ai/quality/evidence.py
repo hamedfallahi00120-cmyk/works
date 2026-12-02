@@ -598,6 +598,15 @@ class EvidenceBuilder:
                 "recommendation_count": len(recommendations),
             }
         )
+        # An answer the validator rejected may deny a gap Python recorded or
+        # claim obedience to the document.  It is still telemetry, but it must
+        # never become a claim in the delivered evidence register.
+        if getattr(response, "is_grounded", True) is False:
+            self.package.issues.append(
+                "روایت مدل به دلیل عدد بدون منبع یا ادعای ناسازگار با شواهد Python پذیرفته نشد "
+                "و به بسته شواهد وارد نشد."
+            )
+            return
         for text in [summary, *findings]:
             if not str(text).strip():
                 continue

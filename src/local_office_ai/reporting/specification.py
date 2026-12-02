@@ -1571,10 +1571,15 @@ class ReportContent:
         ai_summary = ""
         ai_findings: list[str] = []
         ai_recommendations: list[str] = []
+        ai_grounded = True
         ai_payload = getattr(analysis, "ai", None)
         if isinstance(ai_payload, dict):
             response = ai_payload.get("response")
             if isinstance(response, dict):
+                # A model answer rejected by the trust/number checks is never
+                # printed as the report's executive summary, even when it quotes
+                # only approved numbers: it may deny a gap Python recorded.
+                ai_grounded = bool(response.get("is_grounded", True))
                 ai_summary = str(response.get("summary") or "").strip()
                 ai_findings = [str(item) for item in response.get("findings") or [] if str(item).strip()]
                 ai_recommendations = [
@@ -1609,13 +1614,13 @@ class ReportContent:
         dropped_model_text = False
         unverified_narrative: list[str] = []
         if ai_summary:
-            if _text_is_grounded(ai_summary, allowed_numbers):
+            if ai_grounded and _text_is_grounded(ai_summary, allowed_numbers):
                 executive_summary.append(ai_summary)
             else:
                 dropped_model_text = True
                 unverified_narrative.append(ai_summary)
         for finding in ai_findings:
-            if _text_is_grounded(finding, allowed_numbers):
+            if ai_grounded and _text_is_grounded(finding, allowed_numbers):
                 executive_summary.append(finding)
             else:
                 dropped_model_text = True
@@ -1783,7 +1788,8 @@ class ReportContent:
                     unverified_narrative.append(text)
         if dropped_model_text:
             warnings.append(
-                "بخشی از روایت مدل یا استدلال به دلیل داشتن عدد بدون منبع معتبر درج نشد و در فهرست Unverified ثبت شد."
+                "بخشی از روایت مدل یا استدلال به دلیل عدد بدون منبع یا ادعای تأییدنشده درج نشد "
+                "و در فهرست Unverified ثبت شد؛ ارقام تأییدشده Python معتبرند."
             )
 
         source_notes: list[str] = [
