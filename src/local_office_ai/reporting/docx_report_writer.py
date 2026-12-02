@@ -712,6 +712,21 @@ class DocxReportWriter:
             for text in content.references:
                 self._write_bullet(builder, text)
 
+        provenance_table = content.evidence_table()
+        has_provenance_table = any(
+            table.excel_sheet == "ثبت شواهد"
+            or table.title in {"ثبت شواهد", "ردیابی منبع"}
+            for table in content.tables
+        )
+        if provenance_table is not None and not has_provenance_table:
+            add_section_heading("پیوست شواهد و ردیابی منبع", 1)
+            self._write_table(builder, provenance_table)
+            self._write_note(
+                builder,
+                "همین شناسه‌های شاهد و نشانی‌های منبع در برگه «ثبت شواهد» "
+                "خروجی تحلیلی اکسل نیز ثبت شده‌اند.",
+            )
+
         return written
 
     @staticmethod

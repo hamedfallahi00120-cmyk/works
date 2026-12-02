@@ -223,38 +223,10 @@ def _write_dataset(
 def _write_evidence(
     worksheet: Any, content: ReportContent, *, font_name: str = "B Nazanin"
 ) -> int:
-    table = ReportTable(
-        "ثبت شواهد",
-        [
-            "شناسه شاهد",
-            "نوع ادعا",
-            "شرح",
-            "منبع",
-            "نشانی منبع",
-            "مقدار",
-            "روش",
-            "اعتبارسنجی Python",
-            "اطمینان",
-            "محدودیت‌ها",
-        ],
-        [
-            [
-                record.evidence_id,
-                record.claim_type,
-                record.statement,
-                record.source,
-                record.source_address or "—",
-                record.value or "—",
-                record.method or "—",
-                record.validation or "—",
-                f"{record.confidence:.2f}",
-                "؛ ".join(record.limitations) or "—",
-            ]
-            for record in content.evidence
-        ],
-        caption="هر نتیجه تحلیلی به شناسه شاهد و نشانی منبع آن متصل است.",
-    )
-    row = _write_table(worksheet, table, font_name=font_name)
+    table = content.evidence_table()
+    row = 1
+    if table is not None:
+        row = _write_table(worksheet, table, font_name=font_name)
     for extra in _table_for_sheet(content, "ثبت شواهد"):
         row = _write_table(worksheet, extra, start_row=row, font_name=font_name)
     return row
@@ -332,12 +304,14 @@ def _write_charts(
         source = "؛ ".join(
             item
             for item in (
+                chart.caption,
                 chart.source_note,
                 (
                     f"نشانی منبع: {chart.source_sheet or '—'} {chart.source_address}".strip()
                     if chart.source_sheet or chart.source_address
                     else ""
                 ),
+                f"شناسه شاهد: {chart.evidence_id}" if chart.evidence_id else "",
             )
             if item
         )
@@ -444,6 +418,23 @@ def _write_validation(
         )
         row += 1
         for text in content.warnings:
+            worksheet.cell(row=row, column=1, value=str(text)).alignment = Alignment(
+                horizontal="right", wrap_text=True, readingOrder=2
+            )
+            worksheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=8)
+            row += 1
+    issue_lines = [
+        item.value
+        for key, item in content.values.items()
+        if key.startswith("issue.") and item.value
+    ]
+    if issue_lines:
+        row += 1
+        worksheet.cell(row=row, column=1, value="موارد نیازمند بررسی").font = Font(
+            name=font_name, size=12, bold=True, color=_HEADER_FILL
+        )
+        row += 1
+        for text in issue_lines:
             worksheet.cell(row=row, column=1, value=str(text)).alignment = Alignment(
                 horizontal="right", wrap_text=True, readingOrder=2
             )
