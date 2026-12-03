@@ -1798,7 +1798,7 @@ complete security.
 
 ```bash
 python -m pytest tests/test_p3_02_runtime_validation.py -o addopts="" -q
-# 18 passed (harness contract on the in-process fake server)
+# 20 passed (harness contract on the in-process fake server)
 
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 # 875 passed, 8 skipped, 36 deselected; exit 0
@@ -1850,3 +1850,60 @@ percent forms, and
 - The owner must run the command in `docs/P3_02_REAL_OLLAMA_VALIDATION.md` on
   Windows. P3-02 is **PASS for the sandbox real-model acceptance**, not a claim
   of owner-file acceptance.
+
+## P3-03 evidence (final Windows and real-data acceptance register)
+
+### Implemented in the sandbox [SBX]
+
+- `quality/windows_acceptance.py` defines ten owner-side scenarios and
+  evaluates each from a real artifact. It reuses the existing workflow, DOCX
+  writer/validator, document reader, P3-02 evidence and hardware status report;
+  no calculation path changed.
+- Scenario statuses are `VERIFIED`, `PARTIALLY VERIFIED`, `UNVERIFIED` and
+  `FAILED`. Inputs 1–7 require the explicit `owner_data` flag; a synthetic file
+  is at most `PARTIALLY VERIFIED`.
+- Missing OCR, Ollama/Qwen, Qt or VRAM is `UNAVAILABLE`/`UNVERIFIED`, never
+  zero. GPU offload is verified only with `size_vram > 0`; a bare `verified`
+  status without VRAM is `PARTIALLY VERIFIED`.
+- Readiness is `ready_for_administrative_use` only with all ten scenarios
+  `VERIFIED` and a release identity that matches `HEAD`, `core.version` and
+  every file in `RELEASE_FILES.sha256`; otherwise `conditionally_ready`,
+  `not_ready` or `unverified`.
+- Each scenario records purpose, required input, host environment, warning and
+  error counts, evidence reference and limitations. Analysis warnings are
+  counted, not copied.
+- Evidence is sanitized to file name, kind, size/folder file count and SHA-256;
+  cell values, document text, folder file names and absolute owner paths are
+  not written.
+- `scripts/p3_03_ui_probe.py` records the real window's RTL direction, font,
+  widget count, screenshot digest and pixel variance.
+- `real_qwen` checks measured output tokens, model identity and a Windows
+  evidence host; Linux evidence is `PARTIALLY VERIFIED`.
+- `tests/test_p3_03_windows_acceptance.py`: **30 passed** with real openpyxl
+  workbooks, real DOCX templates and real text/image PDFs
+  (`python -m pytest tests/test_p3_03_windows_acceptance.py -o addopts="" -q`).
+  The full public gate is **907 passed, 8 skipped, 36 deselected**.
+
+Windows CI portability is covered explicitly. The release-identity fixture
+writes `RELEASE_FILES.sha256` as bytes, and a CRLF regression test proves the
+verifier hashes the listing bytes instead of normalized text. The unreachable
+Ollama test accepts both `connection` and `timeout`, because a closed local port
+can be refused or silently dropped by the host firewall; a deterministic
+fake-client test preserves each classified kind.
+
+The Windows CI run for `92c6c02` (run `47032036360`, Python 3.14.7) is green:
+**929 passed, 3 skipped, 38 deselected**; the Windows-only tests are the
+difference from the Linux sandbox count.
+
+### Still owner-side [WIN-TARGET]
+
+- The ten real scenarios were **not** executed on the owner's Windows
+  installation. There is no owner workbook, Word template, real scanned PDF,
+  Tesseract engine, running Qwen, usable Qt runtime or GPU in this sandbox.
+- The sandbox register is `unverified` with counts `0 verified / 7 partially
+  verified / 3 unverified / 0 failed`; the historical P3-02 Qwen evidence was
+  produced on Linux, so `real_qwen` is partial, not Windows-verified. P3-03
+  acceptance is **UNVERIFIED / BLOCKED** until the owner runs the commands in
+  `docs/P3_03_WINDOWS_ACCEPTANCE.md`.
+- A synthetic workbook proves wiring and arithmetic only; it is not acceptance
+  of the owner's files.

@@ -73,7 +73,24 @@ def test_probe_reports_unreachable_service(settings):
     settings.ollama_connect_timeout_seconds = 0.5
     probe = probe_runtime(settings)
     assert probe.status == "unavailable"
-    assert probe.error_kind == "connection"
+    # A closed local port can be refused (connection) or silently dropped
+    # (timeout) depending on the host firewall; both mean unreachable.
+    assert probe.error_kind in {"connection", "timeout"}
+    assert probe.version == "Unavailable"
+
+
+@pytest.mark.parametrize("kind", ["connection", "timeout"])
+def test_probe_preserves_the_service_error_kind(settings, kind):
+    class _FailingClient:
+        def version(self, **kwargs):
+            raise AIServiceError("unreachable", kind=kind)
+
+        def list_models(self, **kwargs):
+            raise AssertionError("list_models must not run after version fails")
+
+    probe = probe_runtime(settings, client=_FailingClient())
+    assert probe.status == "unavailable"
+    assert probe.error_kind == kind
     assert probe.version == "Unavailable"
 
 

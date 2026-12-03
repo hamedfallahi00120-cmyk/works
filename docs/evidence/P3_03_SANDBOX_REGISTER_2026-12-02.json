@@ -1,0 +1,712 @@
+{
+  "schema_version": "p3-03/1",
+  "generated_at": "2026-12-02T20:08:38",
+  "status": "unverified",
+  "status_label": "تأییدنشده — شواهد کافی نیست",
+  "counts": {
+    "verified": 0,
+    "partially_verified": 7,
+    "unverified": 3,
+    "failed": 0
+  },
+  "environment": {
+    "system": "Linux",
+    "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "python": "3.13.15",
+    "is_windows": false,
+    "application_version": "0.7.0",
+    "release_stage": "Phase 07",
+    "packages": {
+      "openpyxl": "3.1.5",
+      "python-docx": "1.2.0",
+      "pdfplumber": "0.11.11",
+      "pytesseract": "0.3.13",
+      "PySide6": "6.12.1",
+      "psutil": "7.2.2"
+    }
+  },
+  "release": {
+    "status": "unverified",
+    "git_head": "b4481b1ab2ccfcebbc5185747cedd78ec5777133",
+    "application_version": "0.7.0",
+    "release_stage": "Phase 07",
+    "manifest": null,
+    "manifest_version": null,
+    "manifest_commit": null,
+    "files": null,
+    "reason": "فایل RELEASE_MANIFEST.json در بسته نصب‌شده نیست؛ تطابق نسخه با کامیت انتشار تأیید نشد."
+  },
+  "scenarios": [
+    {
+      "key": "accident_workbooks",
+      "title_fa": "کارپوشه‌های پنج‌ماهه تصادفات",
+      "purpose_fa": "استخراج، دوره، تفکیک تصادف/فوتی/مجروح و منبع هر عدد",
+      "required_input_fa": "یک یا چند فایل Excel تصادفات",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 1,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "warnings_recorded",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: 1 هشدار تحلیل ثبت شد (متن هشدارها برای حفظ محرمانگی ذخیره نمی‌شود).",
+          "value": 1
+        },
+        {
+          "name": "domain",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: دامنه «accident» (انتظار «accident»).",
+          "value": "accident"
+        },
+        {
+          "name": "tables",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: 1 جدول شناسایی شد.",
+          "value": 1
+        },
+        {
+          "name": "period_months",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: 5 ماه شناسایی شد.",
+          "value": 5
+        },
+        {
+          "name": "accident_semantics",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: 3 شاخص تصادف/فوتی/مجروح تفکیک شد.",
+          "value": 3
+        },
+        {
+          "name": "quality_gate",
+          "status": "pass",
+          "detail": "accidents_synthetic.xlsx: دروازه باز است (وضعیت: FAIL).",
+          "value": false
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": true
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "accidents_synthetic.xlsx",
+          "kind": "file",
+          "bytes": 5089,
+          "sha256": "368b499555ec2d017ee52c5be7113e4c230a287fead85e7353ffe1b64cd2ecbe"
+        }
+      ],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.",
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "violation_workbooks",
+      "title_fa": "کارپوشه‌های پنج‌ماهه تخلفات",
+      "purpose_fa": "تشخیص دامنه تخلفات، دوره و مقایسه بدون جمع ناسازگار",
+      "required_input_fa": "یک یا چند فایل Excel تخلفات",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 1,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "warnings_recorded",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: 1 هشدار تحلیل ثبت شد (متن هشدارها برای حفظ محرمانگی ذخیره نمی‌شود).",
+          "value": 1
+        },
+        {
+          "name": "domain",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: دامنه «violation» (انتظار «violation»).",
+          "value": "violation"
+        },
+        {
+          "name": "tables",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: 1 جدول شناسایی شد.",
+          "value": 1
+        },
+        {
+          "name": "period_months",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: 5 ماه شناسایی شد.",
+          "value": 5
+        },
+        {
+          "name": "quality_gate",
+          "status": "pass",
+          "detail": "violations_synthetic.xlsx: دروازه باز است (وضعیت: FAIL).",
+          "value": false
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": true
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "violations_synthetic.xlsx",
+          "kind": "file",
+          "bytes": 5072,
+          "sha256": "624eddebac4349c733e7c2fa58db57ce742b8f0bb4adfe7b91f752ccba45a593"
+        }
+      ],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.",
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "historical_word_template",
+      "title_fa": "گزارش/قالب Word تاریخی",
+      "purpose_fa": "حذف ارقام و سال‌های منسوخ، حفظ هویت و ساخت گزارش تازه",
+      "required_input_fa": "یک قالب DOCX و یک فایل Excel",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 0,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "docx_valid",
+          "status": "pass",
+          "detail": "گزارش Word بازگشایی و معتبر شد.",
+          "value": null
+        },
+        {
+          "name": "rtl_sections",
+          "status": "pass",
+          "detail": "1 بخش راست‌به‌چپ.",
+          "value": 1
+        },
+        {
+          "name": "placeholders",
+          "status": "pass",
+          "detail": "0 جایگاه حل‌نشده.",
+          "value": 0
+        },
+        {
+          "name": "stale_figures",
+          "status": "pass",
+          "detail": "1 رقم ثابت منسوخ حذف شد.",
+          "value": 1
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": true
+        }
+      ],
+      "evidence": [
+        {
+          "name": "report.docx",
+          "kind": "file",
+          "bytes": 51606,
+          "sha256": "9256685b2ac141e56ba63c064d8a87d235fcffc803ac331c57987e7709e1b36a"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "template_synthetic.docx",
+          "kind": "file",
+          "bytes": 36671,
+          "sha256": "9e7800cf3023e46705d54659fe8654f60ac0ba58ffd521591e93dfc52c524093"
+        },
+        {
+          "name": "accidents_synthetic.xlsx",
+          "kind": "file",
+          "bytes": 5089,
+          "sha256": "368b499555ec2d017ee52c5be7113e4c230a287fead85e7353ffe1b64cd2ecbe"
+        }
+      ],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.",
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "text_pdf",
+      "title_fa": "PDF متنی",
+      "purpose_fa": "استخراج لایه متن بدون OCR ساختگی",
+      "required_input_fa": "یک PDF دارای لایه متن",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 0,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "text_layer",
+          "status": "pass",
+          "detail": "35 نویسه از لایه متن استخراج شد.",
+          "value": 35
+        },
+        {
+          "name": "no_ocr_needed",
+          "status": "pass",
+          "detail": "0 صفحه با OCR خوانده شد؛ PDF متنی نباید OCR لازم داشته باشد.",
+          "value": 0
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": true
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "text_synthetic.pdf",
+          "kind": "file",
+          "bytes": 1381,
+          "sha256": "8edcdfbfb3c0f7274ce0ac8be3615c16873306c21c75b652d147ecdf9ed3d32f"
+        }
+      ],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.",
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "scanned_pdf_ocr",
+      "title_fa": "PDF اسکن‌شده (OCR)",
+      "purpose_fa": "OCR واقعی با اطمینان ثبت‌شده؛ نبود موتور هرگز صفر نمی‌شود",
+      "required_input_fa": "یک PDF اسکن‌شده واقعی",
+      "status": "unverified",
+      "status_label": "تأییدنشده",
+      "status_en": "UNVERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 3,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "ocr_used",
+          "status": "unavailable",
+          "detail": "موتور OCR یا زبان فارسی در این میزبان در دسترس نیست؛ مقدار صفر ثبت نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "ocr_confidence",
+          "status": "unavailable",
+          "detail": "اطمینان OCR در دسترس نیست؛ صفر ثبت نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": true
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "scan_synthetic.pdf",
+          "kind": "file",
+          "bytes": 4053,
+          "sha256": "ef0fd60b5b45fff4f314f4956301ddd824e900cc44fb25edd8a29ae64f9f2b82"
+        }
+      ],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است."
+      ],
+      "errors": []
+    },
+    {
+      "key": "mixed_format_workflow",
+      "title_fa": "گردش‌کار چندقالبی",
+      "purpose_fa": "پوشه ترکیبی Excel/Word/PDF بدون جمع عددی اسناد و بدون تغییر منبع",
+      "required_input_fa": "یک پوشه شامل چند قالب",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 1,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "workbooks_analyzed",
+          "status": "pass",
+          "detail": "1 کارپوشه تحلیل شد.",
+          "value": 1
+        },
+        {
+          "name": "documents_read",
+          "status": "pass",
+          "detail": "2 سند پشتیبان خوانده شد.",
+          "value": 2
+        },
+        {
+          "name": "source_unchanged",
+          "status": "pass",
+          "detail": "گردش‌کار تأیید کرد که منبع تغییر نکرد.",
+          "value": null
+        },
+        {
+          "name": "quality_gate",
+          "status": "pass",
+          "detail": "دروازه پوشه باز است (وضعیت: PASS).",
+          "value": false
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": true
+        }
+      ],
+      "evidence": [
+        {
+          "name": "report.xlsx",
+          "kind": "file",
+          "bytes": 19786,
+          "sha256": "503bcb85bae09d311063b398d5a72532aa35d10f1787ee1948ac19c336114e0c"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "mixed",
+          "kind": "directory",
+          "file_count": 3,
+          "bytes": null,
+          "sha256": "a785f61b739090527261f312da48d0a488f17239c9f27a4ba7d668d5486299f7"
+        }
+      ],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.",
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "jalali_periods",
+      "title_fa": "دوره‌های شمسی/جلالی",
+      "purpose_fa": "تشخیص ماه و سال شمسی و عدم تبدیل به دوره میلادی",
+      "required_input_fa": "یک فایل Excel با دوره شمسی",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 1,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "periods",
+          "status": "pass",
+          "detail": "1 دوره شناسایی شد.",
+          "value": 1
+        },
+        {
+          "name": "months",
+          "status": "pass",
+          "detail": "5 ماه شناسایی شد.",
+          "value": 5
+        },
+        {
+          "name": "calendar",
+          "status": "pass",
+          "detail": "1 دوره شمسی و 0 دوره میلادی.",
+          "value": {
+            "jalali": 1,
+            "gregorian": 0
+          }
+        },
+        {
+          "name": "sources_unchanged",
+          "status": "pass",
+          "detail": "هیچ فایل ورودی تغییر نکرد.",
+          "value": true
+        }
+      ],
+      "evidence": [],
+      "inputs": [
+        {
+          "name": "accidents_synthetic.xlsx",
+          "kind": "file",
+          "bytes": 5089,
+          "sha256": "368b499555ec2d017ee52c5be7113e4c230a287fead85e7353ffe1b64cd2ecbe"
+        }
+      ],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.",
+        "ورودی «داده مالک» علامت نخورده است؛ این اجرا فقط سیم‌کشی و محاسبه را اثبات می‌کند، نه پذیرش فایل واقعی."
+      ],
+      "errors": []
+    },
+    {
+      "key": "real_qwen",
+      "title_fa": "استنتاج واقعی Qwen",
+      "purpose_fa": "سه سناریوی مدل واقعی با ارقام مجاز و عدم تغییر محاسبات Python",
+      "required_input_fa": "شاهد JSON از P3-02 یا اجرای زنده",
+      "status": "partially_verified",
+      "status_label": "تا حدی تأییدشده",
+      "status_en": "PARTIALLY VERIFIED",
+      "owner_data": false,
+      "executed": false,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0",
+        "evidence_host": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41"
+      },
+      "warning_count": 0,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "model_run",
+          "status": "pass",
+          "detail": "وضعیت P3-02: «verified».",
+          "value": "verified"
+        },
+        {
+          "name": "scenario_count",
+          "status": "pass",
+          "detail": "3 سناریوی مدل ثبت شد.",
+          "value": 3
+        },
+        {
+          "name": "grounded_responses",
+          "status": "pass",
+          "detail": "3 از 3 پاسخ کامل و منطبق بود.",
+          "value": {
+            "grounded": 3,
+            "total": 3
+          }
+        },
+        {
+          "name": "python_authority",
+          "status": "pass",
+          "detail": "هیچ مقدار Python تغییر نکرد.",
+          "value": true
+        },
+        {
+          "name": "measured_tokens",
+          "status": "pass",
+          "detail": "شمارش توکن خروجی برای همه سناریوها اندازه‌گیری شد.",
+          "value": true
+        },
+        {
+          "name": "model_identity",
+          "status": "pass",
+          "detail": "مدل: qwen3.5:9b؛ هویت مدل تأیید شد.",
+          "value": "qwen3.5:9b"
+        },
+        {
+          "name": "evidence_host",
+          "status": "warning",
+          "detail": "میزبان شاهد: Linux-6.8.0-1055-gke-x86_64-with-glibc2.41؛ پذیرش ویندوز فقط با شاهد ویندوز تأیید می‌شود.",
+          "value": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41"
+        },
+        {
+          "name": "evidence_date",
+          "status": "pass",
+          "detail": "شاهد در 2026-12-02T17:46:40 تولید شده است؛ تازگی آن با تاریخ اجرای ویندوز سنجیده شود.",
+          "value": "2026-12-02T17:46:40"
+        }
+      ],
+      "evidence": [
+        {
+          "name": "P3_02_REAL_RUN_2026-12-02.json",
+          "kind": "file",
+          "bytes": 24845,
+          "sha256": "fe38625ac6e153a0ed6d25eba2939a436a4a0586bd5419d90f3ccf1320fdccca"
+        }
+      ],
+      "inputs": [],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است.",
+        "A synthetic or sanitized workbook only exercises the pipeline; it is not acceptance of the owner's real files.",
+        "Windows rendering, GPU placement and real Qwen quality remain owner-side checks.",
+        "An `Unavailable` token count means Ollama did not return it; it is never replaced by an estimate.",
+        "A model narrative is admitted only when every quoted number is in the Python allow-list."
+      ],
+      "errors": []
+    },
+    {
+      "key": "desktop_ui_rtl",
+      "title_fa": "رابط دسکتاپ و چیدمان RTL",
+      "purpose_fa": "پنجره واقعی، جهت راست‌به‌چپ، فونت فارسی و نبود جعبه سیاه",
+      "required_input_fa": "شاهد JSON از probe رابط کاربری",
+      "status": "unverified",
+      "status_label": "تأییدنشده",
+      "status_en": "UNVERIFIED",
+      "owner_data": false,
+      "executed": false,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0"
+      },
+      "warning_count": 0,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "evidence",
+          "status": "unverified",
+          "detail": "شاهد probe رابط کاربری ارائه نشد؛ رندر ویندوز تأییدنشده است.",
+          "value": null
+        }
+      ],
+      "evidence": [],
+      "inputs": [],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است."
+      ],
+      "errors": []
+    },
+    {
+      "key": "hardware_gpu",
+      "title_fa": "سخت‌افزار و GPU Offload",
+      "purpose_fa": "گزارش فقط‌خواندنی؛ Offload فقط با size_vram مثبت تأیید می‌شود",
+      "required_input_fa": "شاهد JSON از --hardware-status",
+      "status": "unverified",
+      "status_label": "تأییدنشده",
+      "status_en": "UNVERIFIED",
+      "owner_data": false,
+      "executed": true,
+      "environment": {
+        "system": "Linux",
+        "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+        "python": "3.13.15",
+        "is_windows": false,
+        "application_version": "0.7.0",
+        "evidence_host": null
+      },
+      "warning_count": 4,
+      "error_count": 0,
+      "checks": [
+        {
+          "name": "hardware_report",
+          "status": "pass",
+          "detail": "گزارش سخت‌افزار جمع‌آوری شد.",
+          "value": null
+        },
+        {
+          "name": "cpu",
+          "status": "pass",
+          "detail": "CPU: مصرف 0.0% | 4 هسته منطقی.",
+          "value": null
+        },
+        {
+          "name": "ollama",
+          "status": "unavailable",
+          "detail": "Ollama در دسترس نیست.",
+          "value": false
+        },
+        {
+          "name": "gpu_offload",
+          "status": "unavailable",
+          "detail": "Offload تأییدنشده است؛ نبود VRAM یا مدل به صفر تبدیل نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "vram_not_invented",
+          "status": "pass",
+          "detail": "VRAM: در دسترس نیست؛ مقدار ناموجود صفر ثبت نمی‌شود.",
+          "value": null
+        },
+        {
+          "name": "windows_host",
+          "status": "warning",
+          "detail": "میزبان شاهد: .",
+          "value": ""
+        }
+      ],
+      "evidence": [],
+      "inputs": [],
+      "limitations": [
+        "این سناریو فقط با شاهد همان میزبان تأیید می‌شود؛ اجرای میزبان دیگر «تا حدی تأییدشده» است."
+      ],
+      "errors": []
+    }
+  ],
+  "limitations": [
+    "شاهد خارجی (JSON) توسط مالک تولید و ارائه می‌شود؛ این رجیستر آن را بازبینی ساختاری می‌کند، نه امضای رمزنگاری‌شده.",
+    "اجرای ویندوز، رندر Word، OCR، GPU و رابط دسکتاپ فقط با شاهد همان میزبان تأیید می‌شوند.",
+    "فایل‌های خصوصی مالک هرگز در رجیستر کپی نمی‌شوند؛ فقط نام، اندازه/تعداد و SHA-256 ثبت می‌شود.",
+    "مقدار در دسترس نبودن هیچ‌گاه صفر ثبت نمی‌شود."
+  ],
+  "errors": []
+}
