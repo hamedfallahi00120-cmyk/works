@@ -20,6 +20,7 @@ OCR engine or model is reported as `UNVERIFIED`, never as zero.
 | `src/local_office_ai/quality/windows_acceptance.py` | Ten-scenario catalogue, evidence evaluators, readiness decision, sanitized register |
 | `scripts/p3_03_ui_probe.py` | Opens the real desktop window, records RTL/font/widgets/screenshot digest |
 | `tests/test_p3_03_windows_acceptance.py` | 30 tests with real openpyxl workbooks, real DOCX and real PDFs |
+| GitHub Actions Windows CI | 929 passed, 3 skipped, 38 deselected on `92c6c02` (run `47032036360`) |
 | `ui/cli.py` | `--windows-acceptance`, `--windows-input`, `--windows-evidence`, `--windows-owner-data`, `--windows-live-ai`, `--windows-ai-input`, `--release-manifest` |
 
 No calculation, report or AI path was changed. The register reuses the existing

@@ -1891,6 +1891,10 @@ Ollama test accepts both `connection` and `timeout`, because a closed local port
 can be refused or silently dropped by the host firewall; a deterministic
 fake-client test preserves each classified kind.
 
+The Windows CI run for `92c6c02` (run `47032036360`, Python 3.14.7) is green:
+**929 passed, 3 skipped, 38 deselected**; the Windows-only tests are the
+difference from the Linux sandbox count.
+
 ### Still owner-side [WIN-TARGET]
 
 - The ten real scenarios were **not** executed on the owner's Windows
