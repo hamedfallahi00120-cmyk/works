@@ -173,13 +173,13 @@ def _release_fixture(root: Path, head: str, *, include_listing: bool = True) -> 
 
     from local_office_ai.core.version import __version__
 
-    (root / "a.txt").write_text("alpha", encoding="utf-8")
+    (root / "a.txt").write_bytes(b"alpha")
     digest = hashlib.sha256(b"alpha").hexdigest()
-    listing = f"{digest}  a.txt\n"
+    listing = f"{digest}  a.txt\n".encode("utf-8")
     content_digest = ""
     if include_listing:
-        (root / "RELEASE_FILES.sha256").write_text(listing, encoding="utf-8")
-        content_digest = hashlib.sha256(listing.encode("utf-8")).hexdigest()
+        (root / "RELEASE_FILES.sha256").write_bytes(listing)
+        content_digest = hashlib.sha256(listing).hexdigest()
     manifest = root / "RELEASE_MANIFEST.json"
     manifest.write_text(
         json.dumps(
@@ -442,10 +442,36 @@ def test_release_identity_requires_a_matching_manifest(tmp_path):
     assert no_git["status"] == "unverified"
 
 
+def test_release_identity_hashes_listing_bytes_with_crlf(tmp_path):
+    import hashlib
+
+    from local_office_ai.core.version import __version__
+
+    head = "a" * 40
+    (tmp_path / "a.txt").write_bytes(b"alpha")
+    digest = hashlib.sha256(b"alpha").hexdigest()
+    listing = f"{digest}  a.txt\r\n".encode("utf-8")
+    (tmp_path / "RELEASE_FILES.sha256").write_bytes(listing)
+    manifest = tmp_path / "RELEASE_MANIFEST.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "application_version": __version__,
+                "source_commit": head,
+                "sha256": {"value": hashlib.sha256(listing).hexdigest()},
+            }
+        ),
+        encoding="utf-8",
+    )
+    record = verify_release_identity(tmp_path, manifest_path=manifest, head=head)
+    assert record["status"] == "pass"
+    assert record["files"]["status"] == "pass"
+
+
 def test_release_identity_rejects_a_tampered_installed_file(tmp_path):
     head = "a" * 40
     manifest = _release_fixture(tmp_path, head)
-    (tmp_path / "a.txt").write_text("tampered", encoding="utf-8")
+    (tmp_path / "a.txt").write_bytes(b"tampered")
     record = verify_release_identity(tmp_path, manifest_path=manifest, head=head)
     assert record["status"] == "fail"
     assert record["files"]["status"] == "fail"

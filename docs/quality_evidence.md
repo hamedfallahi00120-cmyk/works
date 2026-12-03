@@ -1798,7 +1798,7 @@ complete security.
 
 ```bash
 python -m pytest tests/test_p3_02_runtime_validation.py -o addopts="" -q
-# 18 passed (harness contract on the in-process fake server)
+# 20 passed (harness contract on the in-process fake server)
 
 python -m pytest tests -o addopts="" -q -ra -m "not requires_sample"
 # 875 passed, 8 skipped, 36 deselected; exit 0
@@ -1879,10 +1879,17 @@ percent forms, and
   widget count, screenshot digest and pixel variance.
 - `real_qwen` checks measured output tokens, model identity and a Windows
   evidence host; Linux evidence is `PARTIALLY VERIFIED`.
-- `tests/test_p3_03_windows_acceptance.py`: **29 passed** with real openpyxl
+- `tests/test_p3_03_windows_acceptance.py`: **30 passed** with real openpyxl
   workbooks, real DOCX templates and real text/image PDFs
   (`python -m pytest tests/test_p3_03_windows_acceptance.py -o addopts="" -q`).
-  The full public gate is **904 passed, 8 skipped, 36 deselected**.
+  The full public gate is **907 passed, 8 skipped, 36 deselected**.
+
+Windows CI portability is covered explicitly. The release-identity fixture
+writes `RELEASE_FILES.sha256` as bytes, and a CRLF regression test proves the
+verifier hashes the listing bytes instead of normalized text. The unreachable
+Ollama test accepts both `connection` and `timeout`, because a closed local port
+can be refused or silently dropped by the host firewall; a deterministic
+fake-client test preserves each classified kind.
 
 ### Still owner-side [WIN-TARGET]
 

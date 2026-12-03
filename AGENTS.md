@@ -1224,7 +1224,7 @@ it does not aggregate, and Prompt 02B reconciliation rules still apply.
   Windows-verified.
 - The `hardware_gpu` scenario requires positive VRAM for `VERIFIED`; a bare
   `offload_status=verified` without VRAM is `PARTIALLY VERIFIED`.
-- `tests/test_p3_03_windows_acceptance.py` (29 tests) uses real openpyxl
+- `tests/test_p3_03_windows_acceptance.py` (30 tests) uses real openpyxl
   workbooks, real DOCX templates and real text/image PDFs.
 - Honest status: the harness is verified on Linux; the owner Windows execution
   of the ten scenarios is **UNVERIFIED / BLOCKED** in this sandbox. See
