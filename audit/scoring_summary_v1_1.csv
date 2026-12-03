@@ -1,0 +1,10 @@
+﻿metric,value
+original_method_a,2.4
+coverage_weighted,3.4887
+qg_coverage_before,0.8125
+qg_coverage_after,0.7188
+qg_delta_points,-0.4688
+qg_expert_score,2.0
+qg_sensitivity_score,1.5312
+sensitivity_total,2.3297
+requirement_count,119

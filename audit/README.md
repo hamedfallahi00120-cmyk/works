@@ -82,3 +82,43 @@ python run_engine.py --file <xlsx> --no-ai --yes
 ```
 
 > این PR فقط مستندات ممیزی را اضافه می‌کند و هیچ رفتاری از برنامه را تغییر نمی‌دهد.
+
+---
+
+## اصلاح AUDIT-01 (v1.1) — هم‌راستاسازی رجیستر
+
+فایل‌های v1 بالا **دست‌نخورده** می‌مانند. اصلاح‌های شناسه/وضعیت/وابستگی/امتیاز
+در فایل‌های زیر ثبت شده‌اند:
+
+| فایل | نقش |
+| :--- | :--- |
+| `AUDIT_01_CORRECTION_ADDENDUM.md` | پیوست کامل اصلاح (شناسه EXT، QG-01..03، چهار محور، D-02b/D-12/D-13، گراف، امتیاز) |
+| `requirement_register_v1_1.csv` | ۱۱۹ الزام با `FMT-01..16` و وضعیت اصلاح‌شده |
+| `compliance_matrix_v1_1.csv` | ماتریس انطباق اصلاح‌شده با شمای اصلی + ستون‌های اصلاح |
+| `defect_register_v1_1.csv` | ۲۰ ایراد با چهار محور مستقل |
+| `corrective_roadmap_v1_1.csv` | ۲۳ وظیفه با وابستگی اصلاح‌شده |
+| `dependency_graph_v1_1.csv` / `dependency_order_v1_1.csv` | گراف بدون چرخه + ترتیب اجرا |
+| `ext_crosswalk_v1_1.csv` | نگاشت `EXT-01..07` ↔ `FMT-01..16` |
+| `scoring_recalculation_v1_1.csv` / `scoring_summary_v1_1.csv` | بازمحاسبه شفاف امتیاز |
+| `traceability_matrix_v1_1.csv` | زنجیره الزام → ایراد → شاهد → وظیفه → آزمون |
+| `FINAL_AUDIT_REGISTER_v1_1.xlsx` / `COMPLIANCE_MATRIX_v1_1.xlsx` | کارپوشه‌های اصلاح‌شده |
+| `CORRECTIVE_PROMPTS_v1_1.md` | پرامپت‌های مستقل با ترتیب/مسیر اصلاح‌شده |
+| `REPRODUCIBILITY.md` | دستور بازتولید شواهد و امتیاز |
+| `fixtures/generate_audit_fixtures.py` | مولد fixture امن (بدون داده مالک) |
+| `validate_registers_v1_1.py` | اعتبارسنج اجرایی (۲۶۰۷ بررسی) |
+| `build_registers_v1_1.py` | مولد قطعی رجیسترها |
+
+خلاصه اصلاح‌ها:
+
+- `EXT-01..16` فرمت/ساختار به `FMT-01..16` تغییر نام داد؛ `EXT-01..07`
+  فضای نام قابلیت شد. سه EXT اول مطابق `docs/PHASE_03_DOCUMENT_INGESTION.md`.
+- `QG-01..03` از `VERIFIED` به `PARTIALLY VERIFIED` با `mapping_status=ASSUMED`.
+- شدت، اولویت، مسدودکنندگی انتشار و وضعیت تأیید از هم جدا شدند.
+- `D-02b → P0-2b`، `D-12 → P2-5`، `D-13 → P2-6`.
+- چرخه `P1-2 ↔ P1-6` حذف شد؛ ترتیب `P1-0 → P1-5 → P1-6 → P1-1`.
+- `scripts/verify_release.py` (ناموجود) → `scripts/build_release.py --verify`.
+- `ai/prompts.py` (ناموجود) → `ai/prompt_manager.py`.
+
+امتیاز اصلی `۲.۴۰ / ۵` و تصمیم `NOT READY FOR REAL ADMINISTRATIVE USE`
+حفظ شده‌اند. با اعمال یک‌به‌یک اصلاح QG، امتیاز حساسیت `۲.۳۳ / ۵` می‌شود؛
+شاخص پوشش قابل‌بازتولید `۳.۴۹ / ۵` است (معیار پوشش، نه آمادگی).

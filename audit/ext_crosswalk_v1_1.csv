@@ -1,0 +1,8 @@
+﻿ext_id,title_fa,origin,maps_to_fmt,source_location,evidence_or_test,status
+EXT-01,جست‌وجوی تطبیقی هدر (بدون سقف ۲۰/۲۵),docs (authoritative),FMT-10; FMT-11,sheet_analyzer.find_header,tests/test_phase03_extraction.py,VERIFIED
+EXT-02,ادغام هدر merged و یک جدول از یک باند,docs (authoritative),FMT-09; FMT-10,detect_header_band; _drop_merge_overlaps,tests/test_phase03_extraction.py,VERIFIED
+EXT-03,نقش‌های ردیف و محافظت شناسه,docs (authoritative),FMT-12; FMT-13; FMT-14,excel/row_roles.py; ExtractionModelBuilder,tests/test_phase03_extraction.py,VERIFIED
+EXT-04,چندفرمت (Word/PDF/PPTX),audit-defined,FMT-03; FMT-04; FMT-06,ingestion/reader.py,tests/test_multiformat_ingestion.py,VERIFIED (synthetic)
+EXT-05,OCR / PDF اسکن‌شده / تصویر,audit-defined,FMT-05; FMT-07; FMT-08,ingestion/reader.py OCR fallback,tests/test_phase03_extraction.py,CODE-ONLY / UNVERIFIED
+EXT-06,استاندارد رکورد میانی + گزارش استخراج,audit-defined,— (cross-cutting),ingestion/records.py,audit/evidence/processed/*_extraction_report.json,VERIFIED
+EXT-07,داده تکراری/ناقص (گزارش، بدون حذف),audit-defined,FMT-14; FMT-15,ingestion/records.py,tests/test_phase03_extraction.py,VERIFIED
