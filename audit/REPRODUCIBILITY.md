@@ -85,13 +85,14 @@ python audit/validate_registers_v1_1.py
 خروجی مورد انتظار:
 
 ```
-checks run: 622
+checks run: 2607
 PASS: all register consistency checks passed
 ```
 
 `build_registers_v1_1.py` این فایل‌ها را بازمی‌سازد:
 
 - `requirement_register_v1_1.csv`
+- `compliance_matrix_v1_1.csv`
 - `defect_register_v1_1.csv`
 - `corrective_roadmap_v1_1.csv`
 - `dependency_graph_v1_1.csv`

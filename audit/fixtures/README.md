@@ -29,6 +29,11 @@ python audit/fixtures/generate_audit_fixtures.py --out /tmp/audit-fixtures
 Generated files land in `audit/fixtures/generated/`, which is git-ignored. They
 contain no owner data, institution names or real records.
 
+The generator reopens every workbook after writing it and asserts the cells each
+finding depends on (for example `sample_accident.xlsx` must hold
+`120 = 8 + 45 + 67` and `yearcols.xlsx` must hold `1200/1350`). A structural
+mismatch exits with code 1.
+
 ## Honest limits
 
 - Byte-identical reproduction of the v1 evidence hashes is **not** possible: the

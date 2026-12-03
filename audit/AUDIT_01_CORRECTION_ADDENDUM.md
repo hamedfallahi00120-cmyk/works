@@ -37,7 +37,7 @@
 - هر مسیر و لنگر تابع در مبنای `3502154` دوباره بررسی شد.
 - رجیسترهای v1.1 به‌صورت ماشین‌خوان و قابل بازتولید ساخته شدند
   (`build_registers_v1_1.py`) و با یک اعتبارسنج مستقل
-  (`validate_registers_v1_1.py`، ۶۲۲ بررسی) تأیید شدند.
+  (`validate_registers_v1_1.py`، ۲۶۰۷ بررسی) تأیید شدند.
 - هیچ یافته اصلی، شاهد، یا تصمیمی حذف نشد؛ هر تغییر در ستون
   `original_note` / بخش ۱۳ ثبت شده است.
 
@@ -388,6 +388,11 @@ Score_B = 5 × [ Σ_domains (w_i × coverage_i) + 0.10 × 0.60 ]
 
 > `N=۱۱۵` چهار ردیف `AUD-01..04` (یافته‌های ممیزی، نه حوزه وزنی) را کنار
 > می‌گذارد. شمارش کل ۱۱۹ در بخش ۴.۲ گزارش شده است.
+>
+> تفاوت ستون‌ها با شمارش کل، دقیقاً همان چهار ردیف `AUD` است:
+> `AUD-01/02/03 = FAILED` و `AUD-04 = PARTIALLY VERIFIED`. بنابراین
+> `P` جدول ۲۴ + ۱ = ۲۵ و `F` جدول ۴ + ۳ = ۷ می‌شود و با بخش ۴.۲
+> سازگار است. `V` و `C` و `U` بین دو شمارش یکسان‌اند.
 
 ### 10.4 تفسیر
 
@@ -492,6 +497,7 @@ openpyxl فراداده‌ی workbook را تغییر می‌دهد. بازتو�
 | :--- | :--- |
 | `AUDIT_01_CORRECTION_ADDENDUM.md` | همین پیوست |
 | `requirement_register_v1_1.csv` | ۱۱۹ الزام با شناسه/وضعیت اصلاح‌شده |
+| `compliance_matrix_v1_1.csv` | ماتریس انطباق اصلاح‌شده با شمای اصلی + ستون‌های اصلاح (`FMT`/`EXT`) |
 | `defect_register_v1_1.csv` | ۲۰ ایراد با چهار محور و وظیفه/آزمون |
 | `corrective_roadmap_v1_1.csv` | ۲۳ وظیفه با وابستگی اصلاح‌شده |
 | `dependency_graph_v1_1.csv` | یال‌های گراف |
@@ -505,8 +511,29 @@ openpyxl فراداده‌ی workbook را تغییر می‌دهد. بازتو�
 | `CORRECTIVE_PROMPTS_v1_1.md` | پرامپت‌های مستقل با ترتیب/مسیر اصلاح‌شده |
 | `REPRODUCIBILITY.md` | دستور بازتولید شواهد و امتیاز |
 | `fixtures/generate_audit_fixtures.py` | مولد fixture امن |
-| `validate_registers_v1_1.py` | اعتبارسنج اجرایی رجیسترها (۶۲۲ بررسی) |
+| `validate_registers_v1_1.py` | اعتبارسنج اجرایی رجیسترها (۲۶۰۷ بررسی) |
 | `build_registers_v1_1.py` | مولد قطعی رجیسترها |
+
+---
+
+## 14.1 ماتریس پاسخ به ۱۴ الزام وظیفه
+
+| # | الزام | محل پاسخ | وضعیت |
+| :--- | :--- | :--- | :--- |
+| ۱ | یکسان‌سازی شناسه و معنای الزامات | §۳؛ `requirement_register_v1_1.csv`؛ `compliance_matrix_v1_1.csv` | PASS |
+| ۲ | رفع ناسازگاری `EXT` بین گزارش/CSV/Excel | §۳؛ `ext_crosswalk_v1_1.csv`؛ `COMPLIANCE_MATRIX_v1_1.xlsx`؛ `FINAL_AUDIT_REGISTER_v1_1.xlsx` | PASS |
+| ۳ | `QG-01..03` نباید `VERIFIED` باشند | §۴؛ `scoring_recalculation_v1_1.csv` | PASS |
+| ۴ | تفکیک شدت/اولویت/مسدودکنندگی/تأیید | §۵؛ `defect_register_v1_1.csv` (چهار ستون مستقل) | PASS |
+| ۵ | نگاشت `D-02b` به پرامپت و آزمون | §۶؛ وظیفه `P0-2b`؛ `CORRECTIVE_PROMPTS_v1_1.md` | PASS |
+| ۶ | ردیابی اصلاح `D-12` و `D-13` | §۷؛ وظایف `P2-5` و `P2-6` | PASS |
+| ۷ | رفع وابستگی چرخه‌ای/متناقض | §۸.۱–۸.۲؛ `dependency_graph_v1_1.csv` | PASS |
+| ۸ | ترتیب شاخص ردیفی → ماه‌در‌ردیف → چندمنبعی → مقایسه زمانی | §۸.۴؛ `dependency_order_v1_1.csv` | PASS |
+| ۹ | بررسی اسکریپت‌ها و مسیرها | §۹؛ `validate_registers_v1_1.py` (۲۶۰۷ بررسی شامل همه مسیرها) | PASS |
+| ۱۰ | فرمول امتیاز صریح و بازتولیدپذیر | §۱۰؛ `scoring_recalculation_v1_1.csv`؛ `scoring_summary_v1_1.csv` | PASS |
+| ۱۱ | ردیابی الزام → ایراد → شاهد → منبع → وظیفه → آزمون | §۱۱؛ `traceability_matrix_v1_1.csv` | PASS |
+| ۱۲ | ارزیابی بازتولیدپذیری شواهد مصنوعی | §۱۲؛ `REPRODUCIBILITY.md` | PASS |
+| ۱۳ | مولد fixture امن بدون داده مالک | §۱۲؛ `audit/fixtures/generate_audit_fixtures.py` | PASS |
+| ۱۴ | حفظ تصمیم/یافته‌های اصلی و توضیح جداگانه امتیاز | §۱۳؛ بنرهای اصلاح؛ امتیاز `۲.۴۰` حفظ شد | PASS |
 
 ---
 

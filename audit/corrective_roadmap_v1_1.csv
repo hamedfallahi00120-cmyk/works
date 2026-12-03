@@ -1,24 +1,24 @@
-﻿task_id,priority,title_fa,why_fa,files,depends_on,acceptance_test,risk_fa
-P0-1,P0,اتصال مقایسه شاخص به پاسخ/گزارش (D-01),درخواست مقایسه در سند نیست اما دروازه موفق می‌شود,app/workflow.py; excel/data_qa.py; excel/report_writer.py; excel/generic_report.py; quality/gate.py,,۴ ردیف مقایسه در XLSX و DOCX؛ حذف آن → exit 3,تغییر خروجی clean
-P0-2,P0,یکسان‌سازی حکم جمع (D-02),دو حکم متناقض اعتماد را از بین می‌برد,excel/statistical_reconciliation.py; app/workflow.py; excel/accident_semantics.py,,یک حکم برای هر جمع,از دست رفتن هشدار والد
-P0-2b,P0,حذف ردیف والد از آمار توصیفی (D-02b),جمع/میانگین سرصفحه با دوباره‌شماری والد دو برابر می‌شود,excel/statistical_analysis.py; app/workflow.py,P0-2,sample_accident → total=120 و mean=40 (یا علامت غیرجمع‌پذیر),وابستگی به سیاست مشترک P0-2
-P0-3,P0,مهر/حذف گزارش ناقص (D-07),سند ناقص بدون مهر گمراه‌کننده است,app/workflow.py; app/folder_workflow.py; reporting/docx_report_writer.py,P0-5,سند partial حاوی «قابل انتشار نیست» یا حذف,تغییر مسیر خروجی
-P0-4,P0,بازتولید بسته انتشار (D-06),بسته کهنه نصب نسخه اشتباه را ممکن می‌کند,scripts/build_release.py; RELEASE_FILES.sha256; RELEASE_MANIFEST.json,,۰ هش مغایر؛ آمار تست = CI؛ scripts/build_release.py --verify → 0,—
-P0-5,P0,جلوگیری از موفقیت کاذب فایل بدون داده (D-16),فایل خالی نباید «گزارش معتبر» بگیرد,quality/status.py; quality/gate.py; app/workflow.py,,textonly.xlsx → exit 3/4 و can_claim_valid_report=False,تغییر وضعیت برخی اجراهای قبلی
-P1-0,P1,استخراج مشترک شاخص ردیفی (پایه D-04/D-18/D-19),سه مسیر جدا برای «شاخص در ردیف + یک ستون اندازه» وجود دارد,excel/indicator_periods.py; excel/accident_semantics.py; excel/multi_source_engine.py,,یک مشاهده شاخص ردیفی مشترک با آدرس سلول,تغییر مدل میانی
-P1-1,P1,مقایسه دوره‌های متوالی بین فایل‌ها (D-03),گزارش‌های ماه‌به‌ماه رایج‌اند و اکنون مقایسه نمی‌شوند,excel/multi_source_engine.py; excel/period_alignment.py,P1-5; P1-6,دو فایل مرداد/شهریور → مقایسه با تاریخ واقعی,استنتاج دوره نادرست
-P1-2,P1,accident_semantics ردیفی (D-04),چیدمان «شاخص / تعداد» رایج است,excel/accident_semantics.py; excel/indicator_periods.py,P1-0,acc.xlsx → metrics/findings غیرخالی,برچسب مبهم (فوتی)
-P1-3,P1,اتصال گزینه‌های UI (D-08),کاربر دسکتاپ نمی‌تواند Word/قالب/AI الزامی انتخاب کند,ui/desktop/workers.py; ui/desktop/main_window.py,,UI → DOCX با قالب؛ require_ai,پیچیدگی UI
-P1-4,P1,CLI مجموعه اسناد/فرمت مختلط (D-09),--folder اسناد Word/PDF را نادیده می‌گیرد,app/folder_workflow.py; ui/cli.py,,folder شامل xlsx+docx → هر دو خوانده شوند,رفتار قدیمی
-P1-5,P1,شناسایی ماه‌در‌ردیف (D-17),جدول تک‌برگه‌ای ماهانه اکنون «۰ ماه» می‌شود,excel/period_integration.py,P1-0,monthly.xlsx → months و رتبه‌بندی,تداخل با ماه‌به‌برگه
-P1-6,P1,پروفایل شاخص ردیفی چندمنبعی (D-19),تعارض منابع در چیدمان تک‌ستونی دیده نمی‌شود,excel/multi_source_engine.py,P1-0,a=500/b=520 → یک conflict,ادغام ناخواسته
-P1-7,P1,رتبه‌بندی شاخص‌های ردیفی (D-18),درخواست «بیشترین» بی‌پاسخ می‌ماند,excel/data_qa.py; quality/gate.py,P1-5; P1-0,پاسخ رتبه‌بندی با منبع یا exit 3,اولویت‌بندی اشتباه
-P2-1,P2,کاهش except Exception (D-10),خطاهای خاموش عیب‌یابی را سخت می‌کنند,src/**,,لاگ زمینه‌دار؛ تست خطا,—
-P2-2,P2,یکسان‌سازی درصد (D-11),۲۵ درصد و 25% یکسان نیستند,excel/normalization.py,,تست هر دو شکل,تغییر رفتار پارس
-P2-3,P2,اصلاح نمایش پوشش (D-05),شماره ردیف به‌عنوان روز نمایش داده می‌شود,excel/structure_intelligence.py; excel/generic_report.py,,فایل بدون ستون روز → بدون روز,—
-P2-4,P2,Prompt Injection (D-15),متن سند می‌تواند دستور تزریق کند,ai/context_builder.py; ai/prompt_manager.py,,سند مخرب روایت را منحرف نکند,—
-P2-5,P2,انتقال بررسی output==input به پیش از تحلیل (D-12),تحلیل کامل انجام می‌شود و سپس exit 2,app/workflow.py,,same.xlsx → exit 2 پیش از تحلیل؛ بدون خروجی پردازش,—
-P2-6,P2,شمارش مقایسه‌ها در خلاصه پوشه (D-13),خلاصه «شاخص 0» با ۴ مقایسه نشان می‌دهد,app/folder_workflow.py,,خلاصه شامل ۴ مقایسه,—
-P3-1,P3,ادغام نویسندگان گزارش (D-14),موازی‌کاری نگهداری را سخت می‌کند,reporting/*; excel/*report*,,خروجی یکسان,—
-P3-2,P3,آزمون واقعی Qwen,مشارکت مدل UNVERIFIED است,ai/*,,سه سناریو با telemetry,—
-P3-3,P3,پذیرش فایل‌های مالک,فایل واقعی در دسترس نیست,—,P0-1; P0-2; P0-2b; P0-3; P0-4; P0-5; P3-2,پذیرش ویندوز,—
+﻿sequence,task_id,priority,title_fa,why_fa,files,depends_on,acceptance_test,risk_fa
+1,P0-1,P0,اتصال مقایسه شاخص به پاسخ/گزارش (D-01),درخواست مقایسه در سند نیست اما دروازه موفق می‌شود,app/workflow.py; excel/data_qa.py; excel/report_writer.py; excel/generic_report.py; quality/gate.py,,۴ ردیف مقایسه در XLSX و DOCX؛ حذف آن → exit 3,تغییر خروجی clean
+2,P0-2,P0,یکسان‌سازی حکم جمع (D-02),دو حکم متناقض اعتماد را از بین می‌برد,excel/statistical_reconciliation.py; app/workflow.py; excel/accident_semantics.py,,یک حکم برای هر جمع,از دست رفتن هشدار والد
+3,P0-2b,P0,حذف ردیف والد از آمار توصیفی (D-02b),جمع/میانگین سرصفحه با دوباره‌شماری والد دو برابر می‌شود,excel/statistical_analysis.py; app/workflow.py,P0-2,sample_accident → total=120 و mean=40 (یا علامت غیرجمع‌پذیر),وابستگی به سیاست مشترک P0-2
+6,P0-3,P0,مهر/حذف گزارش ناقص (D-07),سند ناقص بدون مهر گمراه‌کننده است,app/workflow.py; app/folder_workflow.py; reporting/docx_report_writer.py,P0-5,سند partial حاوی «قابل انتشار نیست» یا حذف,تغییر مسیر خروجی
+4,P0-4,P0,بازتولید بسته انتشار (D-06),بسته کهنه نصب نسخه اشتباه را ممکن می‌کند,scripts/build_release.py; RELEASE_FILES.sha256; RELEASE_MANIFEST.json,,۰ هش مغایر؛ آمار تست = CI؛ scripts/build_release.py --verify → 0,—
+5,P0-5,P0,جلوگیری از موفقیت کاذب فایل بدون داده (D-16),فایل خالی نباید «گزارش معتبر» بگیرد,quality/status.py; quality/gate.py; app/workflow.py,,textonly.xlsx → exit 3/4 و can_claim_valid_report=False,تغییر وضعیت برخی اجراهای قبلی
+7,P1-0,P1,استخراج مشترک شاخص ردیفی (پایه D-04/D-18/D-19),سه مسیر جدا برای «شاخص در ردیف + یک ستون اندازه» وجود دارد,excel/indicator_periods.py; excel/accident_semantics.py; excel/multi_source_engine.py,,یک مشاهده شاخص ردیفی مشترک با آدرس سلول,تغییر مدل میانی
+13,P1-1,P1,مقایسه دوره‌های متوالی بین فایل‌ها (D-03),گزارش‌های ماه‌به‌ماه رایج‌اند و اکنون مقایسه نمی‌شوند,excel/multi_source_engine.py; excel/period_alignment.py,P1-5; P1-6,دو فایل مرداد/شهریور → مقایسه با تاریخ واقعی,استنتاج دوره نادرست
+8,P1-2,P1,accident_semantics ردیفی (D-04),چیدمان «شاخص / تعداد» رایج است,excel/accident_semantics.py; excel/indicator_periods.py,P1-0,acc.xlsx → metrics/findings غیرخالی,برچسب مبهم (فوتی)
+9,P1-3,P1,اتصال گزینه‌های UI (D-08),کاربر دسکتاپ نمی‌تواند Word/قالب/AI الزامی انتخاب کند,ui/desktop/workers.py; ui/desktop/main_window.py,,UI → DOCX با قالب؛ require_ai,پیچیدگی UI
+10,P1-4,P1,CLI مجموعه اسناد/فرمت مختلط (D-09),--folder اسناد Word/PDF را نادیده می‌گیرد,app/folder_workflow.py; ui/cli.py,,folder شامل xlsx+docx → هر دو خوانده شوند,رفتار قدیمی
+11,P1-5,P1,شناسایی ماه‌در‌ردیف (D-17),جدول تک‌برگه‌ای ماهانه اکنون «۰ ماه» می‌شود,excel/period_integration.py,P1-0,monthly.xlsx → months و رتبه‌بندی,تداخل با ماه‌به‌برگه
+12,P1-6,P1,پروفایل شاخص ردیفی چندمنبعی (D-19),تعارض منابع در چیدمان تک‌ستونی دیده نمی‌شود,excel/multi_source_engine.py,P1-0,a=500/b=520 → یک conflict,ادغام ناخواسته
+14,P1-7,P1,رتبه‌بندی شاخص‌های ردیفی (D-18),درخواست «بیشترین» بی‌پاسخ می‌ماند,excel/data_qa.py; quality/gate.py,P1-5; P1-0,پاسخ رتبه‌بندی با منبع یا exit 3,اولویت‌بندی اشتباه
+15,P2-1,P2,کاهش except Exception (D-10),خطاهای خاموش عیب‌یابی را سخت می‌کنند,src/**,,لاگ زمینه‌دار؛ تست خطا,—
+16,P2-2,P2,یکسان‌سازی درصد (D-11),۲۵ درصد و 25% یکسان نیستند,excel/normalization.py,,تست هر دو شکل,تغییر رفتار پارس
+17,P2-3,P2,اصلاح نمایش پوشش (D-05),شماره ردیف به‌عنوان روز نمایش داده می‌شود,excel/structure_intelligence.py; excel/generic_report.py,,فایل بدون ستون روز → بدون روز,—
+18,P2-4,P2,Prompt Injection (D-15),متن سند می‌تواند دستور تزریق کند,ai/context_builder.py; ai/prompt_manager.py,,سند مخرب روایت را منحرف نکند,—
+19,P2-5,P2,انتقال بررسی output==input به پیش از تحلیل (D-12),تحلیل کامل انجام می‌شود و سپس exit 2,app/workflow.py,,same.xlsx → exit 2 پیش از تحلیل؛ بدون خروجی پردازش,—
+20,P2-6,P2,شمارش مقایسه‌ها در خلاصه پوشه (D-13),خلاصه «شاخص 0» با ۴ مقایسه نشان می‌دهد,app/folder_workflow.py,,خلاصه شامل ۴ مقایسه,—
+21,P3-1,P3,ادغام نویسندگان گزارش (D-14),موازی‌کاری نگهداری را سخت می‌کند,reporting/*; excel/*report*,,خروجی یکسان,—
+22,P3-2,P3,آزمون واقعی Qwen,مشارکت مدل UNVERIFIED است,ai/*,,سه سناریو با telemetry,—
+23,P3-3,P3,پذیرش فایل‌های مالک,فایل واقعی در دسترس نیست,—,P0-1; P0-2; P0-2b; P0-3; P0-4; P0-5; P3-2,پذیرش ویندوز,—

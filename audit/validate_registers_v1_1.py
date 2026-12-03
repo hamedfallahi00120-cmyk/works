@@ -251,6 +251,83 @@ def main() -> int:
               f"{d['defect_id']} proposed_fix still uses verify_release.py")
         check("ai/prompts.py" not in d["files"], f"{d['defect_id']} files still uses ai/prompts.py")
 
+    # --- corrected compliance matrix CSV --------------------------------
+    compliance = read_csv("compliance_matrix_v1_1.csv")
+    check(len(compliance) == 119, f"compliance matrix has {len(compliance)} rows, expected 119")
+    check(len({r["Requirement ID"] for r in compliance}) == 119,
+          "compliance matrix has duplicate Requirement ID values")
+    check(not any(r["Requirement ID"].startswith("EXT-") for r in compliance),
+          "compliance matrix still uses EXT-* as the requirement id")
+    req_by_id = {r["requirement_id"]: r for r in requirements}
+    for row in compliance:
+        rid = row["Requirement ID"]
+        check(rid in req_by_id, f"compliance matrix row {rid} not in requirement register")
+        req = req_by_id.get(rid)
+        if req:
+            check(row["وضعیت v1.1"] == req["verification_status"],
+                  f"{rid} compliance status differs from requirement register")
+            check(row["Mapping Status"] == req["mapping_status"],
+                  f"{rid} compliance mapping_status differs")
+            check(row["Release Blocking"] == req["release_blocking"],
+                  f"{rid} compliance release_blocking differs")
+            check(row["Remediation Task"] == req["remediation_task"],
+                  f"{rid} compliance remediation_task differs")
+            check(row["Acceptance Test"] == req["acceptance_test"],
+                  f"{rid} compliance acceptance_test differs")
+        if rid.startswith("FMT-"):
+            check(row["Original ID"].startswith("EXT-"),
+                  f"{rid} original id is not the v1 EXT-* id")
+
+    # --- roadmap sequence mirrors the topological order -----------------
+    seq_by_task = {r["task_id"]: int(r["sequence"]) for r in roadmap}
+    check(set(seq_by_task.values()) == set(range(1, len(roadmap) + 1)),
+          "roadmap sequence is not 1..N")
+    for row in order:
+        check(seq_by_task[row["task"]] == int(row["order"]),
+              f"roadmap sequence for {row['task']} differs from dependency order")
+
+    # --- evidence ids resolve to the evidence index ---------------------
+    evidence_text = (AUDIT / "EVIDENCE_INDEX.md").read_text(encoding="utf-8")
+    valid_evidence = set(re.findall(r"E-\d+[a-z]?", evidence_text))
+    for r in requirements:
+        for e in re.findall(r"E-\d+[a-z]?", r["evidence_ids"]):
+            check(e in valid_evidence, f"{r['requirement_id']} uses unknown evidence {e}")
+    for r in trace:
+        for e in re.findall(r"E-\d+[a-z]?", r["evidence_ids"]):
+            check(e in valid_evidence, f"{r['requirement_id']} trace uses unknown evidence {e}")
+
+    # --- every requirement points at a real task / defect ---------------
+    for r in requirements:
+        task = r["remediation_task"]
+        check(task == "—" or task in task_ids,
+              f"{r['requirement_id']} task {task} not in roadmap")
+        for token in re.split(r"[;,]", r["defect_ids"]):
+            token = token.strip()
+            if token and token not in {"—", "-"}:
+                check(token in by_id, f"{r['requirement_id']} references unknown defect {token}")
+
+    # --- all concrete paths in the registers exist ----------------------
+    generated = {"RELEASE_FILES.sha256", "RELEASE_MANIFEST.json"}
+
+    def resolve_path(token: str) -> bool:
+        token = token.strip()
+        if not token or token in {"—", "-"} or "*" in token or token in generated:
+            return True
+        if (ROOT / token).exists() or (SRC / token).exists():
+            return True
+        return any(SRC.rglob(token.split("/")[-1]))
+
+    for r in requirements:
+        for token in re.split(r"[,;]", r["source_location"]):
+            check(resolve_path(token),
+                  f"{r['requirement_id']} source path missing: {token}")
+    for r in roadmap:
+        for token in re.split(r"[;,]", r["files"]):
+            check(resolve_path(token), f"{r['task_id']} file path missing: {token}")
+    for r in trace:
+        check(bool(r["source_location"].strip()),
+              f"{r['requirement_id']} trace has no source location")
+
     # --- optional Excel register check (skipped if openpyxl is absent) ----
     try:
         import openpyxl  # type: ignore

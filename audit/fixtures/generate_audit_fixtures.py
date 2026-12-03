@@ -31,7 +31,7 @@ def year_columns(path: Path) -> Path:
     wb = Workbook()
     ws = wb.active
     ws.title = "داده"
-    ws.append(["شاخص", "تعداد 1403", "تعداد 1404"])
+    ws.append(["شاخص", "1403", "1404"])
     ws.append(["تصادفات", 1200, 1350])
     ws.append(["تخلفات", 800, 760])
     ws.append(["فوتی", 40, 52])
@@ -155,12 +155,78 @@ def build(out: Path) -> list[Path]:
     ]
 
 
+def verify_built(paths: list[Path]) -> list[str]:
+    """Reopen every fixture and assert the structure each finding depends on."""
+    from openpyxl import load_workbook
+
+    failures: list[str] = []
+
+    def expect(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
+    def cells(path: Path, sheet: str, *addresses: str):
+        wb = load_workbook(path, data_only=True)
+        try:
+            ws = wb[sheet]
+            return [ws[address].value for address in addresses]
+        finally:
+            wb.close()
+
+    year = paths[0]
+    expect(cells(year, "داده", "A2", "B2", "C2") == ["تصادفات", 1200, 1350],
+           "yearcols.xlsx: D-01 rows are not 1200/1350")
+
+    accident = paths[1]
+    expect(cells(accident, "مرداد 1404", "B3", "B4", "B5", "B6", "B7")
+           == [120, 8, 45, 67, 120],
+           "sample_accident.xlsx: parent/children/total are not 120/8/45/67/120")
+
+    row_acc = paths[2]
+    expect(cells(row_acc, "تصادفات", "A2", "B2", "A3") == ["تصادفات", 500, "تصادفات فوتی"],
+           "acc.xlsx: row-oriented indicator layout is wrong")
+
+    monthly = paths[3]
+    expect(cells(monthly, "1404", "A3", "B3") == ["اردیبهشت", 150],
+           "monthly.xlsx: highest month is not اردیبهشت/150")
+
+    text = paths[4]
+    expect(cells(text, "یادداشت", "A1")[0].startswith("این فایل"),
+           "textonly.xlsx: no-table text is missing")
+
+    expect(cells(paths[5], "الف", "B2")[0] == 500, "a.xlsx: value is not 500")
+    expect(cells(paths[6], "ب", "B2")[0] == 520, "b.xlsx: value is not 520")
+    expect(cells(paths[7], "مرداد", "B3")[0] == 500, "mordad.xlsx: value is not 500")
+    expect(cells(paths[8], "شهریور", "B3")[0] == 520, "shahrivar.xlsx: value is not 520")
+
+    dup = paths[9]
+    wb = load_workbook(dup, data_only=True)
+    try:
+        expect(len(wb.sheetnames) == 2, "dup.xlsx: expected two sheets")
+        first = [[c.value for c in row] for row in wb[wb.sheetnames[0]].iter_rows()]
+        second = [[c.value for c in row] for row in wb[wb.sheetnames[1]].iter_rows()]
+        expect(first == second, "dup.xlsx: the two sheets are not identical")
+    finally:
+        wb.close()
+
+    expect(cells(paths[10], "داده", "B2", "B3", "B4") == [120, 8, 45],
+           "persian.xlsx: values are not 120/8/45")
+
+    return failures
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "generated")
     args = parser.parse_args()
     created = build(args.out)
-    print(f"created {len(created)} synthetic fixtures in {args.out}")
+    failures = verify_built(created)
+    if failures:
+        print(f"created {len(created)} fixtures but {len(failures)} verification checks failed:")
+        for failure in failures:
+            print("  -", failure)
+        return 1
+    print(f"created and verified {len(created)} synthetic fixtures in {args.out}")
     for path in created:
         print("  ", path.name)
     print("\nThese files are synthetic and contain no owner data.")

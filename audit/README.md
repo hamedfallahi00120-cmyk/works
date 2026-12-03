@@ -94,6 +94,7 @@ python run_engine.py --file <xlsx> --no-ai --yes
 | :--- | :--- |
 | `AUDIT_01_CORRECTION_ADDENDUM.md` | پیوست کامل اصلاح (شناسه EXT، QG-01..03، چهار محور، D-02b/D-12/D-13، گراف، امتیاز) |
 | `requirement_register_v1_1.csv` | ۱۱۹ الزام با `FMT-01..16` و وضعیت اصلاح‌شده |
+| `compliance_matrix_v1_1.csv` | ماتریس انطباق اصلاح‌شده با شمای اصلی + ستون‌های اصلاح |
 | `defect_register_v1_1.csv` | ۲۰ ایراد با چهار محور مستقل |
 | `corrective_roadmap_v1_1.csv` | ۲۳ وظیفه با وابستگی اصلاح‌شده |
 | `dependency_graph_v1_1.csv` / `dependency_order_v1_1.csv` | گراف بدون چرخه + ترتیب اجرا |
@@ -104,7 +105,7 @@ python run_engine.py --file <xlsx> --no-ai --yes
 | `CORRECTIVE_PROMPTS_v1_1.md` | پرامپت‌های مستقل با ترتیب/مسیر اصلاح‌شده |
 | `REPRODUCIBILITY.md` | دستور بازتولید شواهد و امتیاز |
 | `fixtures/generate_audit_fixtures.py` | مولد fixture امن (بدون داده مالک) |
-| `validate_registers_v1_1.py` | اعتبارسنج اجرایی (۶۲۲ بررسی) |
+| `validate_registers_v1_1.py` | اعتبارسنج اجرایی (۲۶۰۷ بررسی) |
 | `build_registers_v1_1.py` | مولد قطعی رجیسترها |
 
 خلاصه اصلاح‌ها:

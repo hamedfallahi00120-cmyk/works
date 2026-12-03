@@ -670,6 +670,38 @@ def build_requirement_rows(rows: list[dict]) -> list[dict]:
     return out
 
 
+def build_compliance_matrix_rows(original_rows: list[dict],
+                                 requirement_rows: list[dict]) -> list[dict]:
+    """Corrected compliance matrix with the original schema plus correction columns."""
+    out: list[dict] = []
+    for original, req in zip(original_rows, requirement_rows):
+        note = req["notes"]
+        if original["Requirement ID"].startswith("EXT-"):
+            note = ("v1 used EXT-01..16 for format/structure; v1.1 renames these to "
+                    "FMT-01..16. EXT-01..07 now denotes extraction capabilities "
+                    "(see ext_crosswalk_v1_1.csv).")
+        out.append({
+            "Requirement ID": req["requirement_id"],
+            "Original ID": req["original_id"],
+            "درخواست اولیه": original["درخواست اولیه"],
+            "فاز": original["فاز"],
+            "وضعیت v1": original["وضعیت"],
+            "وضعیت v1.1": req["verification_status"],
+            "Mapping Status": req["mapping_status"],
+            "Release Blocking": req["release_blocking"],
+            "شاهد کد": req["source_location"],
+            "شاهد اجرا": req["evidence_ids"],
+            "فاصله": req["gap_fa"],
+            "شدت": req["severity"],
+            "اقدام": req["action_fa"],
+            "Defect IDs": req["defect_ids"],
+            "Remediation Task": req["remediation_task"],
+            "Acceptance Test": req["acceptance_test"],
+            "Correction Note": note,
+        })
+    return out
+
+
 def topo_sort(tasks: list[str], edges: list[tuple[str, str]]) -> list[str]:
     """Return a deterministic topological order; raise on a cycle."""
     indegree = {task: 0 for task in tasks}
@@ -869,10 +901,11 @@ def build_excel(requirements, defects, road_rows, edge_rows, order_rows,
         [list(item) for item in EXT_CROSSWALK],
     )
 
-    road_headers = ["ID", "دسته", "عنوان", "چرا", "فایل‌ها", "وابستگی", "آزمون پذیرش", "ریسک"]
+    road_headers = ["ترتیب", "ID", "دسته", "عنوان", "چرا", "فایل‌ها", "وابستگی", "آزمون پذیرش", "ریسک"]
     _excel_sheet(wb.create_sheet("نقشه راه اصلاحات"), road_headers,
-                 [[r["task_id"], r["priority"], r["title_fa"], r["why_fa"], r["files"],
-                   r["depends_on"], r["acceptance_test"], r["risk_fa"]] for r in road_rows])
+                 [[r["sequence"], r["task_id"], r["priority"], r["title_fa"], r["why_fa"],
+                   r["files"], r["depends_on"], r["acceptance_test"], r["risk_fa"]]
+                  for r in road_rows])
 
     _excel_sheet(wb.create_sheet("گراف وابستگی"),
                  ["وظیفه", "پیش‌نیاز"], [[e["task"], e["depends_on"]] for e in edge_rows])
@@ -901,8 +934,9 @@ def build_excel(requirements, defects, road_rows, edge_rows, order_rows,
     _excel_sheet(wb2.create_sheet("ثبت ایرادات"), defect_headers, defect_rows)
     _excel_sheet(wb2.create_sheet("ماتریس الزامات"), req_headers, req_rows)
     _excel_sheet(wb2.create_sheet("نقشه راه اصلاحات"), road_headers,
-                 [[r["task_id"], r["priority"], r["title_fa"], r["why_fa"], r["files"],
-                   r["depends_on"], r["acceptance_test"], r["risk_fa"]] for r in road_rows])
+                 [[r["sequence"], r["task_id"], r["priority"], r["title_fa"], r["why_fa"],
+                   r["files"], r["depends_on"], r["acceptance_test"], r["risk_fa"]]
+                  for r in road_rows])
     _excel_sheet(wb2.create_sheet("گراف وابستگی"),
                  ["وظیفه", "پیش‌نیاز"], [[e["task"], e["depends_on"]] for e in edge_rows])
     _excel_sheet(wb2.create_sheet("ترتیب اجرا"),
@@ -912,7 +946,8 @@ def build_excel(requirements, defects, road_rows, edge_rows, order_rows,
 
 
 def main() -> int:
-    requirements = build_requirement_rows(read_requirements())
+    original = read_requirements()
+    requirements = build_requirement_rows(original)
 
     # Requirement register
     req_fields = [
@@ -923,6 +958,16 @@ def main() -> int:
     ]
     write_csv(AUDIT / "requirement_register_v1_1.csv", req_fields, requirements)
 
+    # Corrected compliance matrix (original schema + correction columns)
+    cm_rows = build_compliance_matrix_rows(original, requirements)
+    cm_fields = [
+        "Requirement ID", "Original ID", "درخواست اولیه", "فاز",
+        "وضعیت v1", "وضعیت v1.1", "Mapping Status", "Release Blocking",
+        "شاهد کد", "شاهد اجرا", "فاصله", "شدت", "اقدام",
+        "Defect IDs", "Remediation Task", "Acceptance Test", "Correction Note",
+    ]
+    write_csv(AUDIT / "compliance_matrix_v1_1.csv", cm_fields, cm_rows)
+
     # Defect register
     defect_fields = [
         "defect_id", "title_fa", "severity", "priority", "release_blocking",
@@ -932,17 +977,18 @@ def main() -> int:
     ]
     write_csv(AUDIT / "defect_register_v1_1.csv", defect_fields, DEFECTS)
 
-    # Roadmap
-    road_fields = ["task_id", "priority", "title_fa", "why_fa", "files",
+    # Roadmap + dependency order (sequence comes from the acyclic topological order)
+    tasks = [item[0] for item in ROADMAP]
+    order = topo_sort(tasks, EDGES)
+    sequence = {task: i for i, task in enumerate(order, 1)}
+    road_fields = ["sequence", "task_id", "priority", "title_fa", "why_fa", "files",
                    "depends_on", "acceptance_test", "risk_fa"]
     road_rows = [
-        dict(zip(road_fields, item)) for item in ROADMAP
+        dict(sequence=sequence[item[0]], **dict(zip(road_fields[1:], item)))
+        for item in ROADMAP
     ]
     write_csv(AUDIT / "corrective_roadmap_v1_1.csv", road_fields, road_rows)
 
-    # Dependency graph + topological order
-    tasks = [item[0] for item in ROADMAP]
-    order = topo_sort(tasks, EDGES)
     edge_rows = [{"task": t, "depends_on": p} for t, p in EDGES]
     write_csv(AUDIT / "dependency_graph_v1_1.csv", ["task", "depends_on"], edge_rows)
     order_rows = [{"order": i, "task": t} for i, t in enumerate(order, 1)]
