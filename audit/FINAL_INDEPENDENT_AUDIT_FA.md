@@ -14,6 +14,15 @@
 | نوع ممیزی | READ-ONLY — هیچ فایل کد، تنظیم، وابستگی یا داده‌ای تغییر نکرد |
 | خروجی | همین گزارش + `audit/FINAL_AUDIT_REGISTER.xlsx` |
 
+> **توجه اصلاح AUDIT-01 (v1.1، ۲۰۲۶-۱۲-۰۳):** این گزارش سابقه v1 است و
+> دست‌نخورده می‌ماند. ناسازگاری‌های شناسه/وضعیت/وابستگی/امتیاز در
+> `audit/AUDIT_01_CORRECTION_ADDENDUM.md` و رجیسترهای `*_v1_1.*` اصلاح شده‌اند.
+> خلاصه: ۱۶ ردیف `EXT-01..16` به `FMT-01..16` تغییر نام یافت؛ `QG-01..03` به
+> `PARTIALLY VERIFIED` با نگاشت `ASSUMED` اصلاح شد؛ `scripts/verify_release.py`
+> وجود ندارد و جایش `scripts/build_release.py --verify` است؛ `ai/prompts.py`
+> وجود ندارد و جایش `ai/prompt_manager.py` است. امتیاز اصلی `۲.۴۰/۵` و
+> تصمیم `NOT READY` حفظ شده‌اند.
+
 > این ممیزی برای «تأیید موفقیت» انجام نشده است. هدف، پیدا کردن فاصله بین ادعا و رفتار واقعی است.
 > هرجا شاهد اجرایی نبوده، صریحاً `UNVERIFIED` ثبت شده و هیچ نتیجه‌ای از روی وجود کد ساخته نشده است.
 
@@ -369,6 +378,11 @@
 
 در مخزن، `docs/PHASE_03_DOCUMENT_INGESTION.md` فقط `EXT-01..EXT-03` را تعریف کرده است. برای پوشش کامل درخواست، سه مورد اول عیناً و چهار مورد بعدی بر اساس بندهای استخراج همان سند نگاشت شده‌اند:
 
+> **اصلاح AUDIT-01:** این هفت `EXT` فضای نام **قابلیت** هستند. شانزده ردیف
+> فرمت/ساختار در ماتریس الزامات که در v1 هم `EXT-01..16` نام داشتند، در
+> `requirement_register_v1_1.csv` به `FMT-01..16` تغییر نام داده‌اند.
+> crosswalk کامل در `audit/ext_crosswalk_v1_1.csv` است.
+
 | ID | موضوع | وضعیت | شاهد |
 | :--- | :--- | :--- | :--- |
 | EXT-01 | جست‌وجوی تطبیقی هدر (بدون سقف ۲۰/۲۵) | **VERIFIED** | `sheet_analyzer.find_header` + تست‌های ۲۰/۳۰/۴۵ ردیف مقدمه. |
@@ -566,6 +580,12 @@
 | ۱۷ | `report_completeness` | PASS | کامل بودن گزارش نهایی بررسی شد. |
 
 > **QG-01..03:** در سند اصلی نام توصیفی نداشتند؛ نگاشت شفاف این ممیزی بر اساس ترتیب ثابت ۱۷ مرحله: QG-01 = دسترس‌پذیری منبع، QG-02 = یکپارچگی منبع، QG-03 = خوانایی فایل. این نگاشت فرضی است و در Excel با همین برچسب ثبت شده است.
+>
+> **اصلاح AUDIT-01:** چون نگاشت فرضی است، وضعیت این سه ردیف در
+> `requirement_register_v1_1.csv` از `VERIFIED` به **`PARTIALLY VERIFIED`** با
+> `mapping_status=ASSUMED` تغییر کرد. رفتار مراحل در `tpl_out.docx` با `PASS`
+> دیده شد، اما شناسه الزام شاهد مستند ندارد. بازمحاسبه در
+> `scoring_recalculation_v1_1.csv` است.
 
 ### 11.2 آزمون‌های سناریویی
 
@@ -698,7 +718,7 @@
 | D-13 | خلاصه پوشه «شاخص 0» گمراه‌کننده | LOW | 04 | `app/folder_workflow.py` | خلاصه | 336-340 |
 | D-18 | درخواست رتبه‌بندی انجام نمی‌شود؛ فقط WARNING و exit 0 | MEDIUM | 04/06 | `excel/data_qa.py`, `quality/gate.py` | `answer_request`, `_request_fulfillment` | — |
 | D-14 | چند نویسنده گزارش موازی | INFORMATIONAL | 05 | `reporting/*`, `excel/*report*` | — | — |
-| D-15 | Prompt Injection پوشش داده نشده | MEDIUM | امنیت | `ai/context_builder.py`, `ai/prompts.py` | — | — |
+| D-15 | Prompt Injection پوشش داده نشده | MEDIUM | امنیت | `ai/context_builder.py`, `ai/prompt_manager.py` | — | — |
 
 ### جزئیات D-01 (CRITICAL)
 
@@ -924,7 +944,8 @@
 4. اسکریپت تأیید: هر فایل باید هش مطابق داشته باشد؛ ۰ مغایر.
 
 معیار پذیرش:
-- `python scripts/verify_release.py` → 0 mismatch.
+- `python scripts/build_release.py --verify <archive> --expect-commit <sha>` → 0 mismatch.
+  (اصلاح AUDIT-01: `scripts/verify_release.py` در مخزن وجود ندارد.)
 - آمار تست مانیفست با CI برابر باشد.
 ```
 
