@@ -1,0 +1,120 @@
+﻿requirement_id,defect_id,evidence_ids,source_location,remediation_task,acceptance_test,verification_status
+AI-01,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-02,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),UNVERIFIED
+AI-03,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-04,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-05,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-06,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-07,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-08,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-09,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-10,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),VERIFIED
+AI-11,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),VERIFIED
+AI-12,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),VERIFIED
+AI-13,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),VERIFIED
+AI-14,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),VERIFIED
+AI-15,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),VERIFIED
+AI-16,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),VERIFIED
+AI-17,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-18,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),CODE-ONLY
+AI-19,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),PARTIALLY VERIFIED
+AI-20,—,E-02/E-03,"ai/service.py, policies.py, budget.py, telemetry.py, analyzer.py",P3-2,tests/test_ollama_reliability.py + owner-side real Qwen (P3-2),PARTIALLY VERIFIED
+FMT-01,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-02,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,PARTIALLY VERIFIED
+FMT-03,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-04,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-05,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,CODE-ONLY
+FMT-06,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-07,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,CODE-ONLY
+FMT-08,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,UNVERIFIED
+FMT-09,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-10,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-11,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-12,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-13,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-14,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-15,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+FMT-16,—,E-12b/E-14,"ingestion/reader.py, excel/*",P3-3,tests/test_phase03_extraction.py,VERIFIED
+MS-01,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,PARTIALLY VERIFIED
+MS-02,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-03,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-04,D-03,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py + proposed test_consecutive_period_comparison,PARTIALLY VERIFIED
+MS-05,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-06,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,PARTIALLY VERIFIED
+MS-07,D-04,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,proposed tests/test_phase03_extraction.py::test_row_oriented_accident_semantics,PARTIALLY VERIFIED
+MS-08,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,PARTIALLY VERIFIED
+MS-09,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-10,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-11,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,PARTIALLY VERIFIED
+MS-12,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,PARTIALLY VERIFIED
+MS-13,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-14,D-19,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,proposed tests/test_phase04_multi_source.py::test_single_column_source_conflict,PARTIALLY VERIFIED
+MS-15,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-16,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-17,—,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,tests/test_phase04_multi_source.py,VERIFIED
+MS-18,D-19,E-05/E-06/E-08,"multi_source_engine.py, semantic_matching.py, duplicate_control.py, indicator_periods.py",P1-1,proposed tests/test_phase04_multi_source.py::test_single_column_source_conflict,FAILED
+REP-01,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-02,D-01,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase06_quality_gates.py + proposed tests/test_request_comparison_delivery.py,PARTIALLY VERIFIED
+REP-03,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-04,D-01,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase06_quality_gates.py + proposed tests/test_request_comparison_delivery.py,PARTIALLY VERIFIED
+REP-05,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-06,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-07,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-08,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-09,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,PARTIALLY VERIFIED
+REP-10,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-11,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-12,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-13,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-14,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-15,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-16,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-17,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-18,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-19,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-20,D-01,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase06_quality_gates.py + proposed tests/test_request_comparison_delivery.py,PARTIALLY VERIFIED
+REP-21,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-22,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-23,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-24,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+REP-25,D-01,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase06_quality_gates.py + proposed tests/test_request_comparison_delivery.py,PARTIALLY VERIFIED
+REP-26,—,E-09/E-17,"reporting/*, excel/report_writer.py, generic_report.py",P0-1,tests/test_phase05_reporting.py,VERIFIED
+QG-01,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,PARTIALLY VERIFIED
+QG-02,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,PARTIALLY VERIFIED
+QG-03,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,PARTIALLY VERIFIED
+QG-04,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-05,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-06,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-07,D-01,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py + proposed tests/test_request_comparison_delivery.py,PARTIALLY VERIFIED
+QG-08,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-09,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-10,D-01,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py + proposed tests/test_request_comparison_delivery.py,PARTIALLY VERIFIED
+QG-11,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-12,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-13,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-14,—,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,tests/test_phase06_quality_gates.py,VERIFIED
+QG-15,D-06,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,python scripts/build_release.py --verify <archive> --expect-commit <sha> → 0 mismatch,FAILED
+QG-16,D-06,E-05/E-06/E-11,"quality/gate.py, status.py, acceptance.py",P0-5,python scripts/build_release.py --verify <archive> --expect-commit <sha> → 0 mismatch,FAILED
+HW-01,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,CODE-ONLY
+HW-02,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,CODE-ONLY
+HW-03,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,CODE-ONLY
+HW-04,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,CODE-ONLY
+HW-05,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,VERIFIED
+HW-06,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,VERIFIED
+HW-07,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,UNVERIFIED
+HW-08,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,UNVERIFIED
+HW-09,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,CODE-ONLY
+HW-10,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,UNVERIFIED
+HW-11,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,UNVERIFIED
+HW-12,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,PARTIALLY VERIFIED
+HW-13,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,PARTIALLY VERIFIED
+HW-14,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,PARTIALLY VERIFIED
+HW-15,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,VERIFIED
+HW-16,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,VERIFIED
+HW-17,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,VERIFIED
+HW-18,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,FAILED
+HW-19,—,E-13/E-04,"monitoring/*, ui/desktop/*, Deploy_Update.bat",P3-3,tests/test_phase07_hardware_ux.py + owner hardware,VERIFIED
+AUD-01,D-16,E-27,quality/status.py; quality/gate.py,P0-5,proposed test_text_only_workbook_not_valid,FAILED
+AUD-02,D-17,E-22,excel/period_integration.py,P1-5,proposed tests/test_month_in_row_periods.py,FAILED
+AUD-03,D-19,E-26,excel/multi_source_engine.py,P1-6,proposed tests/test_phase04_multi_source.py::test_single_column_source_conflict,FAILED
+AUD-04,D-18,E-23,excel/data_qa.py,P1-7,proposed tests/test_row_indicator_ranking.py,PARTIALLY VERIFIED

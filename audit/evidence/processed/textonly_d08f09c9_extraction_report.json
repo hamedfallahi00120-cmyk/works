@@ -1,0 +1,37 @@
+{
+  "source_file": "textonly.xlsx",
+  "source_hash": "d08f09c90ee37709088446fcaa9552c2eca9332c3234451ec6d94911acec8140",
+  "kind": "excel",
+  "generated_at": "2026-11-29T18:01:29",
+  "record_count": 0,
+  "table_count": 0,
+  "cell_count": 0,
+  "non_empty_cells": 0,
+  "coverage": 0.0,
+  "normalization_coverage": 0.0,
+  "failed": true,
+  "role_counts": {},
+  "format_summary": {
+    "kind": "excel",
+    "sheets": 1,
+    "blocks": 0,
+    "tables": 0,
+    "records": 0
+  },
+  "tables": [],
+  "duplicates": [],
+  "issues": [
+    {
+      "source_file": "textonly.xlsx",
+      "location": "",
+      "table_id": "",
+      "row_id": "",
+      "column_id": "",
+      "kind": "no_table",
+      "message": "هیچ جدول قابل استخراجی در فایل Excel پیدا نشد.",
+      "severity": "FAIL"
+    }
+  ],
+  "warnings": [],
+  "records": []
+}
