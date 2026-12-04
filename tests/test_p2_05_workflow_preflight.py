@@ -152,7 +152,15 @@ def test_symlink_output_to_input_fails_before_analysis(
 ) -> None:
     source = _workbook(tmp_path / "data.xlsx")
     link = tmp_path / "report.xlsx"
-    os.symlink(source, link)
+    try:
+        os.symlink(source, link)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip(
+                "Creating symlinks requires the Windows symlink privilege "
+                "(WinError 1314)"
+            )
+        raise
     _block_analysis(monkeypatch)
 
     with pytest.raises(ProcessingAborted):

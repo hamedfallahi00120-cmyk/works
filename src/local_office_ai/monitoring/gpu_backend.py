@@ -156,7 +156,7 @@ def assess_gpu(
             report.vram_total_mb = float(totals[0])
 
     if shutil.which("vulkaninfo"):
-        report.vulkan_status = "ابزار vulkaninfo موجود است؛ پشتیبانی واقعی آزمون نشده"
+        report.vulkan_status = "ابزار vulkaninfo موجود است؛ پشتیبانی واقعی آزمون نشده؛ وضعیت تأییدنشده است"
     elif IS_WINDOWS:
         report.vulkan_status = "ابزار Vulkan در PATH پیدا نشد؛ تأییدنشده"
     else:
